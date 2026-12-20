@@ -1,0 +1,40 @@
+# Roadmap
+
+The big-picture steps, in order. The app's features are listed in [feature-list.md](feature-list.md). Details for each step go in their own specs.
+
+## Planning
+
+### 1. Test the risky Google parts
+Use small throwaway scripts and a spare Gmail account to find out:
+- whether a Personal mode OAuth client allows every Gmail permission the app needs, including permanent delete
+- whether a rebuilt message keeps its date, conversation, labels and read state, and still appears in date searches
+- the fastest way to index a large mailbox
+- how long thumbnails take, and whether videos need a plain tile until they are played
+
+Plan: [plans/google-api-test/plan.md](plans/google-api-test/plan.md)
+
+**Status:** done, apart from checking on or after 2026-12-28 that the sign-in still works. Findings: [results.md](plans/google-api-test/results.md).
+
+### 2. Finish the design
+Starting point: the [main screen mockup](https://claude.ai/artifact/VNR1ASzcCbvatUNVBgZnkY).
+- Design the missing screens: first-run setup, sign-in, account menu, scan progress, run progress and results, dry-run results, undo, and settings.
+- Settle the places where the mockup and the feature list differ:
+  - Changing the status filter clears the selection. The feature list says the selection stays.
+  - The timeline has no month view and no dragging to select a range.
+  - Marking one message gives no confirmation naming the queue and its new total.
+- Add what the feature list gained after the mockup: Downsize settings, repeat markers on attachments, and marking a whole conversation.
+
+### 3. Choose the architecture
+Pick the language, local database, image and video tools, and install method. Simple installation on macOS and Windows drives these choices. Record them in `architecture.md`.
+
+## Building
+
+Each stage ends with something usable and gets a short spec before work starts. In stages 1 to 3, the app never changes anything in Gmail.
+
+1. **Setup, sign-in and scanning:** connect an account and build the local index. Includes a developer tool that fills a spare Gmail account with realistic test messages.
+2. **Browsing:** message list, filters, search and previews.
+3. **Marking:** review statuses, selection, keyboard controls and the queue.
+4. **Removing attachments:** run the queue, with local copies, dry run, history and undo.
+5. **Downsizing:** images first, then videos.
+6. **Permanent delete and multiple accounts.**
+7. **Release:** finish the README with screenshots, and test installing on macOS and Windows. Setup steps are added to the README as we learn them.

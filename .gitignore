@@ -1,0 +1,13 @@
+# Private files: Google client, sign-in tokens, anything downloaded from a mailbox
+scratch/
+client_secret*.json
+token*.json
+*.eml
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# macOS
+.DS_Store
