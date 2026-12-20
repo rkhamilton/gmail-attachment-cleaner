@@ -1,6 +1,6 @@
 # Gmail Attachment Cleaner
 
-A local web app that frees Google storage by removing or shrinking Gmail attachments while keeping the messages. The user-facing features are listed in `docs/feature-list.md`. Read it before designing or building a feature.
+A local web app that frees Google storage by removing or shrinking Gmail attachments while keeping the messages. The user-facing features are listed in `docs/feature-list.md`, and how the app is built is in `docs/architecture.md`. Read them before designing or building a feature.
 
 This file is for developing the app. If the user wants to install or use it, follow `README.md` instead.
 
@@ -11,3 +11,8 @@ This file is for developing the app. If the user wants to install or use it, fol
 - Never run code that changes a real Gmail account without the user's explicit approval.
 - The app must work on macOS and Windows.
 - Text in the app is for non-technical people: plain words, no jargon.
+
+## Code and plans
+
+- When a change touches more files than it should, or its code is more complex than the feature it delivers, consider whether a refactor is the right fix. Always look for ways to simplify the code so it stays the right code for what the app does now.
+- Plans written before the code (the feature list, architecture, roadmap and specs) don't bind us. When the code shows a better way, change the plan.

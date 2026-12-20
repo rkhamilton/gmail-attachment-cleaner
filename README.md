@@ -9,7 +9,7 @@ Free up Google storage by removing or shrinking old email attachments, while kee
 - Show your emails that have attachments, biggest first, with previews of the photos, videos and files.
 - Let you choose what to do with each one: keep it, remove the attachments, or make the pictures smaller.
 - Keep each email's text, date, sender, labels and place in its conversation.
-- Save the attachments to your computer first, and move the original emails to Trash so you can undo.
+- Move the original emails to Trash so you can undo.
 
 It runs on your own computer (Mac or Windows). Your email goes only between your computer and Google.
 

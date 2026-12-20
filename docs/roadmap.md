@@ -22,10 +22,13 @@ Starting point: the [main screen mockup](https://claude.ai/artifact/VNR1ASzcCbva
   - Changing the status filter clears the selection. The feature list says the selection stays.
   - The timeline has no month view and no dragging to select a range.
   - Marking one message gives no confirmation naming the queue and its new total.
+  - The run confirmation has saving attachments ticked. It should be off by default.
 - Add what the feature list gained after the mockup: Downsize settings, repeat markers on attachments, and marking a whole conversation.
 
 ### 3. Choose the architecture
-Pick the language, local database, image and video tools, and install method. Simple installation on macOS and Windows drives these choices. Record them in `architecture.md`.
+Pick the language, local database, image and video tools, and install method. Simple installation on macOS and Windows drives these choices.
+
+**Status:** done. Decisions: [architecture.md](architecture.md).
 
 ## Building
 
@@ -34,7 +37,7 @@ Each stage ends with something usable and gets a short spec before work starts. 
 1. **Setup, sign-in and scanning:** connect an account and build the local index. Includes a developer tool that fills a spare Gmail account with realistic test messages.
 2. **Browsing:** message list, filters, search and previews.
 3. **Marking:** review statuses, selection, keyboard controls and the queue.
-4. **Removing attachments:** run the queue, with local copies, dry run, history and undo.
+4. **Removing attachments:** run the queue, with dry run, history, undo, and optional saving of attachments.
 5. **Downsizing:** images first, then videos.
 6. **Permanent delete and multiple accounts.**
 7. **Release:** finish the README with screenshots, and test installing on macOS and Windows. Setup steps are added to the README as we learn them.

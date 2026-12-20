@@ -16,7 +16,7 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
 - Runs on localhost only. Apart from calls to Google's APIs, no data leaves the machine.
 - Each user signs in with their own Google OAuth client, created in Google's Personal mode. A Personal mode client works only for the Google account that created it, so each connected account needs its own client. Clients and tokens are stored locally.
 - Nothing is permanently deleted without an explicit, plainly worded confirmation.
-- **Plain-language UI:** large readable text, no jargon, and safe defaults throughout (save attachments locally before changing a message, originals go to Trash).
+- **Plain-language UI:** large readable text, no jargon, and safe defaults throughout (originals go to Trash).
 
 ## Features
 
@@ -98,9 +98,9 @@ Each panel lists its values together with a message count and total size. The co
 
 ### 9. Processing (when the queue runs)
 For each queued message:
-1. Save the original attachments to a local folder organized as `YYYY/MM/sender/`. This is on by default and can be turned off.
+1. Optionally, save the original attachments to the computer, organized as `<account email>/YYYY/MM/sender/`. This is off by default. The folders are settings, with defaults by type: pictures in `~/Pictures/Gmail Attachment Cleaner`, videos in `~/Movies/Gmail Attachment Cleaner`, and other files in `~/Documents/Gmail Attachment Cleaner`.
 2. Build a copy of the message with all original headers unchanged:
-   - **Remove attachments:** drop every attachment, including inline images, and add a short note to the body listing each removed file's name and size and where it was saved locally.
+   - **Remove attachments:** drop every attachment, including inline images, and add a short note to the body listing each removed file's name and size, and where it was saved if saving is on.
    - **Downsize:** replace each image with a resized, recompressed version. Settings: maximum resolution in megapixels, file format (JPEG, the default, or WebP), and quality. Videos can optionally be re-encoded smaller (presets: e.g. 720p or 480p). Video re-encoding is off by default and is labelled as slow. Any non-image, non-video attachments stay unchanged. The note lists what was resized and the size before and after.
 3. Insert the copy into Gmail so that it keeps:
    - the original date (internal date taken from the `Date` header), so date-range searches still find it
@@ -114,7 +114,7 @@ Before running, show a confirmation with the number of messages, the estimated s
 - **Dry run:** shows what would change without changing anything.
 - Originals go to Trash, never straight to permanent deletion. A separate **Permanently delete processed originals** action requires its own confirmation and explains that storage is freed only after this step (or after Gmail empties Trash at 30 days).
 - **Undo:** while the original is still in Trash, restore it and delete the processed copy.
-- A persistent local log of every processed message: original ID, new ID, action, files affected, space freed, and the local save path.
+- A persistent local log of every processed message: original ID, new ID, action, files affected, space freed, and where the attachments were saved, if they were.
 - Handles Gmail API rate limits with automatic retry and backoff.
 
 ### 11. Keyboard controls
@@ -144,13 +144,13 @@ Before running, show a confirmation with the number of messages, the estimated s
   - review statuses
   - saved views
   - processing log and history
-  - saved-attachments folder (`<attachments folder>/<account email>/YYYY/MM/sender/`)
+  - saved attachments, when saving is on (each account in its own `<account email>` folder)
 - **Account switcher** in the header: shows the current account and can switch to another account or add one. Adding an account includes the steps for creating that account's own OAuth client. Data for one account is never shown while another is selected.
 - **History page** for the current account:
   - **Saved so far:** total space freed, counting only originals that have been permanently deleted.
   - **Waiting in Trash:** space that will be freed when Trash is emptied.
   - **Messages cleaned:** total count, and the number of runs.
-  - **A table of runs:** date, number of messages, what was done (removed / downsized), space, status (In Trash / Freed), and where the attachments were saved.
+  - **A table of runs:** date, number of messages, what was done (removed / downsized), space, status (In Trash / Freed), and where the attachments were saved, if they were.
   - **Permanently delete originals now:** requires its own confirmation, saying that this can't be undone.
 - When Gmail empties Trash on its own after 30 days, the app detects this on the next scan and marks those runs as Freed.
 - Totals are calculated from the per-message log, so they stay correct across sessions and app updates.
