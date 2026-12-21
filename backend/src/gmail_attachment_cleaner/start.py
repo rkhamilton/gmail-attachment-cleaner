@@ -76,7 +76,7 @@ def main() -> None:
         extra_origins=VITE_ORIGINS if args.dev else [],
     )
     broadcaster = Broadcaster()
-    core = Core(storage, RealGoogle(), ImapMailbox, notify=broadcaster.notify)
+    core = Core(storage, RealGoogle(), ImapMailbox, notify=broadcaster.notify, publish=broadcaster.publish)
     # An open page keeps its event stream open forever, so stopping must not wait for it to close.
     server = uvicorn.Server(
         uvicorn.Config(

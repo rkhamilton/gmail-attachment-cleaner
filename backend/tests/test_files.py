@@ -1,0 +1,146 @@
+import base64
+import io
+import os
+import time
+
+import pytest
+from PIL import Image
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from gmail_attachment_cleaner import files as files_module
+from gmail_attachment_cleaner.database import Attachment, Message
+from gmail_attachment_cleaner.files import Files, NotFound
+from gmail_attachment_cleaner.reader import GmailReader, PauseFile
+from gmail_attachment_cleaner.scan import add_messages
+
+from .fakes import FakeGmail, message
+from .pictures import photo
+
+PDF = b"%PDF-1.4 a document"
+
+
+def png() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (40, 30), "blue").save(out, "PNG")
+    return out.getvalue()
+
+
+def heic() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (40, 30), "green").save(out, "HEIF")
+    return out.getvalue()
+
+
+class Setup:
+    def __init__(self, engine, tmp_path):
+        pictures = {"2": photo(800, 600, preview=False), "3": PDF, "4": heic()}
+        details = message(
+            1,
+            files=[
+                ("photo.jpg", "image/jpeg", len(pictures["2"])),
+                ("report.pdf", "application/pdf", len(PDF)),
+                ("IMG_1.HEIC", "image/heic", len(pictures["4"])),
+            ],
+        )
+        add_messages(engine, [details])
+        self.gmail = FakeGmail([details])
+        self.gmail.contents = {
+            1: {"1": b"Dear Pat,\r\n\r\nThe report.", **{p: base64.b64encode(d) for p, d in pictures.items()}}
+        }
+        self.opened = []
+        self.previews = []
+        self.files = Files(
+            engine,
+            GmailReader(self.gmail.open, PauseFile(tmp_path / "gmail-pause.json")),
+            tmp_path / "account",
+            on_preview=self.previews.extend,
+            opener=self.opened.append,
+            temporary=tmp_path / "temporary",
+        )
+        self.engine = engine
+        with Session(engine) as session:
+            self.ids = {a.name: a.id for a in session.scalars(select(Attachment))}
+
+
+@pytest.fixture
+def setup(engine, tmp_path):
+    return Setup(engine, tmp_path)
+
+
+def test_a_file_is_downloaded_once_and_kept(setup):
+    download = setup.files.attachment(setup.ids["report.pdf"])
+    assert download.path.read_bytes() == PDF
+    assert (download.media_type, download.name) == ("application/pdf", "report.pdf")
+    setup.files.attachment(setup.ids["report.pdf"])
+    assert len(setup.gmail.part_requests) == 1
+
+
+def test_opening_a_picture_whole_makes_its_thumbnail(setup):
+    setup.files.attachment(setup.ids["photo.jpg"])
+    with Session(setup.engine) as session:
+        assert session.get(Attachment, setup.ids["photo.jpg"]).thumbnail == "ready"
+    assert setup.files.thumbnail(setup.ids["photo.jpg"]).exists()
+    assert setup.previews and setup.previews[0].thumbnails[setup.ids["photo.jpg"]] == "ready"
+
+
+def test_heic_is_shown_as_jpeg(setup):
+    download = setup.files.attachment(setup.ids["IMG_1.HEIC"])
+    assert (download.media_type, download.name) == ("image/jpeg", "IMG_1.jpg")
+    assert Image.open(download.path).format == "JPEG"
+
+
+def test_opening_in_the_computer_s_app_uses_a_copy_in_the_temporary_folder(setup, tmp_path):
+    setup.files.open_in_app(setup.ids["report.pdf"])
+    [opened] = setup.opened
+    assert opened.parent.parent == tmp_path / "temporary"
+    assert (opened.name, opened.read_bytes()) == ("report.pdf", PDF)
+
+
+def test_whole_message_text_is_fetched_once(setup):
+    assert setup.files.message_text("10") == "Dear Pat,\n\nThe report."
+    setup.files.message_text("10")
+    assert len(setup.gmail.part_requests) == 1
+
+
+def test_missing_attachment_is_not_found(setup):
+    with pytest.raises(NotFound):
+        setup.files.attachment(9999)
+
+
+def test_tidying_removes_files_of_emails_no_longer_in_the_index(setup):
+    setup.files.attachment(setup.ids["report.pdf"])
+    setup.files.attachment(setup.ids["photo.jpg"])
+    thumbnail = setup.files.thumbnail(setup.ids["photo.jpg"])
+    with Session(setup.engine) as session:
+        session.delete(session.get(Message, "10"))
+        session.commit()
+    setup.files.tidy()
+    assert not thumbnail.exists()
+    assert list(setup.files.folder.iterdir()) == []
+
+
+def test_tidying_keeps_the_caches_under_their_limits_least_recently_used_first(setup, monkeypatch):
+    setup.files.attachment(setup.ids["photo.jpg"])
+    old = setup.files.attachment(setup.ids["report.pdf"]).path
+    os.utime(old, (time.time() - 3600, time.time() - 3600))
+    photo_file = setup.files.folder / "10-2"
+    monkeypatch.setattr(files_module, "FILES_LIMIT", photo_file.stat().st_size)
+    setup.files.tidy()
+    assert not old.exists() and photo_file.exists()
+
+
+def test_files_unopened_for_a_week_are_removed(setup):
+    path = setup.files.attachment(setup.ids["report.pdf"]).path
+    week_ago = time.time() - 8 * 24 * 3600
+    os.utime(path, (week_ago, week_ago))
+    setup.files.tidy()
+    assert not path.exists()
+
+
+def test_a_thumbnail_removed_for_space_is_fetched_again_later(setup, monkeypatch):
+    setup.files.attachment(setup.ids["photo.jpg"])
+    monkeypatch.setattr(files_module, "THUMBNAILS_LIMIT", 0)
+    setup.files.tidy()
+    with Session(setup.engine) as session:
+        assert session.get(Attachment, setup.ids["photo.jpg"]).thumbnail is None

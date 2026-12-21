@@ -106,13 +106,192 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/list": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** List Messages */
+    post: operations["list_messages_api_list_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/facets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Facets */
+    post: operations["facets_api_facets_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/window": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Window
+     * @description What the person is looking at, so the app fetches its text and thumbnails first.
+     */
+    post: operations["window_api_window_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/views": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Views */
+    get: operations["views_api_views_get"];
+    put?: never;
+    /** Save View */
+    post: operations["save_view_api_views_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/views/{view_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete View */
+    delete: operations["delete_view_api_views__view_id__delete"];
+    options?: never;
+    head?: never;
+    /** Rename View */
+    patch: operations["rename_view_api_views__view_id__patch"];
+    trace?: never;
+  };
+  "/api/place": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Place */
+    get: operations["place_api_place_get"];
+    /** Save Place */
+    put: operations["save_place_api_place_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/thumbnails/{attachment_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Thumbnail */
+    get: operations["thumbnail_api_thumbnails__attachment_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/attachments/{attachment_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Attachment
+     * @description The whole file, for the preview. Downloaded from Gmail the first time.
+     */
+    get: operations["attachment_api_attachments__attachment_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/attachments/{attachment_id}/open": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Open Attachment */
+    post: operations["open_attachment_api_attachments__attachment_id__open_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/messages/{message_id}/text": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Message Text */
+    get: operations["message_text_api_messages__message_id__text_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
     /** AppState */
     AppState: {
-      view: components["schemas"]["View"];
+      view: components["schemas"]["gmail_attachment_cleaner__core__View"];
       /** Key Added */
       key_added: boolean;
       /** Account */
@@ -120,6 +299,8 @@ export interface components {
       sign_in_problem: components["schemas"]["SignInProblemCode"] | null;
       scan: components["schemas"]["ScanProgress"] | null;
       totals: components["schemas"]["Totals"] | null;
+      /** Paused Until */
+      paused_until?: string | null;
     };
     /** Body_add_key_api_key_post */
     Body_add_key_api_key_post: {
@@ -128,6 +309,107 @@ export interface components {
        * Format: binary
        */
       file: string;
+    };
+    /** Count */
+    Count: {
+      /** Value */
+      value: string;
+      /** Label */
+      label: string;
+      /** Messages */
+      messages: number;
+      /** Size */
+      size: number;
+    };
+    /**
+     * Facets
+     * @description What choosing each value in each filter panel would show, counting the other active filters.
+     */
+    Facets: {
+      /** Who */
+      who: components["schemas"]["Count"][];
+      /** People */
+      people: components["schemas"]["Count"][];
+      /** More People */
+      more_people: boolean;
+      /** Sent To */
+      sent_to: boolean;
+      /** Years */
+      years: components["schemas"]["Count"][];
+      /** Months */
+      months: components["schemas"]["Count"][];
+      /** Kinds */
+      kinds: components["schemas"]["Count"][];
+      /** Sizes */
+      sizes: components["schemas"]["Count"][];
+      /** Labels */
+      labels: components["schemas"]["Count"][];
+    };
+    /** FacetsRequest */
+    FacetsRequest: {
+      /**
+       * @default {
+       *       "who": [],
+       *       "people": [],
+       *       "kinds": [],
+       *       "sizes": [],
+       *       "labels": [],
+       *       "search": ""
+       *     }
+       */
+      filters: components["schemas"]["Filters"];
+      /**
+       * People By
+       * @default people
+       * @enum {string}
+       */
+      people_by: "people" | "domains";
+      /**
+       * People Find
+       * @default
+       */
+      people_find: string;
+      /**
+       * People Limit
+       * @default 10
+       */
+      people_limit: number;
+      /** Year */
+      year?: string | null;
+    };
+    /** Filters */
+    Filters: {
+      /**
+       * Who
+       * @default []
+       */
+      who: components["schemas"]["Who"][];
+      /**
+       * People
+       * @default []
+       */
+      people: string[];
+      period?: components["schemas"]["Period"] | null;
+      /**
+       * Kinds
+       * @default []
+       */
+      kinds: components["schemas"]["Kind"][];
+      /**
+       * Sizes
+       * @default []
+       */
+      sizes: components["schemas"]["SizeRange"][];
+      /**
+       * Labels
+       * @default []
+       */
+      labels: string[];
+      /**
+       * Search
+       * @default
+       */
+      search: string;
     };
     /** HTTPValidationError */
     HTTPValidationError: {
@@ -148,6 +430,73 @@ export interface components {
       problem?: components["schemas"]["KeyProblemCode"] | null;
     };
     /** @enum {string} */
+    Kind: "picture" | "video" | "document" | "other";
+    /** ListRequest */
+    ListRequest: {
+      /**
+       * @default {
+       *       "who": [],
+       *       "people": [],
+       *       "kinds": [],
+       *       "sizes": [],
+       *       "labels": [],
+       *       "search": ""
+       *     }
+       */
+      filters: components["schemas"]["Filters"];
+      /** @default biggest */
+      sort: components["schemas"]["Sort"];
+      /**
+       * Offset
+       * @default 0
+       */
+      offset: number;
+      /**
+       * Limit
+       * @default 50
+       */
+      limit: number;
+    };
+    /** MessageText */
+    MessageText: {
+      /** Text */
+      text: string;
+    };
+    /** NewView */
+    NewView: {
+      /** Name */
+      name: string;
+      filters: components["schemas"]["Filters"];
+    };
+    /** Page */
+    Page: {
+      /** Total */
+      total: number;
+      /** Total Size */
+      total_size: number;
+      /** Offset */
+      offset: number;
+      /** Rows */
+      rows: components["schemas"]["Row"][];
+    };
+    /**
+     * Period
+     * @description A stretch of the timeline: from the start of `start` to the end of `end`, each "2019" or "2019-03".
+     */
+    Period: {
+      /** Start */
+      start: string;
+      /** End */
+      end: string;
+    };
+    /** Person */
+    Person: {
+      /** Name */
+      name: string;
+      /** Address */
+      address: string;
+    };
+    /** @enum {string} */
     Phase:
       | "counting"
       | "checking"
@@ -155,6 +504,70 @@ export interface components {
       | "all_mail_hidden"
       | "failed"
       | "paused";
+    /**
+     * Place
+     * @description Where the person was, restored when the app opens.
+     */
+    Place: {
+      /**
+       * @default {
+       *       "who": [],
+       *       "people": [],
+       *       "kinds": [],
+       *       "sizes": [],
+       *       "labels": [],
+       *       "search": ""
+       *     }
+       */
+      filters: components["schemas"]["Filters"];
+      /** @default biggest */
+      sort: components["schemas"]["Sort"];
+      /** @default medium */
+      thumbnail_size: components["schemas"]["ThumbnailSize"];
+      /**
+       * First Row
+       * @default 0
+       */
+      first_row: number;
+      /** Year */
+      year?: string | null;
+    };
+    /** Problem */
+    Problem: {
+      /** Detail */
+      detail: string;
+      /** Retry At */
+      retry_at?: string | null;
+    };
+    /** Row */
+    Row: {
+      /** Id */
+      id: string;
+      /** Thread Id */
+      thread_id: string;
+      /**
+       * Date
+       * Format: date-time
+       */
+      date: string;
+      sender: components["schemas"]["Person"];
+      /** From Me */
+      from_me: boolean;
+      /** Draft */
+      draft: boolean;
+      /** Recipients */
+      recipients: components["schemas"]["Person"][];
+      /** Recipient Count */
+      recipient_count: number;
+      /** Subject */
+      subject: string;
+      /** Size */
+      size: number;
+      /** Text Start */
+      text_start: string | null;
+      /** Attachments */
+      attachments: components["schemas"]["Tile"][];
+    };
     /** ScanProgress */
     ScanProgress: {
       phase: components["schemas"]["Phase"];
@@ -172,6 +585,28 @@ export interface components {
     };
     /** @enum {string} */
     SignInProblemCode: "cancelled" | "missing_access" | "api_not_enabled";
+    /** @enum {string} */
+    SizeRange: "over_25" | "10_25" | "5_10" | "1_5" | "under_1";
+    /** @enum {string} */
+    Sort: "biggest" | "newest" | "oldest" | "sender";
+    /** @enum {string} */
+    ThumbnailSize: "small" | "medium" | "large";
+    /** Tile */
+    Tile: {
+      /** Id */
+      id: number;
+      /** Name */
+      name: string;
+      /** Content Type */
+      content_type: string;
+      kind: components["schemas"]["Kind"];
+      /** Size */
+      size: number;
+      /** Thumbnail */
+      thumbnail: ("ready" | "none") | null;
+      /** Repeat */
+      repeat: boolean;
+    };
     /** Totals */
     Totals: {
       /** Messages */
@@ -194,8 +629,59 @@ export interface components {
       /** Context */
       ctx?: Record<string, never>;
     };
+    /** ViewName */
+    ViewName: {
+      /** Name */
+      name: string;
+    };
     /** @enum {string} */
-    View: "setup" | "sign_in_again" | "scanning" | "finished";
+    Who: "others" | "me";
+    /**
+     * Window
+     * @description What the person is looking at: a list, and the rows on screen.
+     */
+    Window: {
+      /**
+       * @default {
+       *       "who": [],
+       *       "people": [],
+       *       "kinds": [],
+       *       "sizes": [],
+       *       "labels": [],
+       *       "search": ""
+       *     }
+       */
+      filters: components["schemas"]["Filters"];
+      /** @default biggest */
+      sort: components["schemas"]["Sort"];
+      /**
+       * First
+       * @default 0
+       */
+      first: number;
+      /**
+       * Last
+       * @default 0
+       */
+      last: number;
+      /**
+       * Direction
+       * @default down
+       * @enum {string}
+       */
+      direction: "down" | "up";
+    };
+    /** View */
+    gmail_attachment_cleaner__browse__View: {
+      /** Id */
+      id: number;
+      /** Name */
+      name: string;
+      filters: components["schemas"]["Filters"];
+    };
+    /** @enum {string} */
+    gmail_attachment_cleaner__core__View:
+      "setup" | "sign_in_again" | "scanning" | "browse";
   };
   responses: never;
   parameters: never;
@@ -329,6 +815,418 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  list_messages_api_list_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ListRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Page"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  facets_api_facets_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FacetsRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Facets"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  window_api_window_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Window"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  views_api_views_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["gmail_attachment_cleaner__browse__View"][];
+        };
+      };
+    };
+  };
+  save_view_api_views_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewView"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["gmail_attachment_cleaner__browse__View"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_view_api_views__view_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        view_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  rename_view_api_views__view_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        view_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ViewName"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  place_api_place_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Place"];
+        };
+      };
+    };
+  };
+  save_place_api_place_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Place"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  thumbnail_api_thumbnails__attachment_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        attachment_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  attachment_api_attachments__attachment_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        attachment_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  open_attachment_api_attachments__attachment_id__open_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        attachment_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  message_text_api_messages__message_id__text_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        message_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MessageText"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
       };
     };
   };

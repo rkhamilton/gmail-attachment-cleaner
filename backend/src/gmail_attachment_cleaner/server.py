@@ -6,22 +6,30 @@ own page (its Origin).
 """
 
 import asyncio
+import imaplib
 import os
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import FastAPI, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 from . import APP_NAME
-from .core import AppState, Core
-from .google import KeyProblem, KeyProblemCode
+from .browse import Facets, FacetsRequest, Filters, ListRequest, Page, Place, View
+from .content import BROWSER_PICTURES
+from .core import AppState, Core, NotSignedIn
+from .files import NotFound
+from .google import KeyProblem, KeyProblemCode, NetworkError
+from .imap import Throttled
+from .previews import Preview, Window
+from .reader import Paused
 
 COOKIE = "gac_session"
 KEEP_ALIVE = 25  # seconds between keep-alive comments on the event stream
@@ -41,39 +49,67 @@ class ServerConfig:
         return f"http://127.0.0.1:{self.port}/oauth/callback"
 
 
+class _Listener:
+    def __init__(self):
+        self.wake = asyncio.Event()
+        self.state_changed = True
+        self.previews: dict[str, Preview] = {}
+
+
 class Broadcaster:
-    """Wakes every open event stream when the app's state changes. notify() is safe from any thread."""
+    """Tells every open event stream what changed. notify() and publish() are safe from any thread."""
 
     def __init__(self):
         self._loop: asyncio.AbstractEventLoop | None = None
-        self._queues: set[asyncio.Queue] = set()
+        self._listeners: set[_Listener] = set()
 
     def attach(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
 
     def notify(self) -> None:
+        """The app's state changed."""
+        self._call(self._state_changed)
+
+    def publish(self, previews: list[Preview]) -> None:
+        """Rows gained text or thumbnails."""
+        if previews:
+            self._call(self._add_previews, previews)
+
+    def _call(self, function, *args) -> None:
         if self._loop and not self._loop.is_closed():
-            self._loop.call_soon_threadsafe(self._wake_all)
+            self._loop.call_soon_threadsafe(function, *args)
 
-    def _wake_all(self) -> None:
-        for queue in self._queues:
-            if queue.empty():
-                queue.put_nowait(None)
+    def _state_changed(self) -> None:
+        for listener in self._listeners:
+            listener.state_changed = True
+            listener.wake.set()
 
-    async def changes(self) -> AsyncIterator[bool]:
-        """True at the start and after each change; False when it's time for a keep-alive."""
-        queue: asyncio.Queue = asyncio.Queue(maxsize=1)
-        self._queues.add(queue)
+    def _add_previews(self, previews: list[Preview]) -> None:
+        for listener in self._listeners:
+            listener.previews.update((preview.id, preview) for preview in previews)
+            listener.wake.set()
+
+    async def changes(self) -> AsyncIterator[tuple[bool, list[Preview]]]:
+        """Whether the state changed and the rows that gained previews, at the start and after each change.
+
+        (False, []) when it's time for a keep-alive.
+        """
+        listener = _Listener()
+        self._listeners.add(listener)
         try:
-            yield True
             while True:
+                if listener.state_changed or listener.previews:
+                    changed, previews = listener.state_changed, list(listener.previews.values())
+                    listener.state_changed, listener.previews = False, {}
+                    yield changed, previews
+                    continue
+                listener.wake.clear()
                 try:
-                    await asyncio.wait_for(queue.get(), KEEP_ALIVE)
-                    yield True
+                    await asyncio.wait_for(listener.wake.wait(), KEEP_ALIVE)
                 except TimeoutError:
-                    yield False
+                    yield False, []
         finally:
-            self._queues.discard(queue)
+            self._listeners.discard(listener)
 
 
 class KeyResult(BaseModel):
@@ -85,7 +121,33 @@ class Health(BaseModel):
     pid: int
 
 
+class Problem(BaseModel):
+    detail: str
+    retry_at: datetime | None = None  # when the app will read Gmail again, if paused
+
+
+class NewView(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    filters: Filters
+
+
+class ViewName(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+class MessageText(BaseModel):
+    text: str
+
+
 _state_json = TypeAdapter(AppState)
+_previews_json = TypeAdapter(list[Preview])
+_YEAR = "public, max-age=31536000, immutable"
+
+
+def _shown_in_browser(media_type: str) -> bool:
+    """Attachments the browser may show inside the app. Anything else could run code in the app's page
+    (an HTML or SVG file, say), so it is only ever opened in the computer's own app."""
+    return media_type in BROWSER_PICTURES or media_type.startswith(("video/", "audio/"))
 
 
 def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> FastAPI:
@@ -137,11 +199,13 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
         """Server-sent events: the whole state, each time it changes."""
 
         async def stream():
-            async for changed in broadcaster.changes():
+            async for changed, previews in broadcaster.changes():
                 if changed:
                     current = await run_in_threadpool(core.state)
                     yield b"data: " + _state_json.dump_json(current) + b"\n\n"
-                else:
+                if previews:
+                    yield b"event: previews\ndata: " + _previews_json.dump_json(previews) + b"\n\n"
+                if not changed and not previews:
                     yield b": keep-alive\n\n"
 
         return StreamingResponse(
@@ -179,6 +243,103 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
     @app.post("/api/scan", status_code=204)
     def scan() -> None:
         core.check_for_new_emails()
+
+    # Browsing: answered from the index
+
+    @app.post("/api/list")
+    def list_messages(request: ListRequest) -> Page:
+        return core.account().index.page(request)
+
+    @app.post("/api/facets")
+    def facets(request: FacetsRequest) -> Facets:
+        return core.account().index.facets(request)
+
+    @app.post("/api/window", status_code=204)
+    def window(window: Window) -> None:
+        """What the person is looking at, so the app fetches its text and thumbnails first."""
+        core.account().previews.show(window)
+
+    @app.get("/api/views")
+    def views() -> list[View]:
+        return core.account().index.views()
+
+    @app.post("/api/views")
+    def save_view(view: NewView) -> View:
+        return core.account().index.save_view(view.name, view.filters)
+
+    @app.patch("/api/views/{view_id}", status_code=204)
+    def rename_view(view_id: int, view: ViewName) -> None:
+        core.account().index.rename_view(view_id, view.name)
+
+    @app.delete("/api/views/{view_id}", status_code=204)
+    def delete_view(view_id: int) -> None:
+        core.account().index.delete_view(view_id)
+
+    @app.get("/api/place")
+    def place() -> Place:
+        return core.account().index.place()
+
+    @app.put("/api/place", status_code=204)
+    def save_place(place: Place) -> None:
+        core.account().index.save_place(place)
+
+    # Thumbnails, files and whole messages
+
+    @app.get("/api/thumbnails/{attachment_id}", responses={404: {"model": Problem}})
+    def thumbnail(attachment_id: int) -> FileResponse:
+        path = core.account().files.thumbnail(attachment_id)
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": _YEAR})
+
+    @app.get("/api/attachments/{attachment_id}", responses={403: {"model": Problem}, 404: {"model": Problem}})
+    def attachment(attachment_id: int):
+        """The whole file, for the preview. Downloaded from Gmail the first time."""
+        download = core.account().files.attachment(attachment_id)
+        if not _shown_in_browser(download.media_type):
+            return JSONResponse({"detail": "Open this file in the computer's app"}, status_code=403)
+        return FileResponse(
+            download.path,
+            media_type=download.media_type,
+            content_disposition_type="inline",
+            filename=download.name,
+            headers={
+                "Cache-Control": "private, max-age=86400",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "sandbox",
+            },
+        )
+
+    @app.post("/api/attachments/{attachment_id}/open", status_code=204)
+    def open_attachment(attachment_id: int) -> None:
+        core.account().files.open_in_app(attachment_id)
+
+    @app.get("/api/messages/{message_id}/text")
+    def message_text(message_id: str) -> MessageText:
+        return MessageText(text=core.account().files.message_text(message_id))
+
+    @app.exception_handler(NotSignedIn)
+    def not_signed_in(_request, _error) -> JSONResponse:
+        return JSONResponse({"detail": "Not signed in"}, status_code=409)
+
+    @app.exception_handler(NotFound)
+    def not_found(_request, _error) -> JSONResponse:
+        return JSONResponse({"detail": "Not found"}, status_code=404)
+
+    @app.exception_handler(Paused)
+    def paused(_request, error: Paused) -> JSONResponse:
+        return JSONResponse(
+            Problem(detail="Paused", retry_at=error.until).model_dump(mode="json"), status_code=503
+        )
+
+    @app.exception_handler(Throttled)
+    def throttled(_request, _error) -> JSONResponse:
+        until = core.account().reader.paused_until
+        return JSONResponse(Problem(detail="Paused", retry_at=until).model_dump(mode="json"), status_code=503)
+
+    @app.exception_handler(OSError)
+    @app.exception_handler(NetworkError)
+    @app.exception_handler(imaplib.IMAP4.abort)
+    def offline(_request, _error) -> JSONResponse:
+        return JSONResponse({"detail": "Gmail can't be reached"}, status_code=502)
 
     if config.static_dir and config.static_dir.is_dir():
         app.mount("/", StaticFiles(directory=config.static_dir, html=True), name="interface")

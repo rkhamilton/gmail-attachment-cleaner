@@ -9,6 +9,8 @@ requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.168.4",
+    "pillow>=13.0.0",
+    "pillow-heif>=1.9.0",
     "platformdirs>=4.16.0",
     "python-multipart>=0.0.37",
     "requests>=2.34.2",
@@ -27,7 +29,6 @@ build-backend = "uv_build"
 dev = [
     "httpx2>=2.18.1",
     "imageio-ffmpeg>=0.8.2",
-    "pillow>=13.0.0",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]

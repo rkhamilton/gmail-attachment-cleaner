@@ -6,11 +6,12 @@ import secrets
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import Engine
-
+from .browse import Index
 from .database import open_database
+from .files import Files, clear_temporary_folder
 from .google import (
     Google,
     Key,
@@ -22,13 +23,14 @@ from .google import (
     new_pkce,
 )
 from .imap import Mailbox
+from .previews import Preview, Previews
 from .reader import GmailReader, PauseFile
 from .scan import Scanner, ScanProgress, Totals, totals
 from .storage import Storage, write_private
 
 log = logging.getLogger(__name__)
 
-type View = Literal["setup", "sign_in_again", "scanning", "finished"]
+type View = Literal["setup", "sign_in_again", "scanning", "browse"]
 type OpenMailbox = Callable[[str, str], Mailbox]  # (address, access token) to an open All Mail folder
 
 
@@ -40,6 +42,8 @@ class AppState:
     sign_in_problem: SignInProblemCode | None
     scan: ScanProgress | None
     totals: Totals | None
+    # Gmail throttled the account recently: nothing is read from it until then.
+    paused_until: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +53,51 @@ class _Flow:
     redirect_uri: str
 
 
+class NotSignedIn(Exception):
+    pass
+
+
+class Account:
+    """A signed-in account: its index, its one connection to Gmail, and what reads from it."""
+
+    def __init__(
+        self,
+        address: str,
+        storage: Storage,
+        open_mailbox: Callable[[], Mailbox],
+        notify: Callable[[], None],
+        publish: Callable[[list[Preview]], None],
+        on_sign_in_expired: Callable[[], None],
+    ):
+        folder = storage.account_dir(address)
+        self.address = address
+        self.engine = open_database(storage.database_file(address))
+        self.reader = GmailReader(open_mailbox, PauseFile(folder / "gmail-pause.json"), on_change=notify)
+        self.index = Index(self.engine, address)
+        self.files = Files(self.engine, self.reader, folder, on_preview=publish)
+        self.previews = Previews(self.engine, self.index, self.reader, folder / "thumbnails", publish)
+        self.scanner = Scanner(
+            self.engine,
+            self.reader,
+            on_change=notify,
+            on_sign_in_expired=on_sign_in_expired,
+            on_finished=self.files.tidy,
+        )
+
+    def start(self) -> None:
+        self.files.tidy()
+        self.previews.start()
+        self.scanner.start()
+
+    def close(self, from_scan: bool = False) -> None:
+        """Stop reading Gmail. From the scan's own thread, the scan is finishing and isn't waited for."""
+        self.reader.close()
+        self.previews.stop()
+        if not from_scan:
+            self.scanner.stop()
+        self.engine.dispose()
+
+
 class Core:
     def __init__(
         self,
@@ -56,56 +105,55 @@ class Core:
         google: Google,
         open_mailbox: OpenMailbox,
         notify: Callable[[], None] = lambda: None,
+        publish: Callable[[list[Preview]], None] = lambda previews: None,
     ):
         self.storage = storage
         self.google = google
         self.open_mailbox = open_mailbox
         self.notify = notify
+        self.publish = publish  # sends rows' new text and thumbnails to the interface
         self.sign_in_problem: SignInProblemCode | None = None
         self._flows: dict[str, _Flow] = {}  # sign-ins in progress, by OAuth state
         self._pending: PendingSignIn | None = None  # a sign-in waiting for the Gmail API to be enabled
-        self._signed_in: str | None = None
-        self._engine: Engine | None = None
-        self._scanner: Scanner | None = None
-        self._reader: GmailReader | None = None
+        self._account: Account | None = None
         self._lock = threading.RLock()
 
     # Starting and stopping
 
     def startup(self) -> None:
         """Pick up the saved sign-in, and check for new emails."""
-        account = self.storage.load_settings().current_account
-        if account and self.storage.refresh_token(account):
-            self._open_account(account)
-            self._scanner.start()
+        clear_temporary_folder()  # files opened in the computer's apps last time
+        address = self.storage.load_settings().current_account
+        if address and self.storage.refresh_token(address):
+            self._open_account(address)
 
     def shutdown(self) -> None:
         self._close_account()
 
     def _open_account(self, address: str) -> None:
         self._close_account()
-        self._signed_in = address
-        self._engine = open_database(self.storage.database_file(address))
-        self._reader = GmailReader(
-            lambda: self._mailbox(address),
-            PauseFile(self.storage.account_dir(address) / "gmail-pause.json"),
-            on_change=self.notify,
-        )
-        self._scanner = Scanner(
-            self._engine,
-            self._reader,
-            on_change=self.notify,
+        account = Account(
+            address,
+            self.storage,
+            open_mailbox=lambda: self._mailbox(address),
+            notify=self.notify,
+            publish=self.publish,
             on_sign_in_expired=lambda: self._sign_in_expired(address),
         )
+        self._account = account
+        account.start()
 
     def _close_account(self) -> None:
-        if self._reader:
-            self._reader.close()
-        if self._scanner:
-            self._scanner.stop()
-        if self._engine:
-            self._engine.dispose()
-        self._signed_in, self._engine, self._scanner, self._reader = None, None, None, None
+        account, self._account = self._account, None
+        if account:
+            account.close()
+
+    def account(self) -> Account:
+        """The signed-in account. Raises NotSignedIn if there isn't one."""
+        account = self._account
+        if account is None:
+            raise NotSignedIn()
+        return account
 
     def _mailbox(self, address: str) -> Mailbox:
         refresh_token = self.storage.refresh_token(address)
@@ -118,18 +166,18 @@ class Core:
 
     def state(self) -> AppState:
         settings = self.storage.load_settings()
-        account = settings.current_account
+        address = settings.current_account
         key_added = self.storage.pending_key_file.exists() or bool(
-            account and self.storage.key_file(account).exists()
+            address and self.storage.key_file(address).exists()
         )
         # The scan thread can sign the account out at any moment, so work from one snapshot.
-        signed_in, engine, scanner = self._signed_in, self._engine, self._scanner
-        if signed_in and engine and scanner:
-            index = totals(engine)
-            view: View = "finished" if index.last_checked else "scanning"
-            return AppState(view, key_added, signed_in, None, scanner.progress, index)
-        view = "sign_in_again" if account and settings.sign_in_expired else "setup"
-        return AppState(view, key_added, account, self.sign_in_problem, None, None)
+        if account := self._account:
+            index = totals(account.engine)
+            view: View = "browse" if index.last_checked else "scanning"
+            progress, paused_until = account.scanner.progress, account.reader.paused_until
+            return AppState(view, key_added, account.address, None, progress, index, paused_until)
+        view = "sign_in_again" if address and settings.sign_in_expired else "setup"
+        return AppState(view, key_added, address, self.sign_in_problem, None, None)
 
     # Actions
 
@@ -199,13 +247,12 @@ class Core:
         self._pending = None
         log.info("Signed in")
         self._open_account(address)
-        self._scanner.start()
 
     def sign_out(self) -> None:
-        address = self._signed_in
+        account = self._account
         self._close_account()
-        if address:
-            self.storage.delete_refresh_token(address)
+        if account:
+            self.storage.delete_refresh_token(account.address)
         settings = self.storage.load_settings()
         settings.sign_in_expired = False
         self.storage.save_settings(settings)
@@ -213,17 +260,14 @@ class Core:
         self.notify()
 
     def check_for_new_emails(self) -> None:
-        if self._scanner:
-            self._scanner.start()
+        if account := self._account:
+            account.scanner.start()
 
     def _sign_in_expired(self, address: str) -> None:
         # Called from the scan thread, which is finishing; closing the account must not wait for it.
-        if self._reader:
-            self._reader.close()
-        self._signed_in, self._scanner, self._reader = None, None, None
-        if self._engine:
-            self._engine.dispose()
-            self._engine = None
+        account, self._account = self._account, None
+        if account:
+            account.close(from_scan=True)
         self.storage.delete_refresh_token(address)
         settings = self.storage.load_settings()
         settings.sign_in_expired = True

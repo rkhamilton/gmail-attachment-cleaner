@@ -111,6 +111,467 @@
           }
         }
       }
+    },
+    "/api/list": {
+      "post": {
+        "summary": "List Messages",
+        "operationId": "list_messages_api_list_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/facets": {
+      "post": {
+        "summary": "Facets",
+        "operationId": "facets_api_facets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FacetsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Facets"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/window": {
+      "post": {
+        "summary": "Window",
+        "description": "What the person is looking at, so the app fetches its text and thumbnails first.",
+        "operationId": "window_api_window_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Window"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/views": {
+      "get": {
+        "summary": "Views",
+        "operationId": "views_api_views_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/gmail_attachment_cleaner__browse__View"
+                  },
+                  "type": "array",
+                  "title": "Response Views Api Views Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Save View",
+        "operationId": "save_view_api_views_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewView"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/gmail_attachment_cleaner__browse__View"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/views/{view_id}": {
+      "patch": {
+        "summary": "Rename View",
+        "operationId": "rename_view_api_views__view_id__patch",
+        "parameters": [
+          {
+            "name": "view_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "View Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ViewName"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete View",
+        "operationId": "delete_view_api_views__view_id__delete",
+        "parameters": [
+          {
+            "name": "view_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "View Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/place": {
+      "get": {
+        "summary": "Place",
+        "operationId": "place_api_place_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Place"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Save Place",
+        "operationId": "save_place_api_place_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Place"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/thumbnails/{attachment_id}": {
+      "get": {
+        "summary": "Thumbnail",
+        "operationId": "thumbnail_api_thumbnails__attachment_id__get",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/attachments/{attachment_id}": {
+      "get": {
+        "summary": "Attachment",
+        "description": "The whole file, for the preview. Downloaded from Gmail the first time.",
+        "operationId": "attachment_api_attachments__attachment_id__get",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/attachments/{attachment_id}/open": {
+      "post": {
+        "summary": "Open Attachment",
+        "operationId": "open_attachment_api_attachments__attachment_id__open_post",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/messages/{message_id}/text": {
+      "get": {
+        "summary": "Message Text",
+        "operationId": "message_text_api_messages__message_id__text_get",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Message Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageText"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -118,7 +579,7 @@
       "AppState": {
         "properties": {
           "view": {
-            "$ref": "#/components/schemas/View"
+            "$ref": "#/components/schemas/gmail_attachment_cleaner__core__View"
           },
           "key_added": {
             "type": "boolean",
@@ -164,6 +625,18 @@
                 "type": "null"
               }
             ]
+          },
+          "paused_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused Until"
           }
         },
         "type": "object",
@@ -189,6 +662,212 @@
         "type": "object",
         "required": ["file"],
         "title": "Body_add_key_api_key_post"
+      },
+      "Count": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "messages": {
+            "type": "integer",
+            "title": "Messages"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": ["value", "label", "messages", "size"],
+        "title": "Count"
+      },
+      "Facets": {
+        "properties": {
+          "who": {
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            },
+            "type": "array",
+            "title": "Who"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            },
+            "type": "array",
+            "title": "People"
+          },
+          "more_people": {
+            "type": "boolean",
+            "title": "More People"
+          },
+          "sent_to": {
+            "type": "boolean",
+            "title": "Sent To"
+          },
+          "years": {
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            },
+            "type": "array",
+            "title": "Years"
+          },
+          "months": {
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            },
+            "type": "array",
+            "title": "Months"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            },
+            "type": "array",
+            "title": "Kinds"
+          },
+          "sizes": {
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            },
+            "type": "array",
+            "title": "Sizes"
+          },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            },
+            "type": "array",
+            "title": "Labels"
+          }
+        },
+        "type": "object",
+        "required": [
+          "who",
+          "people",
+          "more_people",
+          "sent_to",
+          "years",
+          "months",
+          "kinds",
+          "sizes",
+          "labels"
+        ],
+        "title": "Facets",
+        "description": "What choosing each value in each filter panel would show, counting the other active filters."
+      },
+      "FacetsRequest": {
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/Filters",
+            "default": {
+              "who": [],
+              "people": [],
+              "kinds": [],
+              "sizes": [],
+              "labels": [],
+              "search": ""
+            }
+          },
+          "people_by": {
+            "type": "string",
+            "enum": ["people", "domains"],
+            "title": "People By",
+            "default": "people"
+          },
+          "people_find": {
+            "type": "string",
+            "title": "People Find",
+            "default": ""
+          },
+          "people_limit": {
+            "type": "integer",
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "People Limit",
+            "default": 10
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^\\d{4}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "type": "object",
+        "title": "FacetsRequest"
+      },
+      "Filters": {
+        "properties": {
+          "who": {
+            "items": {
+              "$ref": "#/components/schemas/Who"
+            },
+            "type": "array",
+            "title": "Who",
+            "default": []
+          },
+          "people": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "People",
+            "default": []
+          },
+          "period": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Period"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/Kind"
+            },
+            "type": "array",
+            "title": "Kinds",
+            "default": []
+          },
+          "sizes": {
+            "items": {
+              "$ref": "#/components/schemas/SizeRange"
+            },
+            "type": "array",
+            "title": "Sizes",
+            "default": []
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Labels",
+            "default": []
+          },
+          "search": {
+            "type": "string",
+            "title": "Search",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "Filters"
       },
       "HTTPValidationError": {
         "properties": {
@@ -238,6 +917,130 @@
         "type": "object",
         "title": "KeyResult"
       },
+      "Kind": {
+        "type": "string",
+        "enum": ["picture", "video", "document", "other"]
+      },
+      "ListRequest": {
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/Filters",
+            "default": {
+              "who": [],
+              "people": [],
+              "kinds": [],
+              "sizes": [],
+              "labels": [],
+              "search": ""
+            }
+          },
+          "sort": {
+            "$ref": "#/components/schemas/Sort",
+            "default": "biggest"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Offset",
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Limit",
+            "default": 50
+          }
+        },
+        "type": "object",
+        "title": "ListRequest"
+      },
+      "MessageText": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": ["text"],
+        "title": "MessageText"
+      },
+      "NewView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/Filters"
+          }
+        },
+        "type": "object",
+        "required": ["name", "filters"],
+        "title": "NewView"
+      },
+      "Page": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "total_size": {
+            "type": "integer",
+            "title": "Total Size"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Row"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": ["total", "total_size", "offset", "rows"],
+        "title": "Page"
+      },
+      "Period": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "pattern": "^\\d{4}(-\\d{2})?$",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "pattern": "^\\d{4}(-\\d{2})?$",
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": ["start", "end"],
+        "title": "Period",
+        "description": "A stretch of the timeline: from the start of `start` to the end of `end`, each \"2019\" or \"2019-03\"."
+      },
+      "Person": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "address": {
+            "type": "string",
+            "title": "Address"
+          }
+        },
+        "type": "object",
+        "required": ["name", "address"],
+        "title": "Person"
+      },
       "Phase": {
         "type": "string",
         "enum": [
@@ -248,6 +1051,152 @@
           "failed",
           "paused"
         ]
+      },
+      "Place": {
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/Filters",
+            "default": {
+              "who": [],
+              "people": [],
+              "kinds": [],
+              "sizes": [],
+              "labels": [],
+              "search": ""
+            }
+          },
+          "sort": {
+            "$ref": "#/components/schemas/Sort",
+            "default": "biggest"
+          },
+          "thumbnail_size": {
+            "$ref": "#/components/schemas/ThumbnailSize",
+            "default": "medium"
+          },
+          "first_row": {
+            "type": "integer",
+            "title": "First Row",
+            "default": 0
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "type": "object",
+        "title": "Place",
+        "description": "Where the person was, restored when the app opens."
+      },
+      "Problem": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "retry_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry At"
+          }
+        },
+        "type": "object",
+        "required": ["detail"],
+        "title": "Problem"
+      },
+      "Row": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "thread_id": {
+            "type": "string",
+            "title": "Thread Id"
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Date"
+          },
+          "sender": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "from_me": {
+            "type": "boolean",
+            "title": "From Me"
+          },
+          "draft": {
+            "type": "boolean",
+            "title": "Draft"
+          },
+          "recipients": {
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            },
+            "type": "array",
+            "title": "Recipients"
+          },
+          "recipient_count": {
+            "type": "integer",
+            "title": "Recipient Count"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "text_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Start"
+          },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/Tile"
+            },
+            "type": "array",
+            "title": "Attachments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "thread_id",
+          "date",
+          "sender",
+          "from_me",
+          "draft",
+          "recipients",
+          "recipient_count",
+          "subject",
+          "size",
+          "text_start",
+          "attachments"
+        ],
+        "title": "Row"
       },
       "ScanProgress": {
         "properties": {
@@ -301,6 +1250,68 @@
       "SignInProblemCode": {
         "type": "string",
         "enum": ["cancelled", "missing_access", "api_not_enabled"]
+      },
+      "SizeRange": {
+        "type": "string",
+        "enum": ["over_25", "10_25", "5_10", "1_5", "under_1"]
+      },
+      "Sort": {
+        "type": "string",
+        "enum": ["biggest", "newest", "oldest", "sender"]
+      },
+      "ThumbnailSize": {
+        "type": "string",
+        "enum": ["small", "medium", "large"]
+      },
+      "Tile": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "thumbnail": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["ready", "none"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail"
+          },
+          "repeat": {
+            "type": "boolean",
+            "title": "Repeat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "content_type",
+          "kind",
+          "size",
+          "thumbnail",
+          "repeat"
+        ],
+        "title": "Tile"
       },
       "Totals": {
         "properties": {
@@ -365,9 +1376,82 @@
         "required": ["loc", "msg", "type"],
         "title": "ValidationError"
       },
-      "View": {
+      "ViewName": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": ["name"],
+        "title": "ViewName"
+      },
+      "Who": {
         "type": "string",
-        "enum": ["setup", "sign_in_again", "scanning", "finished"]
+        "enum": ["others", "me"]
+      },
+      "Window": {
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/Filters",
+            "default": {
+              "who": [],
+              "people": [],
+              "kinds": [],
+              "sizes": [],
+              "labels": [],
+              "search": ""
+            }
+          },
+          "sort": {
+            "$ref": "#/components/schemas/Sort",
+            "default": "biggest"
+          },
+          "first": {
+            "type": "integer",
+            "title": "First",
+            "default": 0
+          },
+          "last": {
+            "type": "integer",
+            "title": "Last",
+            "default": 0
+          },
+          "direction": {
+            "type": "string",
+            "enum": ["down", "up"],
+            "title": "Direction",
+            "default": "down"
+          }
+        },
+        "type": "object",
+        "title": "Window",
+        "description": "What the person is looking at: a list, and the rows on screen."
+      },
+      "gmail_attachment_cleaner__browse__View": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/Filters"
+          }
+        },
+        "type": "object",
+        "required": ["id", "name", "filters"],
+        "title": "View"
+      },
+      "gmail_attachment_cleaner__core__View": {
+        "type": "string",
+        "enum": ["setup", "sign_in_again", "scanning", "browse"]
       }
     }
   }

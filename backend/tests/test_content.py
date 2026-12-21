@@ -1,0 +1,106 @@
+import base64
+import io
+
+import pytest
+from PIL import Image
+
+from gmail_attachment_cleaner.content import (
+    PICTURE_START,
+    decode,
+    embedded_preview,
+    encoded_length,
+    html_to_text,
+    text_start,
+    thumbnail,
+)
+
+from .pictures import jpeg, photo
+
+
+def wrapped_base64(data: bytes) -> bytes:
+    """Base64 as email stores it: lines of 76 characters."""
+    encoded = base64.b64encode(data)
+    return b"\r\n".join(encoded[i : i + 76] for i in range(0, len(encoded), 76)) + b"\r\n"
+
+
+def test_start_of_base64_decodes_to_at_least_the_bytes_asked_for():
+    data = bytes(range(256)) * 1000
+    stored = wrapped_base64(data)
+    start = stored[: encoded_length(PICTURE_START, "base64")]
+    decoded = decode(start, "base64", complete=False)
+    assert len(decoded) >= PICTURE_START
+    assert data.startswith(decoded)
+
+
+def test_quoted_printable_cut_in_the_middle_of_a_code_is_decoded():
+    assert decode(b"caf=C3=A9 au l=", "quoted-printable", complete=False) == "café au l".encode()
+    assert decode(b"caf=C3=A", "quoted-printable", complete=False) == b"caf\xc3"
+
+
+@pytest.mark.parametrize(
+    ("data", "subtype", "charset", "encoding", "expected"),
+    [
+        (b"Hello  there,\r\n\r\nSee the photos.", "plain", "utf-8", "7bit", "Hello there, See the photos."),
+        ("Grüße".encode("iso-8859-1"), "plain", "iso-8859-1", "8bit", "Grüße"),
+        (b"R=C3=A9sum=C3=A9 attached", "plain", "utf-8", "quoted-printable", "Résumé attached"),
+        (base64.b64encode("日本語のテキスト".encode()), "plain", "utf-8", "base64", "日本語のテキスト"),
+        (b"Text", "plain", "x-unknown-charset", "7bit", "Text"),
+        (
+            b"<html><head><style>p{color:red}</style><title>T</title></head>"
+            b"<body><p>Hi&nbsp;Pat,</p><script>alert(1)</script><div>Photos &amp; more</div></body></html>",
+            "html",
+            "utf-8",
+            "7bit",
+            "Hi Pat, Photos & more",
+        ),
+    ],
+)
+def test_start_of_the_text_is_plain_words_on_one_line(data, subtype, charset, encoding, expected):
+    assert text_start(data, subtype, charset, encoding, complete=True) == expected
+
+
+def test_start_of_the_text_is_cut_to_200_characters_without_a_broken_last_character():
+    data = ("é" * 1500).encode()[:2047]  # the download ends half way through a character
+    start = text_start(data, "plain", "utf-8", "8bit", complete=False)
+    assert start == "é" * 200
+
+
+def test_html_keeps_its_paragraphs_for_the_whole_message():
+    assert html_to_text("<p>One</p><p>Two<br>Three</p>") == "One\n\nTwo\nThree"
+
+
+def test_camera_preview_is_found_in_the_start_of_a_photo():
+    picture = photo(orientation=6)
+    found = embedded_preview(picture[:PICTURE_START])
+    assert found is not None
+    preview, orientation = found
+    assert orientation == 6
+    assert Image.open(io.BytesIO(preview)).size == (160, 120)
+
+
+def test_photo_without_a_preview_has_none():
+    assert embedded_preview(photo(preview=False)[:PICTURE_START]) is None
+    assert embedded_preview(b"not a jpeg") is None
+
+
+def test_thumbnail_of_a_preview_is_turned_the_right_way_up():
+    preview, orientation = embedded_preview(photo(orientation=6))
+    small = Image.open(io.BytesIO(thumbnail(preview, orientation)))
+    assert small.size == (120, 160)  # turned a quarter
+
+
+def test_thumbnail_of_a_whole_picture_fits_the_large_tile():
+    small = Image.open(io.BytesIO(thumbnail(jpeg(1000, 500))))
+    assert small.size == (320, 160)
+    assert small.format == "JPEG"
+
+
+def test_thumbnail_of_a_transparent_png_has_a_white_background():
+    out = io.BytesIO()
+    Image.new("RGBA", (10, 10), (0, 0, 0, 0)).save(out, "PNG")
+    small = Image.open(io.BytesIO(thumbnail(out.getvalue())))
+    assert small.getpixel((5, 5)) == (255, 255, 255)
+
+
+def test_data_that_is_not_a_picture_has_no_thumbnail():
+    assert thumbnail(b"%PDF-1.4") is None

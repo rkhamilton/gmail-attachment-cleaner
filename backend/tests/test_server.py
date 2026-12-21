@@ -1,3 +1,5 @@
+import base64
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -5,7 +7,9 @@ from gmail_attachment_cleaner.core import Core
 from gmail_attachment_cleaner.server import Broadcaster, ServerConfig, create_app
 from gmail_attachment_cleaner.storage import Storage
 
-from .fakes import KEY_FILE, FakeGmail, FakeGoogle
+from .conftest import wait_for
+from .fakes import KEY_FILE, FakeGmail, FakeGoogle, message
+from .pictures import jpeg
 
 PORT = 8765
 TOKEN = "secret-token"
@@ -69,3 +73,74 @@ def test_sign_in_goes_to_google_and_comes_back(client):
 
 def test_sign_in_callback_needs_a_state_the_app_issued(client):
     assert client.get("/oauth/callback?state=made-up&code=c", follow_redirects=False).status_code == 400
+
+
+@pytest.fixture
+def signed_in(tmp_path):
+    """A client signed in to a fake account with an indexed photo, web page and drawing."""
+    photo = jpeg(40, 30)
+    gmail = FakeGmail(
+        [
+            message(
+                1,
+                files=[
+                    ("photo.jpg", "image/jpeg", len(photo)),
+                    ("page.html", "text/html", 30),
+                    ("drawing.svg", "image/svg+xml", 30),
+                ],
+            )
+        ]
+    )
+    gmail.contents = {
+        1: {"1": b"Hi", "2": base64.b64encode(photo), "3": b"<script>alert(1)</script>", "4": b"<svg/>"}
+    }
+    core = Core(Storage(tmp_path), FakeGoogle(), gmail.open)
+    app = create_app(core, ServerConfig(port=PORT, token=TOKEN), Broadcaster())
+    with TestClient(app, base_url=ORIGIN) as client:
+        open_session(client)
+        client.post(
+            "/api/key", files={"file": ("k.json", KEY_FILE, "application/json")}, headers={"origin": ORIGIN}
+        )
+        state = client.get("/api/sign-in", follow_redirects=False).headers["location"].split("state=")[1]
+        client.get(f"/oauth/callback?state={state.split('&')[0]}&code=c", follow_redirects=False)
+        wait_for(lambda: client.get("/api/state").json()["view"] == "browse")
+        yield client
+
+
+def test_browsing_needs_a_signed_in_account(client):
+    open_session(client)
+    assert client.post("/api/list", json={}, headers={"origin": ORIGIN}).status_code == 409
+
+
+def test_list_comes_from_the_index(signed_in):
+    page = signed_in.post("/api/list", json={"sort": "newest"}, headers={"origin": ORIGIN}).json()
+    assert page["total"] == 1
+    assert [a["name"] for a in page["rows"][0]["attachments"]] == ["photo.jpg", "page.html", "drawing.svg"]
+
+
+def test_pictures_are_shown_but_files_that_could_run_code_are_not(signed_in):
+    page = signed_in.post("/api/list", json={}, headers={"origin": ORIGIN}).json()
+    photo, html, svg = (a["id"] for a in page["rows"][0]["attachments"])
+    response = signed_in.get(f"/api/attachments/{photo}")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/jpeg"
+    assert response.headers["content-security-policy"] == "sandbox"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert signed_in.get(f"/api/attachments/{html}").status_code == 403
+    assert signed_in.get(f"/api/attachments/{svg}").status_code == 403
+
+
+def test_thumbnails_are_cached_by_the_browser(signed_in):
+    page = signed_in.post("/api/list", json={}, headers={"origin": ORIGIN}).json()
+    photo = page["rows"][0]["attachments"][0]["id"]
+    assert signed_in.get(f"/api/thumbnails/{photo}").status_code == 404  # not made yet
+    signed_in.get(f"/api/attachments/{photo}")  # opening it makes one
+    response = signed_in.get(f"/api/thumbnails/{photo}")
+    assert response.status_code == 200
+    assert "immutable" in response.headers["cache-control"]
+
+
+def test_remembered_place_round_trips(signed_in):
+    place = {"sort": "oldest", "thumbnail_size": "large", "first_row": 12}
+    assert signed_in.put("/api/place", json=place, headers={"origin": ORIGIN}).status_code == 204
+    assert signed_in.get("/api/place").json()["first_row"] == 12

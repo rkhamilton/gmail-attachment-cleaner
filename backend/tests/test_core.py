@@ -34,7 +34,7 @@ class App:
         assert self.core.finish_sign_in(state, None if error else "code", error)
 
     def wait_for_scan(self) -> None:
-        wait_for(lambda: self.core.state().view == "finished")
+        wait_for(lambda: self.core.state().view == "browse")
 
 
 @pytest.fixture
@@ -142,7 +142,7 @@ def test_withdrawn_sign_in_asks_to_sign_in_again(app, monkeypatch):
     app.wait_for_scan()
 
     # Google is asked for access again when the next connection opens, once the idle one has closed.
-    wait_for(lambda: app.core._reader._mailbox is None)
+    wait_for(lambda: app.core.account().reader._mailbox is None)
     app.google.sign_in_expired = True
     app.core.check_for_new_emails()
     wait_for(lambda: app.core.state().view == "sign_in_again")
