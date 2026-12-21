@@ -42,9 +42,9 @@ The screen has one main working area, the **message list**. Everything else eith
     - **Review:** the message list, with a count of unreviewed messages.
     - **Queue:** a prominent card showing how many messages are queued and how much space they will free, with a "Review and run" prompt. It is visually strong when the queue has items and quiet when it is empty. The queue is the only place processing starts.
     - **History:** past runs and space saved (section 12).
-  - **Filter panels** below the navigation (section 5). They are hidden in History.
+  - **Filter panels** below the navigation (section 5). They are shown only in Review.
 - **Main pane:** the message list (section 4), or the History page. Active filters appear above the list as removable chips, with a **Clear all** option.
-- **Filters per view:** Review and Queue keep separate filters. Switching to the Queue starts unfiltered, and going back to Review restores the Review filters, sort order and scroll position.
+- **The Queue is never filtered:** it always shows exactly the work that Run queue will do. Going back to Review restores the Review filters, sort order and scroll position.
 
 ### 4. Message list
 - A Gmail-style list with one row per message. Each row shows:
@@ -61,7 +61,7 @@ The screen has one main working area, the **message list**. Everything else eith
 ### 5. Filter panels (sidebar)
 Each panel lists its values together with a message count and total size. The counts reflect the other active filters, so the panels always describe what the list could show. Clicking a value filters the list. Ctrl or Cmd-click selects several values within one panel.
 
-- **Status** (Review only): Unreviewed (the default), Keep, Processed, Failed, All. Queued messages are reached through Queue in the navigation.
+- **Status:** Unreviewed (the default), Keep, Processed, Failed, All. Queued messages are reached through Queue in the navigation.
 - **Who sent it:** Others or Me.
 - **Senders:** sorted by total size, with a toggle to group by domain and a type-to-find box. With Me chosen above, it lists the people the emails were sent to.
 - **Timeline:** a small bar chart of storage by year. Clicking a year narrows the list to that year and breaks the chart down by month. The user can also drag across bars to select a range.
@@ -88,14 +88,17 @@ Each panel lists its values together with a message count and total size. The co
 - Marking a message only records a decision. Nothing changes in Gmail until the queue is run.
 - Statuses persist across sessions. The app also remembers the last filters, sort order and scroll position, so returning later picks up where the user left off.
 - **Queue view:** the message list showing only messages marked Remove attachments or Downsize. A banner at the top shows the number of queued messages, how many are set to Remove and how many to Downsize, the total space they will free, and the **Run queue** button. Each row shows the space it will free. Marking a message Keep or Unreviewed takes it out of the queue.
-- When a message is marked Remove or Downsize, a brief confirmation names the queue and its new total.
+- After each mark, a brief message says what happened and offers **Undo**. For Remove or Downsize it names the queue and its new total.
+- In Review, marked messages stay in place in the list, faded, until the filters or view change. In the Queue, a message taken out of the queue leaves the list at once.
+- A mark that can't apply, such as Downsize on a message with no pictures or videos, leaves the message's status as it was, and the app says so.
 - Any status can be changed back to Unreviewed at any time before processing.
 
 ### 8. Selection and marking
 - A checkbox on each row, shift-click to select a range, select all in the current filter, and clear selection.
-- The selection stays in place when filters or sort order change.
+- Changing the filters clears the selection, as in Gmail. Changing the sort order keeps it.
+- **Nothing acts on messages that aren't in the current list.** Select all covers the whole list, including rows scrolled off screen.
 - Rows can be marked one at a time or in bulk. For example, choose a sender in the sidebar, select all, then mark them all Keep.
-- **Whole conversations:** a message can be marked together with the rest of its conversation, because replies often carry the same attachments as earlier messages.
+- **Whole conversations:** a button on a row brings the rest of its conversation into the list, under that row, so those messages can be selected and marked too. Replies often carry the same attachments as earlier messages.
 
 ### 9. Processing (when the queue runs)
 For each queued message:

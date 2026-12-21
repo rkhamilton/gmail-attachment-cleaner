@@ -19,11 +19,9 @@ Plan: [plans/google-api-test/plan.md](plans/google-api-test/plan.md)
 Starting point: the [main screen mockup](https://claude.ai/artifact/VNR1ASzcCbvatUNVBgZnkY).
 - Design the missing screens: first-run setup, sign-in, account menu, scan progress, run progress and results, dry-run results, undo, and settings.
 - Settle the places where the mockup and the feature list differ:
-  - Changing the status filter clears the selection. The feature list says the selection stays.
   - The timeline has no month view and no dragging to select a range.
-  - Marking one message gives no confirmation naming the queue and its new total.
   - The run confirmation has saving attachments ticked. It should be off by default.
-- Add what the feature list gained after the mockup: Downsize settings, repeat markers on attachments, and marking a whole conversation.
+- Add what the feature list gained after the mockup: Downsize settings.
 
 ### 3. Choose the architecture
 Pick the language, local database, image and video tools, and install method. Simple installation on macOS and Windows drives these choices.
@@ -38,7 +36,8 @@ Each stage ends with something usable and gets a short spec before work starts. 
    **Status:** built and tested with fakes. Next: the checks with the real test account and on other computers, listed in the spec under "To check during this stage".
 2. **Browsing:** message list, filters, search, previews and thumbnails. Spec: [plans/stage-2-browsing/spec.md](plans/stage-2-browsing/spec.md).
    **Status:** built and tested with fakes, including a fake mailbox of 3,000 emails. Next: the checks with the real test account, listed in the spec under "Remaining", once a check shows Gmail isn't throttling it.
-3. **Marking:** review statuses, selection, keyboard controls and the queue.
+3. **Marking:** review statuses, selection, keyboard controls and the queue. Spec: [plans/stage-3-marking/spec.md](plans/stage-3-marking/spec.md).
+   **Status:** spec written, not built.
 4. **Removing attachments:** run the queue, with dry run, history, undo, and optional saving of attachments.
 5. **Downsizing:** images first, then videos.
 6. **Permanent delete and multiple accounts.**
