@@ -116,6 +116,20 @@ def test_when_the_person_stops_scrolling_the_next_rows_are_filled_in_a_batch_at_
     assert thirty.previews._next() is None  # stops WARM_UP_ROWS past the window
 
 
+def test_rows_on_screen_come_at_once_and_rows_ahead_with_a_short_gap(engine, tmp_path, monkeypatch):
+    monkeypatch.setattr(previews_module, "BATCH", 5)
+    monkeypatch.setattr(previews_module, "WINDOW_GAP", 0.3)
+    monkeypatch.setattr(previews_module, "WARM_UP_AFTER", 60)
+    setup = Setup(engine, tmp_path, [text_only(uid, size=uid * 1000) for uid in range(1, 31)])
+    setup.previews.start()
+    setup.previews.show(previews_module.Window(first=0, last=4))  # 5 on screen, 10 ahead
+    time.sleep(0.15)
+    assert len(setup.gmail.part_requests) == 1  # the screen, at once
+    wait_for(lambda: len(setup.gmail.part_requests) == 3)  # then two batches ahead, 0.3 s apart
+    setup.reader.close()
+    setup.previews.stop()
+
+
 def test_warming_up_at_the_top_of_the_list_stops_there(thirty, monkeypatch):
     # Back at the top after scrolling up: nothing lies further up, and nothing must be fetched in bulk.
     monkeypatch.setattr(previews_module, "BATCH", 5)

@@ -4,6 +4,7 @@
 
 Built and tested with fakes (backend tests, interface tests, and whole-app tests on a fake mailbox of 3,000 emails, received and sent). How it was built is in the [architecture](../../architecture.md); this spec is kept as the plan it was built to. Decisions made while building:
 
+- **A short gap for rows off screen:** the rows on screen are fetched at once; batches for the screens ahead and behind are half a second apart (the owner chose this over a daily download cap, to be revisited once the live test measures a screen's downloads).
 - **Warm-up is bounded:** it fills in the next 200 rows past the window, one batch of 10 messages every 2 seconds, starting 3 seconds after scrolling stops. The spec left the limit open; an unbounded warm-up could read a whole mailbox's photos and risk throttling.
 - **The whole message's text**, once shown, is kept with the downloaded files (same limits), so showing it again doesn't ask Gmail.
 - **"Who sent it: Me"** counts emails from the account's own address and those labelled Sent or Draft.

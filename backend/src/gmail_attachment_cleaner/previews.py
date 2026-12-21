@@ -31,6 +31,7 @@ BATCH = 10  # messages per request: small, so the rows on screen arrive first
 WARM_UP_ROWS = 200  # how far past the window the app fills in while the person isn't scrolling
 WARM_UP_AFTER = 3.0  # seconds without scrolling before warming up
 WARM_UP_GAP = 2.0  # seconds between warm-up batches, to read Gmail gently
+WINDOW_GAP = 0.5  # seconds between batches for rows ahead of or behind the screen (none for rows on it)
 RETRY_AFTER = 30.0  # seconds after a problem reading Gmail, doubling each time it happens again
 MAX_RETRY_AFTER = 3600.0
 CLOCK_CHECK = 60.0  # seconds between looks at the clock while paused
@@ -112,6 +113,8 @@ class Previews:
         self._stop = threading.Event()
         self._whole: set[int] = set()  # pictures whose start had no preview, to fetch whole
         self._failed: set[str] = set()  # messages that couldn't be read this session
+        self._on_screen: set[str] = set()  # the rows on screen in the latest window
+        self._fetched_at = 0.0  # when the last batch was fetched
         self._lock = threading.Lock()
         self._thread = threading.Thread(target=self._run, name="previews", daemon=True)
         self.received = 0
@@ -153,6 +156,7 @@ class Previews:
             return rows if nearest_first_from_top else rows[::-1]
 
         down = window.direction == "down"
+        self._on_screen = set(stretch(first, last, True))
         return [
             *stretch(first, last, True),
             *stretch(*ahead, down),
@@ -245,7 +249,15 @@ class Previews:
                     self._changed.clear()
                     continue
                 priority, needs = work
+                if priority == Priority.WINDOW and not any(n.id in self._on_screen for n in needs):
+                    # Rows ahead or behind: read Gmail a little more gently than for rows on screen.
+                    gap = WINDOW_GAP - (time.monotonic() - self._fetched_at)
+                    if gap > 0:
+                        if self._changed.wait(gap):
+                            self._changed.clear()
+                        continue  # look again: the person may have scrolled meanwhile
                 self._fetch(priority, needs)
+                self._fetched_at = time.monotonic()
                 wait = RETRY_AFTER
                 if priority == Priority.WARM_UP:
                     self._changed.wait(WARM_UP_GAP)
