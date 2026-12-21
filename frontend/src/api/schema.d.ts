@@ -291,7 +291,7 @@ export interface components {
   schemas: {
     /** AppState */
     AppState: {
-      view: components["schemas"]["gmail_attachment_cleaner__core__View"];
+      view: components["schemas"]["View"];
       /** Key Added */
       key_added: boolean;
       /** Account */
@@ -462,6 +462,14 @@ export interface components {
       /** Text */
       text: string;
     };
+    /** NamedView */
+    NamedView: {
+      /** Id */
+      id: number;
+      /** Name */
+      name: string;
+      filters: components["schemas"]["Filters"];
+    };
     /** NewView */
     NewView: {
       /** Name */
@@ -629,6 +637,8 @@ export interface components {
       /** Context */
       ctx?: Record<string, never>;
     };
+    /** @enum {string} */
+    View: "setup" | "sign_in_again" | "scanning" | "browse";
     /** ViewName */
     ViewName: {
       /** Name */
@@ -671,17 +681,20 @@ export interface components {
        */
       direction: "down" | "up";
     };
-    /** View */
-    gmail_attachment_cleaner__browse__View: {
+    /**
+     * Preview
+     * @description What a row gained from Gmail.
+     */
+    Preview: {
       /** Id */
-      id: number;
-      /** Name */
-      name: string;
-      filters: components["schemas"]["Filters"];
+      id: string;
+      /** Text Start */
+      text_start: string | null;
+      /** Thumbnails */
+      thumbnails: {
+        [key: string]: ("ready" | "none") | null;
+      };
     };
-    /** @enum {string} */
-    gmail_attachment_cleaner__core__View:
-      "setup" | "sign_in_again" | "scanning" | "browse";
   };
   responses: never;
   parameters: never;
@@ -930,7 +943,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["gmail_attachment_cleaner__browse__View"][];
+          "application/json": components["schemas"]["NamedView"][];
         };
       };
     };
@@ -954,7 +967,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["gmail_attachment_cleaner__browse__View"];
+          "application/json": components["schemas"]["NamedView"];
         };
       };
       /** @description Validation Error */

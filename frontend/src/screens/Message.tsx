@@ -9,7 +9,7 @@ export function Message({
   children: ReactNode;
 }) {
   return (
-    <main>
+    <main className="page">
       <h1>{title}</h1>
       <p>{children}</p>
     </main>

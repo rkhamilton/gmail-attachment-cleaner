@@ -231,7 +231,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/gmail_attachment_cleaner__browse__View"
+                    "$ref": "#/components/schemas/NamedView"
                   },
                   "type": "array",
                   "title": "Response Views Api Views Get"
@@ -260,7 +260,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/gmail_attachment_cleaner__browse__View"
+                  "$ref": "#/components/schemas/NamedView"
                 }
               }
             }
@@ -579,7 +579,7 @@
       "AppState": {
         "properties": {
           "view": {
-            "$ref": "#/components/schemas/gmail_attachment_cleaner__core__View"
+            "$ref": "#/components/schemas/View"
           },
           "key_added": {
             "type": "boolean",
@@ -965,6 +965,24 @@
         "type": "object",
         "required": ["text"],
         "title": "MessageText"
+      },
+      "NamedView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/Filters"
+          }
+        },
+        "type": "object",
+        "required": ["id", "name", "filters"],
+        "title": "NamedView"
       },
       "NewView": {
         "properties": {
@@ -1376,6 +1394,10 @@
         "required": ["loc", "msg", "type"],
         "title": "ValidationError"
       },
+      "View": {
+        "type": "string",
+        "enum": ["setup", "sign_in_again", "scanning", "browse"]
+      },
       "ViewName": {
         "properties": {
           "name": {
@@ -1431,27 +1453,43 @@
         "title": "Window",
         "description": "What the person is looking at: a list, and the rows on screen."
       },
-      "gmail_attachment_cleaner__browse__View": {
+      "Preview": {
+        "description": "What a row gained from Gmail.",
         "properties": {
           "id": {
-            "type": "integer",
-            "title": "Id"
+            "title": "Id",
+            "type": "string"
           },
-          "name": {
-            "type": "string",
-            "title": "Name"
+          "text_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Start"
           },
-          "filters": {
-            "$ref": "#/components/schemas/Filters"
+          "thumbnails": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "enum": ["ready", "none"],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Thumbnails",
+            "type": "object"
           }
         },
-        "type": "object",
-        "required": ["id", "name", "filters"],
-        "title": "View"
-      },
-      "gmail_attachment_cleaner__core__View": {
-        "type": "string",
-        "enum": ["setup", "sign_in_again", "scanning", "browse"]
+        "required": ["id", "text_start", "thumbnails"],
+        "title": "Preview",
+        "type": "object"
       }
     }
   }

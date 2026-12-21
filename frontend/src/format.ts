@@ -46,6 +46,37 @@ export function when(iso: string, now: Date = new Date()): string {
   return `on ${day} at ${time}`;
 }
 
+/** A message's date in the list: "3:14 pm" today, "14 Dec" this year, "14 Dec 2019" before. */
+export function shortDate(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (startOfDay(date) === startOfDay(now)) {
+    return date.toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  });
+}
+
+/** "3:14 pm" today, or "14 December at 3:14 pm". */
+export function clockTime(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  const time = date.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  if (startOfDay(date) === startOfDay(now)) return time;
+  const day = date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "long",
+  });
+  return `${day} at ${time}`;
+}
+
 function startOfDay(date: Date): number {
   return new Date(
     date.getFullYear(),

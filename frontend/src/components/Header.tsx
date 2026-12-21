@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   Button,
   Dialog,
@@ -12,12 +12,19 @@ import {
 } from "react-aria-components";
 import { signOut } from "../api/client";
 
-export function Header({ account }: { account: string }) {
+export function Header({
+  account,
+  children,
+}: {
+  account: string;
+  children?: ReactNode;
+}) {
   const [confirming, setConfirming] = useState(false);
 
   return (
     <header>
       <span className="app-name">Gmail Attachment Cleaner</span>
+      {children}
       <MenuTrigger>
         <Button className="account" aria-label={`Account: ${account}`}>
           {account} ▾

@@ -144,14 +144,7 @@ describe("scanning", () => {
     const retry = new Date();
     retry.setHours(23, 15, 0, 0);
     show({
-      view: "finished",
-      account: "pat@example.com",
-      key_added: true,
-      totals: {
-        messages: 10,
-        attachment_bytes: 1000,
-        last_checked: new Date().toISOString(),
-      },
+      ...signedIn,
       scan: {
         phase: "paused",
         checked: 0,
@@ -203,51 +196,9 @@ describe("scanning", () => {
   });
 });
 
-describe("finished", () => {
-  const finished = {
-    view: "finished",
-    account: "pat@example.com",
-    key_added: true,
-    totals: {
-      messages: 38200,
-      attachment_bytes: 61_800_000_000,
-      last_checked: new Date().toISOString(),
-    },
-  } as const;
-
-  it("shows the totals and when they were checked", () => {
-    show(finished);
-    expect(
-      screen.getByRole("heading", { name: "38,200 emails with attachments" }),
-    ).toBeVisible();
-    expect(
-      screen.getByText("Their attachments take up 61.8 GB."),
-    ).toBeVisible();
-    expect(screen.getByText(/Last checked today at/)).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Check for new emails" }),
-    ).toBeVisible();
-  });
-
-  it("shows progress while checking for new emails", () => {
-    show({
-      ...finished,
-      scan: {
-        phase: "checking",
-        checked: 100,
-        total: 38200,
-        seconds_left: null,
-        retry_at: null,
-      },
-    });
-    expect(screen.getByRole("progressbar")).toBeVisible();
-    expect(
-      screen.queryByRole("button", { name: "Check for new emails" }),
-    ).toBeNull();
-  });
-
+describe("account", () => {
   it("asks before signing out", async () => {
-    show(finished);
+    show({ view: "scanning", account: "pat@example.com", key_added: true });
     await userEvent.click(
       screen.getByRole("button", { name: "Account: pat@example.com" }),
     );

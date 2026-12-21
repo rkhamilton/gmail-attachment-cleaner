@@ -1,6 +1,6 @@
 import { useAppState } from "./api/client";
+import { Browse } from "./browse/Browse";
 import { Header } from "./components/Header";
-import { Finished } from "./screens/Finished";
 import { Message } from "./screens/Message";
 import { Scanning } from "./screens/Scanning";
 import { Setup } from "./screens/Setup";
@@ -29,19 +29,19 @@ export function App() {
   }
 
   const { state } = connection;
-  const signedIn = state.view === "scanning" || state.view === "finished";
+  if (state.view === "browse")
+    return <Browse key={state.account} state={state} />;
   return (
     <>
-      {signedIn && state.account && <Header account={state.account} />}
-      <main>
+      {state.view === "scanning" && state.account && (
+        <Header account={state.account} />
+      )}
+      <main className="page">
         {state.view === "setup" && <Setup state={state} />}
         {state.view === "sign_in_again" && (
           <SignInAgain account={state.account} />
         )}
         {state.view === "scanning" && <Scanning progress={state.scan} />}
-        {state.view === "finished" && state.totals && (
-          <Finished totals={state.totals} progress={state.scan} />
-        )}
       </main>
     </>
   );

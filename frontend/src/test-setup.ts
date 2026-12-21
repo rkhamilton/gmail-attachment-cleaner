@@ -9,10 +9,15 @@ export class FakeEventSource {
   onerror: (() => void) | null = null;
   closed = false;
   url: string;
+  private listeners = new Map<string, ((event: MessageEvent) => void)[]>();
 
   constructor(url: string) {
     this.url = url;
     FakeEventSource.instances.push(this);
+  }
+
+  addEventListener(name: string, listener: (event: MessageEvent) => void) {
+    this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
   }
 
   close() {
@@ -27,15 +32,46 @@ export class FakeEventSource {
     }
   }
 
+  /** An event with a name, such as "previews". */
+  static sendEvent(name: string, data: unknown) {
+    for (const source of FakeEventSource.instances.filter((s) => !s.closed)) {
+      for (const listener of source.listeners.get(name) ?? []) {
+        listener(new MessageEvent(name, { data: JSON.stringify(data) }));
+      }
+    }
+  }
+
   static fail() {
     for (const source of FakeEventSource.instances) source.onerror?.();
   }
 }
 
-// openapi-fetch keeps the fetch it finds when the module loads, so the stand-in must be in place first.
+/** jsdom lays nothing out, so the list measures its rows with this instead. */
+class FakeResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+// jsdom gives every element a size of 0, so the list would think its pane shows no rows.
+Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+  configurable: true,
+  value: 900,
+});
+Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+  configurable: true,
+  value: 1000,
+});
+// jsdom has no scrolling either.
+Element.prototype.scrollTo ??= () => {};
+
 export const fetchMock = vi.fn<typeof fetch>();
 vi.stubGlobal("fetch", fetchMock);
 vi.stubGlobal("EventSource", FakeEventSource);
+vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+// Downloads become addresses for the page; jsdom can't make them from fetch's blobs.
+URL.createObjectURL = () => "blob:preview";
+URL.revokeObjectURL = () => {};
 
 afterEach(() => {
   cleanup();

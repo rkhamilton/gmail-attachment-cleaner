@@ -140,7 +140,7 @@ class Facets(BaseModel):
     labels: list[Count]
 
 
-class View(BaseModel):
+class NamedView(BaseModel):
     id: int
     name: str
     filters: Filters
@@ -403,19 +403,19 @@ class Index:
 
     # Saved views
 
-    def views(self) -> list[View]:
+    def views(self) -> list[NamedView]:
         with Session(self.engine) as session:
             return [
-                View(id=v.id, name=v.name, filters=Filters.model_validate_json(v.filters))
+                NamedView(id=v.id, name=v.name, filters=Filters.model_validate_json(v.filters))
                 for v in session.scalars(select(SavedView).order_by(func.lower(SavedView.name)))
             ]
 
-    def save_view(self, name: str, filters: Filters) -> View:
+    def save_view(self, name: str, filters: Filters) -> NamedView:
         with Session(self.engine) as session:
             view = SavedView(name=name.strip(), filters=filters.model_dump_json())
             session.add(view)
             session.commit()
-            return View(id=view.id, name=view.name, filters=filters)
+            return NamedView(id=view.id, name=view.name, filters=filters)
 
     def rename_view(self, view_id: int, name: str) -> None:
         with Session(self.engine) as session:

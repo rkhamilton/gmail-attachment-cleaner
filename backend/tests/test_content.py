@@ -91,7 +91,7 @@ def test_thumbnail_of_a_preview_is_turned_the_right_way_up():
 
 def test_thumbnail_of_a_whole_picture_fits_the_large_tile():
     small = Image.open(io.BytesIO(thumbnail(jpeg(1000, 500))))
-    assert small.size == (320, 160)
+    assert small.size == (384, 192)
     assert small.format == "JPEG"
 
 

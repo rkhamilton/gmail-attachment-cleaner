@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, TypeAdapter
 
 from . import APP_NAME
-from .browse import Facets, FacetsRequest, Filters, ListRequest, Page, Place, View
+from .browse import Facets, FacetsRequest, Filters, ListRequest, NamedView, Page, Place
 from .content import BROWSER_PICTURES
 from .core import AppState, Core, NotSignedIn
 from .files import NotFound
@@ -260,11 +260,11 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
         core.account().previews.show(window)
 
     @app.get("/api/views")
-    def views() -> list[View]:
+    def views() -> list[NamedView]:
         return core.account().index.views()
 
     @app.post("/api/views")
-    def save_view(view: NewView) -> View:
+    def save_view(view: NewView) -> NamedView:
         return core.account().index.save_view(view.name, view.filters)
 
     @app.patch("/api/views/{view_id}", status_code=204)
@@ -344,4 +344,15 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
     if config.static_dir and config.static_dir.is_dir():
         app.mount("/", StaticFiles(directory=config.static_dir, html=True), name="interface")
 
+    describe = app.openapi
+
+    def openapi() -> dict:
+        """The API description, with the event stream's previews too, for the interface's types."""
+        schema = describe()
+        schema["components"]["schemas"]["Preview"] = Preview.model_json_schema(
+            ref_template="#/components/schemas/{model}"
+        )
+        return schema
+
+    app.openapi = openapi
     return app

@@ -17,7 +17,7 @@ TEXT_BYTES = 2048  # downloaded from the start of a message's text
 TEXT_KEPT = 200  # characters kept
 PICTURE_START = 64 * 1024  # bytes from the start of a JPEG, where phone cameras put a small preview
 WHOLE_PICTURE = 1_000_000  # pictures without a preview get a thumbnail from the whole file below this size
-THUMBNAIL_SIDE = 320  # pixels: the Large tile's size on a sharp screen
+THUMBNAIL_SIDE = 384  # pixels: the Large tile (188 px) on a sharp screen
 THUMBNAIL_QUALITY = 80
 
 

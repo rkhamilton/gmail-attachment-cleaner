@@ -2,11 +2,29 @@ import { useEffect, useState } from "react";
 import type { components } from "./schema";
 
 // Types generated from the server's API description (npm run api-types).
-export type AppState = components["schemas"]["AppState"];
-export type ScanProgress = components["schemas"]["ScanProgress"];
-export type Totals = components["schemas"]["Totals"];
-export type KeyProblem = components["schemas"]["KeyProblemCode"];
-type KeyResult = components["schemas"]["KeyResult"];
+type Schemas = components["schemas"];
+export type AppState = Schemas["AppState"];
+export type ScanProgress = Schemas["ScanProgress"];
+export type Totals = Schemas["Totals"];
+export type KeyProblem = Schemas["KeyProblemCode"];
+export type Filters = Schemas["Filters"];
+export type Period = Schemas["Period"];
+export type Sort = Schemas["Sort"];
+export type ThumbnailSize = Schemas["ThumbnailSize"];
+export type Kind = Schemas["Kind"];
+export type SizeRange = Schemas["SizeRange"];
+export type Who = Schemas["Who"];
+export type Row = Schemas["Row"];
+export type Tile = Schemas["Tile"];
+export type Page = Schemas["Page"];
+export type Count = Schemas["Count"];
+export type Facets = Schemas["Facets"];
+export type FacetsRequest = Schemas["FacetsRequest"];
+export type NamedView = Schemas["NamedView"];
+export type Place = Schemas["Place"];
+export type Window = Schemas["Window"];
+export type Preview = Schemas["Preview"];
+type KeyResult = Schemas["KeyResult"];
 
 /** True when a scan has stopped, on a problem or a pause, and the person needs to see why. */
 export function isScanProblem(progress: ScanProgress | null): boolean {
@@ -24,6 +42,15 @@ export type Connection =
   | { status: "no_session" } // opened without the start command
   | { status: "stopped" }; // the app isn't running
 
+type PreviewListener = (previews: Preview[]) => void;
+const previewListeners = new Set<PreviewListener>();
+
+/** Hear about rows that gained their text or thumbnails. Returns a function that stops listening. */
+export function onPreviews(listener: PreviewListener): () => void {
+  previewListeners.add(listener);
+  return () => previewListeners.delete(listener);
+}
+
 /** The app's state, kept current by the server's event stream. */
 export function useAppState(): Connection {
   const [connection, setConnection] = useState<Connection>({
@@ -35,9 +62,15 @@ export function useAppState(): Connection {
     events.onmessage = (event) => {
       setConnection({
         status: "ready",
-        state: JSON.parse(event.data) as AppState,
+        state: JSON.parse(event.data as string) as AppState,
       });
     };
+    events.addEventListener("previews", (event) => {
+      const previews = JSON.parse(
+        (event as MessageEvent).data as string,
+      ) as Preview[];
+      for (const listener of previewListeners) listener(previews);
+    });
     events.onerror = async () => {
       // The browser reconnects by itself unless the server refused the stream.
       try {
@@ -71,6 +104,90 @@ export const retrySignIn = () => post("/api/sign-in/retry");
 export const signOut = () => post("/api/sign-out");
 export const checkForNewEmails = () => post("/api/scan");
 
+/** A request the server refused, with when Gmail can be read again if the app is paused. */
+export class RequestFailed extends Error {
+  readonly status: number;
+  readonly retryAt: string | null;
+
+  constructor(status: number, retryAt: string | null = null) {
+    super(`Request failed: ${status}`);
+    this.status = status;
+    this.retryAt = retryAt;
+  }
+}
+
+async function send<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    signal,
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    let retryAt: string | null = null;
+    try {
+      retryAt =
+        ((await response.json()) as { retry_at?: string | null }).retry_at ??
+        null;
+    } catch {
+      // No details.
+    }
+    throw new RequestFailed(response.status, retryAt);
+  }
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
 async function post(path: string): Promise<void> {
   await fetch(path, { method: "POST" });
+}
+
+// Browsing: answered from the index on this computer.
+
+export const listMessages = (
+  request: Schemas["ListRequest"],
+  signal?: AbortSignal,
+) => send<Page>("POST", "/api/list", request, signal);
+
+export const getFacets = (request: FacetsRequest, signal?: AbortSignal) =>
+  send<Facets>("POST", "/api/facets", request, signal);
+
+/** Tell the app what is on screen, so it fetches that from Gmail first. */
+export const showWindow = (window: Window) =>
+  send<void>("POST", "/api/window", window);
+
+export const getViews = () => send<NamedView[]>("GET", "/api/views");
+export const saveView = (name: string, filters: Filters) =>
+  send<NamedView>("POST", "/api/views", { name, filters });
+export const renameView = (id: number, name: string) =>
+  send<void>("PATCH", `/api/views/${id}`, { name });
+export const deleteView = (id: number) =>
+  send<void>("DELETE", `/api/views/${id}`);
+
+export const getPlace = () => send<Place>("GET", "/api/place");
+export const savePlace = (place: Place) =>
+  send<void>("PUT", "/api/place", place);
+
+// Downloads from Gmail, only when the person asks.
+
+export const thumbnailUrl = (attachmentId: number) =>
+  `/api/thumbnails/${attachmentId}`;
+export const attachmentUrl = (attachmentId: number) =>
+  `/api/attachments/${attachmentId}`;
+
+export const getMessageText = (messageId: string) =>
+  send<Schemas["MessageText"]>("GET", `/api/messages/${messageId}/text`).then(
+    (result) => result.text,
+  );
+
+export const openInApp = (attachmentId: number) =>
+  send<void>("POST", `/api/attachments/${attachmentId}/open`);
+
+/** Gmail on the web, showing the conversation, in the signed-in account. */
+export function gmailLink(account: string, threadId: string): string {
+  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}#all/${threadId}`;
 }
