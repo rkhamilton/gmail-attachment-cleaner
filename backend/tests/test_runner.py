@@ -677,10 +677,117 @@ def test_undo_leaves_a_snoozed_copy_alone(app):
 
 def test_nothing_is_cleaned_until_the_app_knows_what_is_snoozed(app):
     app.mail.set_aside_failures = [NetworkError(), Response(400)]
-    app.mail.set_aside["is:muted"] = {app.mail.stored[A].thread_id}
     ended = app.clean(A)
     assert (ended.done, ended.failed) == (0, 1)
+    assert app.rows(A)[0].problem == "refused"
     assert app.copies(A) == [] and A in app.mail.outside_trash()
+
+
+@pytest.mark.parametrize("failure", [NetworkError(), ReaderClosed(), Response(400), Response(429)])
+@pytest.mark.parametrize("search", range(4))  # two before the copy is added, two before the original goes
+def test_a_failed_search_for_snoozed_emails_never_loses_one(app, monkeypatch, search, failure):
+    monkeypatch.setattr(runner, "SET_ASIDE_FOR", 0)
+    monkeypatch.setattr("gmail_attachment_cleaner.reader.PAUSE_HOURS", [0])
+    app.mail.set_aside_failures = [None] * search + [failure]
+    app.run(A)
+    wait_for(lambda: not app.runner._thread.is_alive() or app.runner.ended)
+    if isinstance(failure, ReaderClosed):
+        app.restart()
+        app.idle()
+    app.check_one_of_each()
+    assert not set(app.states().values()) & set(runner.IN_PROGRESS)
+
+
+@pytest.mark.parametrize("moment", ["in:snoozed", "messages.modify"])
+@pytest.mark.parametrize("gone", [False, True], ids=["in Trash", "for good"])
+def test_a_copy_deleted_at_the_last_moment_keeps_the_original(app, monkeypatch, moment, gone):
+    monkeypatch.setattr(runner, "SET_ASIDE_FOR", 0)
+    check = app.mail.on_request
+
+    def person(name, request):
+        if moment in (name, dict(request.params).get("q")):
+            for copy in app.copies(A):
+                if gone:
+                    del app.mail.stored[copy.id]
+                else:
+                    copy.labels = {"TRASH"}
+        check(name, request)
+
+    app.mail.on_request = person
+    assert app.clean(A).failed == 1
+    assert A in app.mail.outside_trash()
+
+
+def test_the_last_steps_never_wait_for_the_limit(app, monkeypatch):
+    """Otherwise the person could delete the copy between the app's last look and the original going."""
+    monkeypatch.setattr("gmail_attachment_cleaner.gmail.UNITS_PER_MINUTE", 125)  # runs out before the trash
+    now, waited = [time.time()], []
+    monkeypatch.setattr(app.gmail, "clock", lambda: now[0])
+    monkeypatch.setattr(runner.time, "time", lambda: now[0])  # so that what it saw before a wait is too old
+
+    def sleep(seconds):
+        waited.append(len(app.mail.sent))
+        now[0] += seconds
+
+    monkeypatch.setattr(app.gmail, "sleep", sleep)
+    app.clean(A, B)
+    sent = names(app)
+    changes = {n for n, name in enumerate(sent) if name.endswith(("/modify", "/trash"))}
+    assert len(changes) == 3 and waited
+    assert not set(waited) & changes
+
+
+@pytest.mark.parametrize("header", [True, False], ids=["Message-ID", "none"])
+def test_a_lost_copy_in_another_conversation_is_found(app, monkeypatch, header):
+    real = app.runner.kept.build
+
+    def build(*args, **kwargs):
+        built = real(*args, **kwargs)
+        return built if header else replace(built, raw=built.raw.replace(b"Message-ID:", b"X-Old-ID:"))
+
+    monkeypatch.setattr(app.runner.kept, "build", build)
+    misplace(app, 1)
+    app.mail.lose_answers = True
+    app.mail.api_failures = [None, NetworkError()]
+    assert app.clean(A).done == 1
+    app.check_one_of_each()
+
+
+def test_a_second_try_that_cannot_be_built_is_a_failure(app, monkeypatch):
+    misplace(app, 1)
+    close_at(app, 5)  # its misplaced copy is about to go to Trash
+    monkeypatch.setattr(runner._Kept, "_read", lambda *args: {})
+    app.restart()
+    assert app.done().failed == 1
+    assert app.states() == {A: "failed"}
+    app.check_one_of_each()
+
+
+@pytest.mark.parametrize("step", range(4))
+def test_a_copy_snoozed_while_an_undo_was_interrupted_is_never_lost(app, step):
+    app.clean(A)
+    app.mail.api_failures = [None] * step + [ReaderClosed()]
+    app.runner.undo(run_id=1)
+    wait_for(lambda: not app.runner._thread.is_alive())
+    copy = app.copies(A)[0]
+    copy.labels = copy.labels - {"INBOX"}  # as Gmail does to a snoozed email
+    app.mail.set_aside["in:snoozed"] = {copy.thread_id}
+    app.restart()
+    app.idle()
+    if app.states() == {A: "cleaned"}:
+        assert app.copies(A) == [copy]  # still snoozed
+    else:
+        assert app.states() == {A: "undone"} and app.copies(A) == []
+        assert "INBOX" in app.mail.stored[A].labels
+
+
+def test_a_refused_search_fails_one_undo_and_the_rest_go_on(app, monkeypatch):
+    app.clean(A, B)
+    monkeypatch.setattr(runner, "SET_ASIDE_FOR", 0)
+    app.mail.set_aside_failures = [Response(400)]
+    app.runner.undo(run_id=1)
+    ended = app.done()
+    assert (ended.ended, ended.done, ended.failed) == ("finished", 1, 1)
 
 
 def test_an_email_that_became_a_draft_is_a_failure(app):

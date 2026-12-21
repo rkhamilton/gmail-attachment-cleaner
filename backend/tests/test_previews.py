@@ -309,3 +309,28 @@ def test_the_screen_hears_when_thumbnails_stop(engine, tmp_path, monkeypatch):
     setup.reader.close()
     setup.previews.stop()
     assert told == [True]
+
+
+def test_a_clock_put_right_does_not_keep_thumbnails_off(tmp_path, monkeypatch):
+    now = [2_000_000_000.0]  # years ahead
+    monkeypatch.setattr(previews_module.time, "time", lambda: now[0])
+    monkeypatch.setattr(previews_module, "DOWNLOADS_PER_DAY", 100)
+    downloads = previews_module.Downloads(tmp_path / "downloads.json")
+    downloads.record(200)
+    now[0] = 1_800_000_000.0
+    assert downloads.resume().timestamp() == now[0] + previews_module.DAY
+    now[0] += previews_module.DAY + 1
+    assert previews_module.Downloads(tmp_path / "downloads.json").resume() is None
+
+
+def test_a_download_that_breaks_off_still_counts(engine, tmp_path):
+    setup = Setup(engine, tmp_path, [text_only(1)])
+
+    def breaks_off(priority, request):
+        setup.reader._received_before += 500
+        raise OSError("connection lost")
+
+    setup.reader.call = breaks_off
+    with pytest.raises(OSError, match="lost"):
+        setup.run_window(screen=ids(1, 1))
+    assert [size for _, size in setup.previews.downloads.recent] == [500]

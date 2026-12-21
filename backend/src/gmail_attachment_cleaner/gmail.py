@@ -250,13 +250,19 @@ class Gmail:
     def untrash(self, message_id: str) -> bool:
         return self._call("messages.untrash", "POST", f"/messages/{message_id}/untrash") is not None
 
-    def modify(self, message_id: str, add: set[str], remove: set[str]) -> None:
+    def modify(self, message_id: str, add: set[str], remove: set[str]) -> set[str] | None:
+        """Change an email's labels. Returns those it has now, or None if it no longer exists."""
         body = json.dumps({"addLabelIds": sorted(add), "removeLabelIds": sorted(remove)}).encode()
         path = f"/messages/{message_id}/modify"
-        self._call("messages.modify", "POST", path, content_type="application/json", body=body)
+        found = self._call("messages.modify", "POST", path, content_type="application/json", body=body)
+        return None if found is None else set(found.get("labelIds", []))
 
-    def copies(self, mark: str, thread_id: str, message_id_header: str | None) -> list[str]:
-        """The copies the app added with this mark that aren't in Trash: in the conversation, or anywhere."""
+    def copies(self, mark: str, thread_id: str, message_id_header: str | None, date: datetime) -> list[str]:
+        """The copies the app added with this mark that aren't in Trash.
+
+        Looks in the conversation, which shows them at once, and everywhere, because Gmail sometimes puts
+        one in another conversation.
+        """
         params = [("format", "metadata"), ("metadataHeaders", MARKER)]
         refused = None
         try:
@@ -264,13 +270,14 @@ class Gmail:
         except Refused as error:
             thread, refused = {}, error  # the search may still find it
         found = [m["id"] for m in thread.get("messages", []) if _is_copy(m, mark)]
-        if found or not message_id_header:
-            if refused:
-                raise refused
-            return found
-        query = f"rfc822msgid:{message_id_header.strip().strip('<>')}"
-        listed = self._call("messages.list", "GET", "/messages", [("q", query), ("maxResults", "20")]) or {}
-        for item in listed.get("messages", []):
+        if message_id_header:
+            query = f"rfc822msgid:{message_id_header.strip().strip('<>')}"
+        else:  # a copy's date is within an hour of its original's
+            when = int(date.timestamp())
+            query = f"after:{when - 3660} before:{when + 3660}"
+        for item in self._list([("q", query)]):
+            if item["id"] in found:
+                continue
             message = self._call("messages.get", "GET", f"/messages/{item['id']}", params)
             if message and _is_copy(message, mark):
                 found.append(message["id"])
@@ -341,14 +348,18 @@ class Gmail:
             raise NetworkError()
         raise Refused(f"{name}: {response.status} {reason}")
 
+    def wait_for_room(self, units: int) -> None:
+        """Wait until requests costing this much can follow each other without waiting."""
+        while wait := self.usage.wait_for_units(units, self.clock()):
+            self.sleep(wait)
+
     def _make_room(self, units: int, uploading: int) -> None:
         """Wait until the request fits in Google's limits, and count it."""
         if until := self.paused_until:
             raise LimitReached(until)
         if wait := self.usage.wait_for_upload(uploading, self.clock()) if uploading else 0:
             raise LimitReached(self._now() + timedelta(seconds=wait), daily=True)
-        while wait := self.usage.wait_for_units(units, self.clock()):
-            self.sleep(wait)
+        self.wait_for_room(units)
         self.usage.record(units, uploading, self.clock())
 
     def _pushed_back(self, name: str, response: Response, reason: str) -> None:

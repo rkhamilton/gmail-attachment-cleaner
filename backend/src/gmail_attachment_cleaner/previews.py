@@ -116,9 +116,13 @@ class Downloads:
     def resume(self) -> datetime | None:
         """When thumbnails carry on, if they have stopped."""
         now = time.time()
-        # Never more than a day away, even if the clock was put back.
-        until = min(self.until, now + DAY)
-        return datetime.fromtimestamp(until, UTC) if until > now else None
+        if self.until > now + DAY:  # the clock was put back
+            self.until = now + DAY
+            self._save()
+        return datetime.fromtimestamp(self.until, UTC) if self.until > now else None
+
+    def _save(self) -> None:
+        write_private(self.path, json.dumps({"recent": self.recent, "until": self.until}).encode())
 
     def record(self, size: int) -> None:
         now = time.time()
@@ -136,7 +140,7 @@ class Downloads:
                     self.until = when + DAY
                     break
             log.warning("The list reached its daily download limit; no thumbnails until %s", self.resume())
-        write_private(self.path, json.dumps({"recent": self.recent, "until": self.until}).encode())
+        self._save()
 
 
 def thumbnail_file(folder: Path, message_id: str, part: str) -> Path:
@@ -323,9 +327,10 @@ class Previews:
                 log.warning("Gmail refused a preview request: %r", error)
                 self._failed.update(need.id for need in group)
                 continue
-            received = self.reader.received - before
-            self.received += received
-            self.downloads.record(received)
+            finally:
+                received = self.reader.received - before  # part of an answer counts too
+                self.received += received
+                self.downloads.record(received)
             log.info(
                 "Previews: %d messages, %.0f KB in %.1f s",
                 len(group),

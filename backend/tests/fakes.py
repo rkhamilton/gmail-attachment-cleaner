@@ -145,7 +145,7 @@ class FakeGmail:
         self.sent: list[Request] = []  # every API request
         self.api_failures: list[Exception | Response | None] = []  # for the next requests; None lets one by
         self.set_aside: dict[str, set[str]] = {"in:snoozed": set(), "is:muted": set()}  # conversations
-        self.set_aside_failures: list[Exception | Response] = []  # for the searches that find those
+        self.set_aside_failures: list[Exception | Response | None] = []  # for the searches that find those
         self.lose_answers = False  # do what's asked, then fail as if the connection had dropped
         self.on_request: Callable[[str, Request], None] = lambda name, request: None  # before each is done
         self.alter_copy: Callable[[Stored], None] = lambda copy: None  # as if Gmail stored it differently
@@ -173,8 +173,8 @@ class FakeGmail:
         self.on_request(name, request)
         if (query := params.get("q")) in self.set_aside:
             # Apart from the rest, because it isn't a step in cleaning an email: one search serves many.
-            if self.set_aside_failures:
-                return _answer(self.set_aside_failures.pop(0))
+            if self.set_aside_failures and (failure := self.set_aside_failures.pop(0)):
+                return _answer(failure)
             found = [m for m in self.outside_trash().values() if m.thread_id in self.set_aside[query]]
             return _ok({"messages": [{"id": m.id, "threadId": m.thread_id} for m in found]})
         self.sent.append(request)
@@ -202,8 +202,7 @@ class FakeGmail:
             if params.get("labelIds") == "TRASH":
                 found = [m for m in self.stored.values() if "TRASH" in m.labels]
             else:
-                wanted = params["q"].removeprefix("rfc822msgid:")
-                found = [m for m in self.outside_trash().values() if m.raw and wanted.encode() in m.raw]
+                found = [m for m in self.outside_trash().values() if _matches(m, params["q"])]
             return _ok({"messages": [{"id": m.id} for m in found]})
         if name == "threads.get":
             found = [m for m in self.stored.values() if m.thread_id == parts[1]]
@@ -336,6 +335,12 @@ def _answer(failure: Exception | Response) -> Response:
     if isinstance(failure, Exception):
         raise failure
     return failure
+
+
+def _matches(message: Stored, query: str) -> bool:
+    if dates := re.fullmatch(r"after:(\d+) before:(\d+)", query):
+        return int(dates[1]) < message.date.timestamp() < int(dates[2])
+    return bool(message.raw) and query.removeprefix("rfc822msgid:").encode() in message.raw
 
 
 def _described(message: Stored, params: dict) -> dict:

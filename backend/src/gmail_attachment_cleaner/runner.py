@@ -61,6 +61,7 @@ READ_AHEAD = 20  # emails whose text is read from Gmail in one request
 SAME_DATE = timedelta(hours=1)
 LOOK_AGAIN = 60  # seconds before deciding that a copy that isn't there was never added
 SET_ASIDE_FOR = 60  # seconds before asking again which conversations are snoozed or muted
+LAST_STEPS = 65  # units: looking at both versions, changing the copy, and trashing the original
 LATELY = 10  # seconds for which what Gmail said about an email is taken as still true
 QUICKEST = 1.5  # seconds an email takes at the most Google allows (125 units of 5,000 a minute)
 BACKOFF = (1, 2, 4, 8, 16, 32)  # seconds between tries while Gmail can't be reached, then:
@@ -579,7 +580,7 @@ class Runner:
         self._advance(row, "added", copy_id=found[0])
 
     def _copies(self, row: Cleaned) -> list[str]:
-        return self.gmail.copies(row.mark, row.thread_id, row.message_id_header)
+        return self.gmail.copies(row.mark, row.thread_id, row.message_id_header, row.date)
 
     def _check_copy(self, row: Cleaned) -> None:
         found = self.gmail.raw(row.copy_id)
@@ -602,18 +603,23 @@ class Runner:
     # closed or paused for hours since the last step, and the person may have deleted one of the two.
 
     def _trash_original(self, row: Cleaned) -> None:
+        if self._is_set_aside(row.thread_id):  # while the app was closed, or just now
+            self._advance(row, "rejected", reason="snoozed")
+            return
+        # From here to the original going to Trash, nothing may wait: the person could delete the copy.
+        self.gmail.wait_for_room(LAST_STEPS)
         if not _outside_trash(self._look(row.copy_id)):
             self._advance(row, "rejected", reason="deleted")
             return
         original = self._look(row.message_id)
         if _outside_trash(original):
-            if self._is_set_aside(original.thread_id):  # while the app was closed, or just now
-                self._advance(row, "rejected", reason="snoozed")
-                return
             before = set(json.loads(row.labels))
             added, removed = original.labels - before - FIXED_LABELS, before - original.labels - FIXED_LABELS
             if added or removed:  # it is unread, or the person filed it meanwhile
-                self.gmail.modify(row.copy_id, add=set(added), remove=set(removed))
+                labels = self.gmail.modify(row.copy_id, add=set(added), remove=set(removed))
+                if labels is None or "TRASH" in labels:
+                    self._advance(row, "rejected", reason="deleted")
+                    return
                 row.labels = json.dumps(sorted(original.labels))
                 self._advance(row, "checked", labels=row.labels)
             in_trash = self.gmail.trash(row.message_id)
@@ -634,11 +640,15 @@ class Runner:
         if copy_there:
             self.gmail.trash(row.copy_id)
         if row.reason == MISPLACED:
+            try:
+                mark = secrets.token_hex(16)
+                built = self.kept.build(row.message_id, mark)
+            except Failure as failure:
+                self._fail(row, failure.reason)
             # Marked "check" from here on, so that a second misplaced copy is a failure. Its own mark tells
             # the new copy from the old one.
-            self._advance(row, "adding", mark=secrets.token_hex(16), copy_id=None, reason="check")
-            row = self._row(row.id)
-            self._add_copy(row, self.kept.build(row.message_id, row.mark))
+            self._advance(row, "adding", mark=mark, copy_id=None, reason="check")
+            self._add_copy(self._row(row.id), built)
             return
         self._fail(row, row.reason or "check")
 
@@ -653,10 +663,7 @@ class Runner:
     # Putting one back
 
     def _start_undo(self, row_id: int) -> None:
-        row = self._row(row_id)
-        if self._is_set_aside(row.thread_id):
-            raise Failure("snoozed")
-        self._advance(row, "undoing")
+        self._advance(self._row(row_id), "undoing")
         self._carry_on(row_id)
 
     def _undo(self, row: Cleaned) -> None:
@@ -667,9 +674,15 @@ class Runner:
         copy = self.gmail.info(row.copy_id)
         copied = copy is not None and not copy.in_trash
         if copied:
+            labels = set(copy.labels)
+            if self._is_set_aside(copy.thread_id):
+                if original.in_trash:
+                    self._advance(row, "cleaned")
+                    raise Failure("snoozed")
+                labels.add("INBOX")  # it's half done, so finish, and bring it back now rather than never
             # The copy's labels are the latest: the person may have archived or filed it since. Written
             # down, because an interruption may come after the copy has gone.
-            row.labels = json.dumps(sorted(copy.labels))
+            row.labels = json.dumps(sorted(labels))
             self._advance(row, "undoing", labels=row.labels)
         wanted = set(json.loads(row.labels)) - FIXED_LABELS
         try:
