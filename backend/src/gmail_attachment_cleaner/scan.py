@@ -7,12 +7,14 @@ interrupted scan carries on from where it stopped.
 
 import contextlib
 import imaplib
+import json
 import logging
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Literal
 
 from sqlalchemy import Engine, delete, func, select
@@ -20,19 +22,23 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import Attachment, Message, MessageLabel, Scan
 from .google import NetworkError, SignInExpired
-from .imap import AllMailHidden, Mailbox, MessageDetails, batches
+from .imap import AllMailHidden, Mailbox, MessageDetails, Throttled, batches
+from .storage import write_private
 
 log = logging.getLogger(__name__)
 
 QUERY = "has:attachment"
-# Gmail limits how much each account can read over IMAP, and slows every request once it's reached,
-# so the scan asks for as much as it can per request.
+# Gmail limits how much each account can use IMAP, so the scan asks for as much as it can per request.
 BATCH = 2000
 QUICK_RETRIES = 3  # network failures retried before telling the person
 QUICK_WAIT = 2.0  # seconds before the first quiet retry, doubling each time
 OFFLINE_WAIT = 60  # seconds between tries while Gmail can't be reached
+# After Gmail throttles the account, the app sends nothing to Gmail for this long, then tries once more.
+# Throttling is reported to last 1 to 24 hours, and to last longer if a client keeps going.
+PAUSE_HOURS = [1, 2, 4, 8, 12]  # then every 12 hours until a scan finishes
+CLOCK_CHECK = 60  # seconds between looks at the clock while paused, so sleep and wake don't matter
 
-type Phase = Literal["counting", "checking", "offline", "all_mail_hidden", "failed"]
+type Phase = Literal["counting", "checking", "offline", "all_mail_hidden", "failed", "paused"]
 
 
 @dataclass(frozen=True)
@@ -41,8 +47,40 @@ class ScanProgress:
     checked: int = 0
     total: int | None = None
     seconds_left: int | None = None
-    retry_at: datetime | None = None
-    throttled: bool = False  # Gmail is slowing down how fast the app can read this account
+    retry_at: datetime | None = None  # when the app will try again, if offline or paused
+
+
+@dataclass(frozen=True)
+class Pause:
+    """Gmail throttled the account: no IMAP until `until`. Saved, so it survives restarts."""
+
+    count: int  # throttled scans in a row
+    until: datetime
+
+
+class PauseFile:
+    def __init__(self, path: Path):
+        self.path = path
+
+    def load(self) -> Pause | None:
+        if not self.path.exists():
+            return None
+        data = json.loads(self.path.read_text())
+        return Pause(data["count"], datetime.fromisoformat(data["until"]))
+
+    def save(self, pause: Pause) -> None:
+        write_private(
+            self.path, json.dumps({"count": pause.count, "until": pause.until.isoformat()}).encode()
+        )
+
+    def clear(self) -> None:
+        self.path.unlink(missing_ok=True)
+
+
+def next_pause(previous: Pause | None, now: datetime) -> Pause:
+    count = (previous.count if previous else 0) + 1
+    hours = PAUSE_HOURS[min(count, len(PAUSE_HOURS)) - 1]
+    return Pause(count, now + timedelta(hours=hours))
 
 
 @dataclass(frozen=True)
@@ -76,9 +114,11 @@ class Scanner:
         open_mailbox: Callable[[], Mailbox],
         on_change: Callable[[], None],
         on_sign_in_expired: Callable[[], None],
+        pause_file: PauseFile,
     ):
         self.engine = engine
         self.open_mailbox = open_mailbox
+        self.pause_file = pause_file
         self.on_change = on_change
         self.on_sign_in_expired = on_sign_in_expired
         self.progress: ScanProgress | None = None  # None when no scan is running
@@ -125,15 +165,41 @@ class Scanner:
         with contextlib.suppress(Cancelled):
             self._run_until_done()
 
+    def _sleep_until(self, when: datetime) -> None:
+        """Wait until a time on the clock. "Try now" doesn't cut it short; only stopping the app does."""
+        while (remaining := (when - datetime.now(UTC)).total_seconds()) > 0:
+            # Short steps against the wall clock, because a sleeping computer stops the waiting timer.
+            if self._cancel.wait(min(CLOCK_CHECK, remaining)):
+                raise Cancelled()
+        self._wake.clear()
+
+    def _wait_out_pause(self) -> None:
+        pause = self.pause_file.load()
+        if pause and pause.until > datetime.now(UTC):
+            log.info("Paused after Gmail throttled the account; trying again at %s", pause.until.isoformat())
+            self._set(ScanProgress("paused", retry_at=pause.until))
+            self._sleep_until(pause.until)
+            self._set(ScanProgress("counting"))
+
     def _run_until_done(self) -> None:
         failures = 0
         while True:
             try:
+                self._wait_out_pause()
                 self._scan()
+                self.pause_file.clear()
                 self._set(None)
                 return
             except Cancelled:
                 raise
+            except Throttled:
+                pause = next_pause(self.pause_file.load(), datetime.now(UTC))
+                log.warning(
+                    "Gmail throttled the account (%d in a row); pausing until %s",
+                    pause.count,
+                    pause.until.isoformat(),
+                )
+                self.pause_file.save(pause)
             except SignInExpired:
                 log.info("Google no longer accepts the sign-in")
                 self._set(None)
@@ -173,7 +239,7 @@ class Scanner:
 
     def _scan_mailbox(self, mailbox: Mailbox) -> None:
         began = time.monotonic()
-        self._set(ScanProgress("counting", throttled=mailbox.throttled))
+        self._set(ScanProgress("counting"))
         with Session(self.engine) as session:
             previous = session.scalar(select(Scan.uidvalidity).order_by(Scan.id.desc()).limit(1))
             if previous is not None and previous != mailbox.uidvalidity:
@@ -211,7 +277,7 @@ class Scanner:
             len(gone),
         )
         checked, started = 0, time.monotonic()
-        self._set(ScanProgress("checking", 0, total, throttled=mailbox.throttled))
+        self._set(ScanProgress("checking", 0, total))
 
         if known_uids and baseline is not None and mailbox.highest_modseq is not None:
             # One request returns only the messages whose labels or read state changed since then.
@@ -219,38 +285,35 @@ class Scanner:
             changed = mailbox.changed_since(baseline)
             self._refresh({uid: state for uid, state in changed.items() if uid in known})
             checked += len(known_uids)
-            self._report(mailbox, checked, total, started)
+            self._report(checked, total, started)
         else:
             for batch in batches(known_uids, BATCH):
                 self._check_cancel()
                 self._refresh(mailbox.label_states(batch))
                 checked += len(batch)
-                self._report(mailbox, checked, total, started)
+                self._report(checked, total, started)
         # Newest first, so a long first scan has the recent messages early.
         for batch in reversed(list(batches(new_uids, BATCH))):
             self._check_cancel()
             self._add(mailbox.details(batch))
             checked += len(batch)
-            self._report(mailbox, checked, total, started)
+            self._report(checked, total, started)
 
         with Session(self.engine) as session:
             session.get(Scan, scan_id).finished_at = datetime.now(UTC)
             session.commit()
         log.info(
-            "Scan finished in %.1f s, %.2f MB received%s",
-            time.monotonic() - began,
-            mailbox.received / 1e6,
-            ", throttled by Gmail" if mailbox.throttled else "",
+            "Scan finished in %.1f s, %.2f MB received", time.monotonic() - began, mailbox.received / 1e6
         )
 
     def _check_cancel(self) -> None:
         if self._cancel.is_set():
             raise Cancelled()
 
-    def _report(self, mailbox: Mailbox, checked: int, total: int, started: float) -> None:
+    def _report(self, checked: int, total: int, started: float) -> None:
         elapsed = time.monotonic() - started
         seconds_left = round(elapsed / checked * (total - checked)) if checked and elapsed > 1 else None
-        self._set(ScanProgress("checking", checked, total, seconds_left, throttled=mailbox.throttled))
+        self._set(ScanProgress("checking", checked, total, seconds_left))
 
     def _refresh(self, states: dict) -> None:
         with Session(self.engine) as session:

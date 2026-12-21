@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from gmail_attachment_cleaner.database import Message, open_database
 from gmail_attachment_cleaner.google import Key, RealGoogle
-from gmail_attachment_cleaner.imap import HOST, TIMEOUT, ImapMailbox, _Imap
+from gmail_attachment_cleaner.imap import HOST, TIMEOUT, ImapMailbox, Throttled, _Imap
 from gmail_attachment_cleaner.storage import Storage, default_data_dir
 
 PRIVATE = Path(__file__).resolve().parents[3] / "scratch" / "test-mailbox"
@@ -680,11 +680,15 @@ def throttled() -> None:
     imap = _Imap(HOST, timeout=TIMEOUT)
     imap.authenticate("XOAUTH2", lambda _: f"user={address}\x01auth=Bearer {token}\x01\x01".encode())
     start = time.perf_counter()
-    imap.noop()
+    try:
+        imap.noop()
+    except Throttled:
+        imap.shutdown()  # not even LOGOUT once throttled
+        print(f"Throttled: one NOOP took {time.perf_counter() - start:.1f} s.")
+        sys.exit(1)
     took = time.perf_counter() - start
     imap.logout()
-    print(f"{'Throttled' if imap.throttled else 'Not throttled'}: one NOOP took {took:.1f} s.")
-    sys.exit(1 if imap.throttled else 0)
+    print(f"Not throttled: one NOOP took {took:.1f} s.")
 
 
 def main() -> None:

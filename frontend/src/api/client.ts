@@ -8,12 +8,13 @@ export type Totals = components["schemas"]["Totals"];
 export type KeyProblem = components["schemas"]["KeyProblemCode"];
 type KeyResult = components["schemas"]["KeyResult"];
 
-/** True when a scan has stopped on a problem the person needs to see. */
+/** True when a scan has stopped, on a problem or a pause, and the person needs to see why. */
 export function isScanProblem(progress: ScanProgress | null): boolean {
   return (
     progress?.phase === "offline" ||
     progress?.phase === "all_mail_hidden" ||
-    progress?.phase === "failed"
+    progress?.phase === "failed" ||
+    progress?.phase === "paused"
   );
 }
 

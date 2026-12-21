@@ -1,9 +1,20 @@
 import { Button } from "react-aria-components";
 import { type ScanProgress, checkForNewEmails } from "../api/client";
+import { when } from "../format";
 
-/** What went wrong with a scan, if anything, and a way to try again. */
+/** What stopped a scan, if anything, and a way to try again where that's safe. */
 export function ScanProblem({ progress }: { progress: ScanProgress | null }) {
   switch (progress?.phase) {
+    case "paused":
+      // No "Try now": asking Gmail again before the pause ends could keep the account limited longer.
+      return (
+        <p className="note" role="status">
+          Gmail has asked the app to pause for a while. To keep your account
+          safe, it will try again{" "}
+          {progress.retry_at ? when(progress.retry_at) : "later"}, even if you
+          close it and open it again. Nothing is lost.
+        </p>
+      );
     case "offline":
       return (
         <Problem action="Try now">

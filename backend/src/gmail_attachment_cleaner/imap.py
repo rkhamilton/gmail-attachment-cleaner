@@ -26,6 +26,10 @@ class AllMailHidden(Exception):
     """Gmail isn't showing the All Mail folder over IMAP."""
 
 
+class Throttled(Exception):
+    """Gmail marked a reply [THROTTLED]: it is slowing this account down, so the app must stop for now."""
+
+
 @dataclass
 class Attachment:
     part: str  # the IMAP part number, used later to download it
@@ -62,10 +66,10 @@ class Mailbox(Protocol):
     uidvalidity: int
     # The folder's modification sequence when it was opened (CONDSTORE), or None if Gmail didn't give one.
     highest_modseq: int | None
-    # True once Gmail has said it is slowing this account down.
-    throttled: bool
     # Bytes received so far on this connection.
     received: int
+
+    # Every request raises Throttled as soon as Gmail marks a reply [THROTTLED].
 
     def search(self, query: str) -> list[int]: ...
 
@@ -81,7 +85,7 @@ class Mailbox(Protocol):
 
 
 class _Imap(imaplib.IMAP4_SSL):
-    """imaplib, noting when Gmail marks a reply [THROTTLED], which imaplib doesn't pass on."""
+    """imaplib, stopping at the first reply Gmail marks [THROTTLED], a mark imaplib doesn't pass on."""
 
     throttled = False
 
@@ -89,6 +93,7 @@ class _Imap(imaplib.IMAP4_SSL):
         typ, data = super()._get_tagged_response(tag, expect_bye)
         if any(isinstance(item, bytes) and b"[THROTTLED]" in item for item in data or ()):
             self.throttled = True
+            raise Throttled()
         return typ, data
 
 
@@ -98,14 +103,14 @@ class ImapMailbox:
     def __init__(self, address: str, access_token: str):
         self.imap = _Imap(HOST, timeout=TIMEOUT)
         self.received = 0
-        auth = f"user={address}\x01auth=Bearer {access_token}\x01\x01".encode()
-        self.imap.authenticate("XOAUTH2", lambda _: auth)
-        condstore = self._enable_condstore()
-        self.uidvalidity, self.highest_modseq = self._select_all_mail(condstore)
-
-    @property
-    def throttled(self) -> bool:
-        return self.imap.throttled
+        try:
+            auth = f"user={address}\x01auth=Bearer {access_token}\x01\x01".encode()
+            self.imap.authenticate("XOAUTH2", lambda _: auth)
+            condstore = self._enable_condstore()
+            self.uidvalidity, self.highest_modseq = self._select_all_mail(condstore)
+        except BaseException:
+            self.close()
+            raise
 
     def _enable_condstore(self) -> bool:
         # imaplib's enable() checks the capabilities from before signing in, where Gmail doesn't list ENABLE.
@@ -157,8 +162,12 @@ class ImapMailbox:
         return responses
 
     def close(self) -> None:
-        with contextlib.suppress(OSError, imaplib.IMAP4.error):
-            self.imap.logout()
+        # Once throttled, not even LOGOUT is sent: the connection is just closed.
+        with contextlib.suppress(OSError, imaplib.IMAP4.error, Throttled):
+            if not self.imap.throttled:
+                self.imap.logout()
+        with contextlib.suppress(OSError):
+            self.imap.shutdown()
 
 
 def uid_set(uids: list[int]) -> str:

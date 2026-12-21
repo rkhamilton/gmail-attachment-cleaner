@@ -22,7 +22,7 @@ from .google import (
     new_pkce,
 )
 from .imap import Mailbox
-from .scan import Scanner, ScanProgress, Totals, totals
+from .scan import PauseFile, Scanner, ScanProgress, Totals, totals
 from .storage import Storage, write_private
 
 log = logging.getLogger(__name__)
@@ -89,6 +89,7 @@ class Core:
             open_mailbox=lambda: self._mailbox(address),
             on_change=self.notify,
             on_sign_in_expired=lambda: self._sign_in_expired(address),
+            pause_file=PauseFile(self.storage.account_dir(address) / "gmail-pause.json"),
         )
 
     def _close_account(self) -> None:

@@ -116,7 +116,6 @@ describe("scanning", () => {
         total: null,
         seconds_left: null,
         retry_at: null,
-        throttled: false,
       },
     });
     expect(screen.getByText("Counting your emails…")).toBeVisible();
@@ -131,7 +130,6 @@ describe("scanning", () => {
           total: 38200,
           seconds_left: 130,
           retry_at: null,
-          throttled: false,
         },
       }),
     );
@@ -142,23 +140,30 @@ describe("scanning", () => {
     expect(screen.getByText(/About 2 minutes left/)).toBeVisible();
   });
 
-  it("says when Gmail is slowing things down", () => {
+  it("explains a pause asked for by Gmail, with no way to cut it short", () => {
+    const retry = new Date();
+    retry.setHours(23, 15, 0, 0);
     show({
-      ...signedIn,
+      view: "finished",
+      account: "pat@example.com",
+      key_added: true,
+      totals: {
+        messages: 10,
+        attachment_bytes: 1000,
+        last_checked: new Date().toISOString(),
+      },
       scan: {
-        phase: "checking",
-        checked: 500,
-        total: 2000,
+        phase: "paused",
+        checked: 0,
+        total: null,
         seconds_left: null,
-        retry_at: null,
-        throttled: true,
+        retry_at: retry.toISOString(),
       },
     });
-    expect(
-      screen.getByText(
-        /Gmail is limiting how fast the app can read your email/,
-      ),
-    ).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Gmail has asked the app to pause.*try again today at 11:15/,
+    );
+    expect(screen.queryByRole("button", { name: /Check|Try/ })).toBeNull();
   });
 
   it("says when Gmail can't be reached", () => {
@@ -170,7 +175,6 @@ describe("scanning", () => {
         total: null,
         seconds_left: null,
         retry_at: null,
-        throttled: false,
       },
     });
     expect(screen.getByRole("alert")).toHaveTextContent("Can't reach Gmail.");
@@ -186,7 +190,6 @@ describe("scanning", () => {
         total: null,
         seconds_left: null,
         retry_at: null,
-        throttled: false,
       },
     });
     expect(screen.getByRole("alert")).toHaveTextContent("tick Show in IMAP");
@@ -235,7 +238,6 @@ describe("finished", () => {
         total: 38200,
         seconds_left: null,
         retry_at: null,
-        throttled: false,
       },
     });
     expect(screen.getByRole("progressbar")).toBeVisible();

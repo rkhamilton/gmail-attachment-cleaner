@@ -148,7 +148,13 @@ export interface components {
       problem?: components["schemas"]["KeyProblemCode"] | null;
     };
     /** @enum {string} */
-    Phase: "counting" | "checking" | "offline" | "all_mail_hidden" | "failed";
+    Phase:
+      | "counting"
+      | "checking"
+      | "offline"
+      | "all_mail_hidden"
+      | "failed"
+      | "paused";
     /** ScanProgress */
     ScanProgress: {
       phase: components["schemas"]["Phase"];
@@ -163,11 +169,6 @@ export interface components {
       seconds_left?: number | null;
       /** Retry At */
       retry_at?: string | null;
-      /**
-       * Throttled
-       * @default false
-       */
-      throttled: boolean;
     };
     /** @enum {string} */
     SignInProblemCode: "cancelled" | "missing_access" | "api_not_enabled";

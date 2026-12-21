@@ -22,20 +22,6 @@ export function Scanning({ progress }: { progress: ScanProgress | null }) {
 
 /** "Checked 12,400 of 38,200 emails", with a progress bar. */
 export function Progress({ progress }: { progress: ScanProgress | null }) {
-  return (
-    <>
-      <Count progress={progress} />
-      {progress?.throttled && (
-        <p className="note">
-          Gmail is limiting how fast the app can read your email right now. The
-          app carries on, more slowly.
-        </p>
-      )}
-    </>
-  );
-}
-
-function Count({ progress }: { progress: ScanProgress | null }) {
   const total = progress?.total;
   if (progress?.phase !== "checking" || total == null) {
     return <p aria-live="polite">Counting your emails…</p>;

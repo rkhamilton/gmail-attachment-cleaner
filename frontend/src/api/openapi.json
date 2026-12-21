@@ -240,7 +240,14 @@
       },
       "Phase": {
         "type": "string",
-        "enum": ["counting", "checking", "offline", "all_mail_hidden", "failed"]
+        "enum": [
+          "counting",
+          "checking",
+          "offline",
+          "all_mail_hidden",
+          "failed",
+          "paused"
+        ]
       },
       "ScanProgress": {
         "properties": {
@@ -285,11 +292,6 @@
               }
             ],
             "title": "Retry At"
-          },
-          "throttled": {
-            "type": "boolean",
-            "title": "Throttled",
-            "default": false
           }
         },
         "type": "object",

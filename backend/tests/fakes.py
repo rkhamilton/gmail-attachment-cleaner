@@ -76,7 +76,7 @@ class FakeGmail:
         self.label_requests = 0  # requests for the labels of a list of UIDs
         self.on_fetch = lambda: None
         self.condstore = True  # whether Gmail gives modification sequences
-        self.throttled = False
+        self.requests = 0  # every request, including opening a connection
         self.highest_modseq = 100
         self.modseqs: dict[int, int] = {}  # UID to the modification sequence of its last change
 
@@ -90,6 +90,7 @@ class FakeGmail:
         self.modseqs[uid] = self.highest_modseq
 
     def _maybe_fail(self) -> None:
+        self.requests += 1
         if self.failures:
             raise self.failures.pop(0)
 
@@ -99,7 +100,6 @@ class FakeMailbox:
         self.gmail = gmail
         self.uidvalidity = gmail.uidvalidity
         self.highest_modseq = gmail.highest_modseq if gmail.condstore else None
-        self.throttled = gmail.throttled
         self.received = 0
 
     def changed_since(self, modseq: int) -> dict[int, LabelState]:

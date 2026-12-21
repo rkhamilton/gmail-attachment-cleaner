@@ -1,4 +1,7 @@
 import imaplib
+import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -7,8 +10,8 @@ from sqlalchemy.orm import Session, selectinload
 from gmail_attachment_cleaner import scan
 from gmail_attachment_cleaner.database import Message
 from gmail_attachment_cleaner.google import SignInExpired
-from gmail_attachment_cleaner.imap import AllMailHidden
-from gmail_attachment_cleaner.scan import Scanner, totals
+from gmail_attachment_cleaner.imap import AllMailHidden, Throttled
+from gmail_attachment_cleaner.scan import PauseFile, Scanner, totals
 
 from .conftest import wait_for
 from .fakes import FakeGmail, message
@@ -21,7 +24,8 @@ class Run:
         self.gmail = gmail
         self.phases: list[str] = []
         self.expired = False
-        self.scanner = Scanner(engine, gmail.open, self._changed, self._expired)
+        self.pause_file = PauseFile(Path(engine.url.database).parent / "gmail-pause.json")
+        self.scanner = Scanner(engine, gmail.open, self._changed, self._expired, self.pause_file)
 
     def _changed(self):
         if self.scanner.progress:
@@ -126,15 +130,60 @@ def test_interrupted_scan_carries_on_where_it_stopped(engine, batch_of_500):
     assert totals(engine).last_checked is not None
 
 
-def test_slowing_down_by_gmail_is_reported(engine):
-    gmail = FakeGmail([message(1)])
-    gmail.throttled = True
+@pytest.fixture
+def short_pauses(monkeypatch):
+    """Pauses of a fraction of a second instead of hours."""
+    monkeypatch.setattr(scan, "PAUSE_HOURS", [0.3 / 3600] * 5)
+    monkeypatch.setattr(scan, "CLOCK_CHECK", 0.01)
+
+
+def test_throttling_stops_the_scan_at_once_and_pauses_before_trying_again(engine, short_pauses, batch_of_500):
+    gmail = FakeGmail([message(uid) for uid in range(1, 1201)])
     run = Run(engine, gmail)
-    progress = []
-    run.scanner.on_change = lambda: progress.append(run.scanner.progress)
-    run.scan()
-    checking = [p for p in progress if p and p.phase == "checking"]
-    assert checking and all(p.throttled for p in checking)
+    pauses = []
+    run.scanner.on_change = lambda: pauses.append(run.scanner.progress)
+
+    def throttle_once():
+        gmail.on_fetch = lambda: None
+        gmail.failures.append(Throttled())  # the next request is marked [THROTTLED]
+
+    gmail.on_fetch = throttle_once
+    run.scanner.start()
+    wait_for(lambda: run.scanner.progress and run.scanner.progress.phase == "paused")
+    requests_when_paused = gmail.requests
+    assert len(index(engine)) == 200  # the batch before the throttled reply is kept
+    assert run.pause_file.load().count == 1
+    assert gmail.requests == requests_when_paused  # nothing sent while paused
+
+    run.scanner._thread.join(timeout=5)
+    assert len(index(engine)) == 1200
+    assert run.pause_file.load() is None  # cleared once a scan finishes
+    paused = [p for p in pauses if p and p.phase == "paused"]
+    assert paused and paused[0].retry_at is not None
+
+
+def test_pauses_grow_to_every_12_hours():
+    start, pause = datetime(2026, 1, 1, tzinfo=UTC), None
+    hours = []
+    for _ in range(7):
+        pause = scan.next_pause(pause, start)
+        hours.append((pause.until - start) / timedelta(hours=1))
+    assert hours == [1, 2, 4, 8, 12, 12, 12]
+
+
+def test_a_saved_pause_is_kept_after_restarting_and_try_now_does_not_cut_it_short(engine, tmp_path):
+    pause_file = scan.PauseFile(tmp_path / "gmail-pause.json")
+    pause_file.save(scan.Pause(1, datetime.now(UTC) + timedelta(hours=1)))
+    gmail = FakeGmail([message(1)])
+    run = Run(engine, gmail)
+    run.scanner.start()  # as at app start
+    wait_for(lambda: run.scanner.progress and run.scanner.progress.phase == "paused")
+    run.scanner.start()  # "Check for new emails" or "Try now"
+    time.sleep(0.1)
+    assert run.scanner.progress.phase == "paused"
+    assert gmail.requests == 0
+    run.scanner.stop()
+    assert not run.scanner.running
 
 
 def test_renumbered_folder_starts_the_index_again(engine):
