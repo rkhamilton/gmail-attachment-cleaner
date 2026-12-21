@@ -34,8 +34,13 @@ How the app is built and run. What it does is in [feature-list.md](feature-list.
   | `server.py` | The web server: security checks, the API, the event stream, the built interface |
   | `core.py` | What the app is doing (its state) and the actions the interface can take. The server is a thin layer over it |
   | `google.py` | The Google key file, signing in, and refreshing access |
-  | `imap.py` | Reading message and attachment details from All Mail over IMAP |
+  | `imap.py` | Reading message details, and parts of messages, from All Mail over IMAP |
+  | `reader.py` | The one shared IMAP connection per account: requests take turns by priority, and the pause after throttling |
   | `scan.py` | Building and refreshing an account's index |
+  | `browse.py` | The message list, filter counts, search, saved views and the remembered place, all from the index |
+  | `previews.py` | Fetching the start of each message's text and its thumbnails, for what is on screen and just ahead |
+  | `content.py` | Decoding downloaded parts: text, HTML reduced to text, camera previews in JPEGs, thumbnails |
+  | `files.py` | Whole files and whole messages, downloaded when the person asks, and the caches' limits |
   | `database.py`, `migrations/` | The index's tables, and Alembic migrations |
   | `storage.py` | Where files go, and the app-wide settings |
   | `openapi.py` | Prints the API description, for the interface's types |
@@ -48,7 +53,12 @@ How the app is built and run. What it does is in [feature-list.md](feature-list.
 - **Gmail API limits** ([quotas](https://developers.google.com/workspace/gmail/api/guides/quotas)): 6,000 quota units per user per minute for each Cloud project. Reading a message costs 20 units with `format=metadata` (headers only) and 60 with `full` (needed for attachment names and sizes). So the API can index at most 100 messages a minute with attachment details, which is why indexing uses IMAP. Going over returns 403 `rateLimitExceeded` for the rest of the minute. Google is moving projects to new quota tiers; unenrolled projects get Standard Tier limits from April 2027. Each person's project shows its actual limits on the Gmail API's Quotas page in the Cloud console.
 - **Open question for a later stage:** re-scans could use the API's `history.list`, Google's recommended way to sync a local copy, instead of IMAP. It returns exactly what was added, deleted or relabeled since a history ID, and would keep routine re-scans off IMAP.
 - **Signing in** uses Google's flow for desktop apps with PKCE, redirecting back to the running server at `/oauth/callback`. Google and IMAP sit behind small interfaces (`Google`, `Mailbox`), so tests replace them with fakes.
-- **Scanning:** a first scan, a resumed scan and a re-scan are the same steps: search All Mail for `has:attachment`, refresh labels and read state for messages already indexed, fetch details for new ones (newest first), and drop messages that no longer match. The details include each attachment's IMAP part number and encoding, and where the message text is (part number, type, character set, encoding), so later stages can download just the parts they need. Each batch is saved as it arrives, so a scan resumes from what the index already holds. Scans run in a background thread, one at a time. They start when the app starts, after sign-in, and on request.
+- **One Gmail reader per account** (`reader.py`): everything that reads Gmail over IMAP (scans, text starts, thumbnails, downloads) shares one connection and sends one request at a time. Waiting requests go in order: what the person asked for (a file, a whole message), then what is on screen, then the scan, then warming up ahead. The connection closes after 5 minutes unused; a connection that has gone stale is replaced once. The reader owns the pause (below), so a throttled reply to any request, even while signing in, stops them all.
+- **Scanning:** a first scan, a resumed scan and a re-scan are the same steps: search All Mail for `has:attachment`, refresh labels and read state for messages already indexed, fetch details for new ones (newest first), and drop messages that no longer match. The details include each attachment's IMAP part number and encoding, where the message text is (part number, type, character set, encoding), and the recipients (To, Cc and, in the sender's own copy, Bcc), so later stages can download just the parts they need. Each batch is saved as it arrives, so a scan resumes from what the index already holds. Scans run in a background thread, one at a time. They start when the app starts, after sign-in, and on request.
+- **Browsing** (`browse.py`) answers the list, every filter panel's counts (each with its own filter left out), search and sort from the index alone. Measured on a fake index: a page of rows takes 35 ms and all the panels' counts 0.3 s at 50,000 emails. "Who sent it: Me" means sent from the account's address or labelled Sent or Draft; with only Me chosen, the Senders panel lists recipients. Dates are grouped by year and month in the computer's time zone.
+- **Previews** (`previews.py`): the interface tells the server which rows are on screen as it scrolls (`POST /api/window`, at most every 150 ms). The server fetches for those rows, then two screens ahead in the direction of scrolling, then one behind, in batches of 10 messages, one IMAP command per set of part numbers. Queued work for rows that have left is dropped. After 3 s without scrolling it warms up the next 200 rows, a batch every 2 s. Text starts are the first 2 KB of the plain part (else the HTML, reduced to text), 200 characters kept. Thumbnails come from the camera preview in a JPEG's first 64 KB, else from the whole picture if under 1 MB, else the tile waits until the picture is opened. Results reach the interface as `previews` events on the event stream.
+- **Downloads** (`files.py`): a whole attachment or message text is fetched only when the person asks, and kept. HEIC and other pictures a browser can't show are converted to JPEG. Only pictures, videos and sounds are ever served to the page, with `Content-Security-Policy: sandbox` and `nosniff`; anything else (an HTML or SVG file, say) opens in the computer's own app, from a copy in the temporary folder.
+- **Caches** (`files.py`, `tidy`): thumbnails (500 MB) and downloaded files (1 GB, and 7 days unopened) are removed when their email leaves the index, then least recently used first past the limits. Checked at start and after each scan. Files opened in the computer's apps are cleared at the next start.
 - **First principle for all Gmail access:** the app must never get the person's account throttled, limited or blocked, because they could lose access to their email. It stays well within Google's documented limits and uses only documented features.
 - **Gmail's IMAP allowance:** Gmail limits how much each account can read over IMAP. Past the limit, it marks every reply `[THROTTLED]` and answers each command about 10 seconds late, for an hour or up to a day. Google doesn't document the limit (Workspace accounts get 2,500 MB of IMAP downloads a day). So scanning sends as few commands as it can:
   - Batches of up to 2,000 messages, with UIDs written as ranges and each command kept under 7,000 characters.
@@ -57,9 +67,9 @@ How the app is built and run. What it does is in [feature-list.md](feature-list.
   - The log records each scan's time and how much it downloaded.
   - During development, avoid repeated full scans of the test account: use a fresh `GAC_DATA_DIR` only when needed.
   - What triggers throttling is unknown. The test account was throttled after only megabytes of IMAP downloads, far below the published Workspace figure, so the app must expect it at any time.
-  - **If throttling comes back** with these measures in place, on the test account or a real one, stop and raise it with the owner before going on: look at what the log says each scan downloaded, and consider further changes (fetching less per message, reusing one connection, scanning less often).
+  - **If throttling comes back** with these measures in place, on the test account or a real one, stop and raise it with the owner before going on: look at what the log says each scan downloaded, and consider further changes (fetching less per message, scanning less often, smaller or fewer preview batches). The log also records what each batch of previews downloaded.
 - **Messages** are rebuilt with Python's email library, keeping the original header lines byte for byte and every picture in its original place.
-- **Pictures:** Pillow, with pillow-heif for HEIC.
+- **Pictures:** Pillow, with pillow-heif for HEIC (it has ready-made versions for Intel and Apple Macs and Windows).
 - **Video:** ffmpeg, from the `imageio-ffmpeg` package, installed with the other libraries.
 - **Long jobs** (scanning, thumbnails, processing) run in the server process, and can resume after interruption from what the database holds. Progress reaches the interface by server-sent events.
 - **Logs** go to `logs/app.log` in the app-data folder.
@@ -67,8 +77,9 @@ How the app is built and run. What it does is in [feature-list.md](feature-list.
 ## Interface
 
 - React and TypeScript, built with Vite.
-- The server sends the whole app state (`AppState`) over server-sent events at `/api/events` whenever it changes, and the interface shows the screen that matches it. Actions are small POST requests. There is no page navigation yet.
-- TanStack Virtual for the message list, so it handles thousands of rows (from stage 2).
+- The server sends the whole app state (`AppState`) over server-sent events at `/api/events` whenever it changes, and the interface shows the screen that matches it. Rows that gained text or thumbnails come as `previews` events on the same stream. Actions are small POST requests. There is no page navigation yet.
+- The message list uses TanStack Virtual: only rows near the screen exist in the page, fetched from the server 50 at a time. Every row has a fixed height for the thumbnail size (`rowHeight` in `browse/display.ts`, matched by the CSS), so nothing moves when text or thumbnails arrive. Thumbnails are served with year-long cache headers.
+- Filters, sort, thumbnail size, the timeline's year and the first row on screen are saved on the server (`/api/place`) half a second after they change, and restored when the app opens.
 - React Aria Components for accessible controls: keyboard use, focus and screen readers.
 - TypeScript types for the server's data are generated from FastAPI's API description, so the two can't drift apart. `npm run api-types` in `frontend/` regenerates `src/api/openapi.json` and `src/api/schema.d.ts`, and a backend test fails if the committed description is out of date. The generator, openapi-typescript, needs TypeScript 5 while the project uses TypeScript 7, so the script runs it with `npx` at pinned versions instead of installing it.
 
@@ -80,7 +91,10 @@ How the app is built and run. What it does is in [feature-list.md](feature-list.
 | The Google key (OAuth client) for each account | `accounts/<address>/key.json`. A key chosen before signing in waits in `pending-key.json` |
 | Current account, and whether Google ended its sign-in | `settings.json` |
 | The running server's port, token and process ID | `running.json`, removed when the server stops |
-| Thumbnails | The app-data folder (from stage 2) |
+| Thumbnails | `accounts/<address>/thumbnails/<message>-<part>.jpg`, at most 384 px a side |
+| Downloaded files and whole message texts | `accounts/<address>/files/` |
+| Files opened in the computer's apps | The system's temporary folder, in a `Gmail Attachment Cleaner` folder, emptied at start |
+| The pause after Gmail throttled the account | `accounts/<address>/gmail-pause.json` |
 | Google sign-in for each account | `accounts/<address>/sign-in.json`: the refresh token, in a file only the user can read, as gcloud keeps its sign-ins. Not the system keychain, because macOS asks for a password whenever the Python program reading it changes, such as after uv updates Python |
 | Saved attachments, when saving is on | Folders set by the user. Defaults are in the feature list |
 
@@ -100,7 +114,7 @@ The app-data folder comes from `platformdirs` (on macOS, `~/Library/Application 
 |---|---|---|
 | Tests | `uv run pytest` | `npm test` (Vitest) |
 | Checks and formatting | `uv run ruff check` and `uv run ruff format` | `npm run lint` (oxlint and Prettier) and `npm run format` |
-| Whole-app tests | | `npm run build`, then `npm run test:e2e` (Playwright, driving the real app with Google and Gmail replaced by fakes from `backend/tests/e2e_server.py`) |
+| Whole-app tests | | `npm run build`, then `npm run test:e2e` (Playwright, driving the real app with Google and Gmail replaced by fakes from `backend/tests/e2e_server.py`: one server starting from nothing, and one already signed in to 3,000 varied emails) |
 | Tests against the test Gmail account | `uv run pytest -m live` | |
 
 - Run `npm` commands through the pinned Node: `fnm exec --using=frontend/.node-version -- npm …`, or set up fnm in the shell so it switches on entering the folder.

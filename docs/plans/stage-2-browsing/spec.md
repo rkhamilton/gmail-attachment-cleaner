@@ -1,5 +1,23 @@
 # Stage 2: Browsing
 
+## Status
+
+Built and tested with fakes (backend tests, interface tests, and whole-app tests on a fake mailbox of 3,000 emails, received and sent). How it was built is in the [architecture](../../architecture.md); this spec is kept as the plan it was built to. Decisions made while building:
+
+- **Warm-up is bounded:** it fills in the next 200 rows past the window, one batch of 10 messages every 2 seconds, starting 3 seconds after scrolling stops. The spec left the limit open; an unbounded warm-up could read a whole mailbox's photos and risk throttling.
+- **The whole message's text**, once shown, is kept with the downloaded files (same limits), so showing it again doesn't ask Gmail.
+- **"Who sent it: Me"** counts emails from the account's own address and those labelled Sent or Draft.
+- **"All years"** goes back to the year bars and keeps the chosen year, so Shift-click can then extend it to a range of years. Choosing a chosen month again goes back to its whole year.
+- **Sizes** in the list, the Size filter and the sort are the whole email's size, as Gmail counts it. The header's Attachment storage is the attachments' total.
+- **Only pictures, videos and sounds** are shown inside the app. Any other file, including HTML and SVG, opens in the computer's app, because a page could run code in the app.
+- **Thumbnails** are kept at up to 384 px a side, so Large tiles stay sharp on high-density screens when made from a whole picture.
+
+Remaining, in order:
+
+1. The stage 1 checks with the test account (stage 1 spec), starting with whether Gmail still throttles it.
+2. `python -m tests.live.mailbox clear`, then `fill`, so the test account's photos carry camera previews (this changes only the test account, through the Gmail API), then `uv run pytest -m live tests/live/test_live_previews.py -s` for what a screen of thumbnails downloads. Explained to and approved by the owner first.
+3. The two checks under "To check during this stage", below.
+
 Building stage 2 of the [roadmap](../../roadmap.md). Features are in the [feature list](../../feature-list.md) (sections 3 to 6), the layout is in the [main screen mockup](https://claude.ai/artifact/VNR1ASzcCbvatUNVBgZnkY), and the technical choices are in the [architecture](../../architecture.md).
 
 ## Done when

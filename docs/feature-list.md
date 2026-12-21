@@ -26,7 +26,7 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
 ### 2. Indexing
 - Scan messages matching a Gmail query (default: `has:attachment`).
 - Keep a local index of message metadata (date, sender, subject, size, labels, thread), attachment metadata (filename, type, size) and review status.
-- Generate image and video thumbnails in the background and cache them locally.
+- Fetch picture thumbnails and the start of each message's text for what is on screen and just ahead, and keep them locally within set limits. Videos show a tile with a play symbol.
 - Scans show progress, can be resumed after interruption, and re-scan incrementally (only new or changed messages).
 
 ### 3. Layout
@@ -51,7 +51,7 @@ The screen has one main working area, the **message list**. Everything else eith
   - a checkbox and a status badge
   - sender, subject and the start of the message text. For an email the person sent, the recipients ("To: Pat Doe and 2 others") and a **Sent** badge instead of the sender. Sent emails are often the best to clean, because the person already has the originals.
   - date and total size
-  - below that, a **thumbnail strip** that runs the full width of the pane. It shows image and video thumbnails, plus file-type tiles (name and size) for PDF, Office and other files. When there are more attachments than fit, the strip scrolls horizontally. An attachment that also appears in another message of the same conversation is marked as a repeat.
+  - below that, a **thumbnail strip** that runs the full width of the pane. It shows picture thumbnails and video tiles, plus file-type tiles (name and size) for PDF, Office and other files. When there are more attachments than fit, the strip scrolls horizontally. An attachment that also appears in another message of the same conversation is marked as a repeat.
 - **Thumbnail size** setting: small, medium or large. Medium is the default, and large is better for readability.
 - Each row has an **Open in Gmail** link that opens its thread in the Gmail website. Message body text can be expanded within the row.
 - Sorted biggest first by default. The list can also be sorted by date or sender.
