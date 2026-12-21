@@ -188,6 +188,11 @@ def test_a_damaged_pause_is_still_a_pause(google):
     with pytest.raises(LimitReached):
         google.open().info("a")
     assert google.sent == []
+    # Once it has passed, it's over, however often the app is started.
+    saved = datetime.fromisoformat(json.loads((google.folder / "gmail-api-pause.json").read_text())["until"])
+    google.now = saved.timestamp() + 1
+    google.open().info("a")
+    assert len(google.sent) == 1
 
 
 def test_an_answer_cut_short_may_have_been_done(google):

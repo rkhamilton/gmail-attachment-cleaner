@@ -1246,6 +1246,17 @@ describe("history", () => {
     expect(server.actions()).toEqual(["/api/cleaned/2/undo"]);
   });
 
+  it("warns about a copy that was never found to match", async () => {
+    await openHistory();
+    server.past = [pastEmail(2, { reason: "check" })];
+    await user.click(
+      screen.getByRole("button", { expanded: false, name: /2019/ }),
+    );
+    expect(
+      await screen.findByText(/may be incomplete\. Undo brings/),
+    ).toBeVisible();
+  });
+
   it("asks before undoing a whole run", async () => {
     await openHistory();
     await user.click(screen.getByRole("button", { name: "Undo run" }));

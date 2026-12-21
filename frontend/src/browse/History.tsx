@@ -259,6 +259,13 @@ function RunEmails({
                 ? PROBLEMS[email.reason]
                 : `Removed ${email.files.map((f) => `${f.name || "unnamed file"} (${size(f.size)})`).join(", ")}`}
             </p>
+            {email.reason === "check" && email.state !== "failed" && (
+              <p className="problem">
+                The original was deleted in Gmail before the app had checked
+                this copy, so the copy may be incomplete.
+                {email.state === "cleaned" && " Undo brings the original back."}
+              </p>
+            )}
           </li>
         ))}
       </ul>

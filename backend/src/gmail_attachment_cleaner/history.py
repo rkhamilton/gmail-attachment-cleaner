@@ -114,7 +114,7 @@ def _email(row: Cleaned) -> PastEmail:
     return PastEmail(
         id=row.id,
         state=row.state,
-        reason=row.reason if row.state == "failed" else None,
+        reason=row.reason if row.state in ("failed", "cleaned", "freed") else None,
         thread_id=row.thread_id,
         date=row.date,
         sender_name=row.sender_name,

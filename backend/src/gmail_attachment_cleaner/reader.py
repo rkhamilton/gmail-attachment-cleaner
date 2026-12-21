@@ -73,7 +73,9 @@ class PauseFile:
             data = json.loads(self.path.read_text())
             return Pause(data["count"], datetime.fromisoformat(data["until"]))
         except ValueError, KeyError, TypeError:
-            return next_pause(None, datetime.now(UTC))  # there was one, so keep to a pause
+            pause = next_pause(None, datetime.now(UTC))  # there was one, so keep to a pause
+            self.save(pause)
+            return pause
 
     def save(self, pause: Pause) -> None:
         write_private(

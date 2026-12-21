@@ -257,9 +257,15 @@ class Gmail:
     def copies(self, mark: str, thread_id: str, message_id_header: str | None) -> list[str]:
         """The copies the app added with this mark that aren't in Trash: in the conversation, or anywhere."""
         params = [("format", "metadata"), ("metadataHeaders", MARKER)]
-        thread = self._call("threads.get", "GET", f"/threads/{thread_id}", params) or {}
+        refused = None
+        try:
+            thread = self._call("threads.get", "GET", f"/threads/{thread_id}", params) or {}
+        except Refused as error:
+            thread, refused = {}, error  # the search may still find it
         found = [m["id"] for m in thread.get("messages", []) if _is_copy(m, mark)]
         if found or not message_id_header:
+            if refused:
+                raise refused
             return found
         query = f"rfc822msgid:{message_id_header.strip().strip('<>')}"
         listed = self._call("messages.list", "GET", "/messages", [("q", query), ("maxResults", "20")]) or {}
@@ -267,6 +273,8 @@ class Gmail:
             message = self._call("messages.get", "GET", f"/messages/{item['id']}", params)
             if message and _is_copy(message, mark):
                 found.append(message["id"])
+        if refused and not found:
+            raise refused  # not finding it means nothing if one of the two places couldn't be looked in
         return found
 
     def trashed(self) -> set[str]:

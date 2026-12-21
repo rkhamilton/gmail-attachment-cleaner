@@ -504,7 +504,18 @@ class Runner:
     def _give_up(self, row: Cleaned, reason: Reason) -> None:
         """Bring an email whose step can't be done to a safe end, so that it never holds up the others."""
         match row.state:
-            case "adding" | "rejected":
+            case "adding":
+                # Its copy may be there all the same, and mustn't be left beside the original.
+                found = []
+                with contextlib.suppress(Refused):
+                    found = self._copies(row)
+                    for extra in found[1:]:
+                        self.gmail.trash(extra)
+                if found:
+                    self._advance(row, "rejected", copy_id=found[0], reason=reason)
+                else:
+                    self._fail(row, reason)
+            case "rejected":
                 self._fail(row, reason)
             case "added" | "checked":
                 self._advance(row, "rejected", reason=reason)
@@ -594,16 +605,17 @@ class Runner:
             if not copy_there:
                 self._fail(row, "deleted")  # both, by the person
             # The person deleted the original, so the copy is the one to keep.
-            self._record_cleaned(row, in_trash=original is not None)
+            unsure = "check" if row.reason == "check" else None
+            self._record_cleaned(row, in_trash=original is not None, reason=unsure)
             return
         if copy_there:
             self.gmail.trash(row.copy_id)
         self._fail(row, row.reason or "check")
 
-    def _record_cleaned(self, row: Cleaned, in_trash: bool) -> None:
+    def _record_cleaned(self, row: Cleaned, in_trash: bool, reason: Reason | None = None) -> None:
         with Session(self.engine) as session:
             state = "cleaned" if in_trash else "freed"
-            self._change(session, row, state=state, reason=None, cleaned_at=datetime.now(UTC))
+            self._change(session, row, state=state, reason=reason, cleaned_at=datetime.now(UTC))
             session.execute(delete(Decision).where(Decision.message_id == row.message_id))
             session.execute(delete(Message).where(Message.id == row.message_id))
             session.commit()
@@ -645,11 +657,12 @@ class Runner:
                 out_of_trash = False
             self._advance(row, "restored" if out_of_trash else "cleaned")
             raise Failure("refused")
-        try:
-            self.gmail.trash(row.copy_id)
-        except Refused:
-            self.gmail.trash(row.message_id)  # as it was before, rather than two of it
-            raise
+        if copied:
+            try:
+                self.gmail.trash(row.copy_id)
+            except Refused:
+                self.gmail.trash(row.message_id)  # as it was before, rather than two of it
+                raise
         self._advance(row, "undone")
 
     # Trash

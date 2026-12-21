@@ -1,5 +1,6 @@
 """Running the queue against a fake mailbox, and interrupting it at every step."""
 
+import threading
 import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -51,7 +52,9 @@ class App:
         self.before = {i: (set(m.labels), m.thread_id, m.date) for i, m in self.mail.stored.items()}
         self.mail.on_request = lambda name, request: self.check_nothing_is_lost()
         self.signed_out = 0
+        self.lost: list[str] = []  # emails that at some moment had no good version outside Trash
         self.runner: Runner | None = None
+        self.may_go: set[str] = set()  # those the test itself deletes for good
         add_messages(engine, list(messages))
         self.start()
 
@@ -105,7 +108,8 @@ class App:
 
     def check_nothing_is_lost(self) -> None:
         for original in self.before:
-            assert original in self.mail.outside_trash() or self.copies(original), f"{original} is lost"
+            if original not in self.mail.outside_trash() and not self.copies(original):
+                self.lost.append(original)  # the runner would catch an exception, so the fixture checks this
 
     def check_one_of_each(self) -> None:
         for original, (labels, thread, date) in self.before.items():
@@ -129,6 +133,9 @@ class App:
 def app(engine, tmp_path):
     app = App(engine, tmp_path)
     yield app
+    app.check_nothing_is_lost()
+    lost = [i for i in app.lost if i not in app.may_go]
+    assert not lost, f"lost: {lost}"
     app.runner.close()
     app.reader.close()
 
@@ -179,6 +186,7 @@ def test_cleaned_emails_count_as_reviewed(app):
 
 
 def test_an_email_deleted_in_gmail_meanwhile_just_leaves_the_queue(app):
+    app.may_go = {A, B}
     app.mail.stored[A].labels = {"TRASH"}
     del app.mail.stored[B]
     app.mail.on_request = lambda name, request: None
@@ -362,6 +370,7 @@ def test_the_copy_is_kept_if_the_original_was_deleted(app, step, scanned):
 
 
 def test_an_email_deleted_before_its_copy_was_added_is_not_brought_back(app):
+    app.may_go = {A}
     close_at(app, 1)
     app.mail.on_request = lambda name, request: None
     delete(app, A)
@@ -391,7 +400,7 @@ def test_a_step_does_nothing_if_the_email_has_moved_on(app):
 # Gmail refusing one email must never hold up the others
 
 
-REFUSABLE = ["messages.get", "messages.insert", "messages.trash", "threads.get"]
+REFUSABLE = ["messages.get", "reading the copy", "messages.insert", "messages.trash", "threads.get"]
 
 
 @pytest.mark.parametrize("refused", REFUSABLE)
@@ -402,6 +411,11 @@ def test_a_refusal_fails_one_email_and_the_rest_go_on(app, refused):
         about_a = A in parts or b'"t1"' in (request.body or b"") or parts[-1] == app.before[A][1]
         copy = app.mail.stored.get(parts[1]) if len(parts) > 1 else None
         about_a = about_a or bool(copy and copy.raw and b"<10@example.com>" in copy.raw)
+        reading = name == "messages.get" and params.get("format") == "raw"
+        if refused == "reading the copy" and reading and copy and about_a:
+            return Response(400)
+        if refused == name == "messages.trash" and copy and copy.raw:
+            return real(name, parts, params, request)  # only the original is refused
         if name == refused and (about_a or name == "messages.insert" and b"<10@" in request.body):
             return Response(400)
         return real(name, parts, params, request)
@@ -412,7 +426,52 @@ def test_a_refusal_fails_one_email_and_the_rest_go_on(app, refused):
     ended = app.clean(A, C, D)
     assert (ended.ended, ended.done, ended.failed) == ("finished", 2, 1)
     assert app.rows(A)[0].problem == "refused"
-    app.check_nothing_is_lost()
+    app.check_one_of_each()
+
+
+def test_a_copy_added_just_before_an_error_is_not_left_behind(app, monkeypatch):
+    real, failed = app.runner._advance, []
+
+    def broken_once(row, state, **changes):
+        if state == "added" and not failed:
+            failed.append(True)
+            raise RuntimeError("the disk is full")
+        real(row, state, **changes)
+
+    monkeypatch.setattr(app.runner, "_advance", broken_once)
+    ended = app.clean(A)
+    assert (ended.done, ended.failed) == (0, 1)
+    app.check_one_of_each()
+    assert "TRASH" not in app.mail.stored[A].labels
+
+
+def test_undoing_leaves_a_copy_already_in_trash_alone(app):
+    app.clean(A)
+    [copy] = app.copies(A)
+    app.mail.on_request = lambda name, request: None
+    delete(app, copy.id)
+    real = app.mail._answer
+
+    def answer(name, parts, params, request):
+        if name == "messages.trash" and parts[1] == copy.id:
+            return Response(400)
+        return real(name, parts, params, request)
+
+    app.mail._answer = answer
+    app.runner.undo(run_id=1)
+    assert app.done().done == 1
+    assert "TRASH" not in app.mail.stored[A].labels
+
+
+def test_history_says_if_the_copy_kept_was_never_found_to_match(app):
+    app.mail.alter_copy = cut_short
+    close_at(app, 2)
+    delete(app, A)
+    app.restart()
+    app.done()
+    [email] = history.emails(app.engine, 1, 0).emails
+    assert (email.state, email.reason) == ("cleaned", "check")
+    assert email.undo_until
 
 
 def test_a_run_interrupted_for_good_is_still_closed_when_the_app_opens(app, monkeypatch):
@@ -444,6 +503,7 @@ def test_an_undo_that_is_refused_leaves_one_version(app):
 
 
 def test_an_unreadable_message_id_does_not_stop_the_run(app):
+    app.may_go = {A}  # the check looks for its copy by Message-ID
     header = (
         "From: x@y.z\r\nSubject: s\r\nDate: Tue, 01 Jan 2019 00:00:00 +0000\r\nMessage-ID: <\xe9@b>\r\n"
         'MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="B"\r\n\r\n'
@@ -624,9 +684,27 @@ def test_finishing_an_old_email_shows_that_it_is_waiting(app):
         app.runner.run()
 
 
-def test_stop_as_a_run_ends_does_not_bring_it_back(app):
+def test_stop_as_a_run_ends_does_not_bring_it_back(app, monkeypatch):
+    """Stop reads the progress just before the run ends, and writes it back just after."""
+    real, stopping = runner.replace, []
+
+    def slow(progress, **changes):
+        if "stopping" in changes:
+            stopping.append(True)
+            time.sleep(0.2)
+        return real(progress, **changes)
+
+    monkeypatch.setattr(runner, "replace", slow)
+    finish = app.runner._finish
+
+    def stop_then_finish(ended):
+        threading.Thread(target=app.runner.stop_run).start()
+        wait_for(lambda: stopping)
+        finish(ended)
+
+    monkeypatch.setattr(app.runner, "_finish", stop_then_finish)
     app.clean(A)
-    app.runner.stop_run()
+    time.sleep(0.3)
     assert app.runner.progress is None
 
 
