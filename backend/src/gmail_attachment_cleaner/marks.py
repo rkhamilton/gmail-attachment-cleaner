@@ -30,6 +30,7 @@ type Reason = Literal[
     "unreadable",
     "refused",  # Gmail wouldn't take the copy
     "check",  # the copy didn't match
+    "deleted",  # the person deleted one version of it before the app had finished
     "unexpected",
 ]
 SHRINKABLE = ("picture", "video")  # kinds of attachment Downsize can do something with

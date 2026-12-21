@@ -531,6 +531,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
             <QueueBanner
               queue={state.review.queue}
               run={run?.kind === "clean" ? run : null}
+              undoing={run?.kind === "undo"}
               allowed={state.runs_allowed ?? false}
             />
           )}

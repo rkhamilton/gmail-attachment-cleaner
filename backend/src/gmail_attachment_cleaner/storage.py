@@ -2,12 +2,19 @@
 
 import json
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import IO
 
 from platformdirs import user_data_dir
 
 from . import APP_NAME
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 
 def default_data_dir() -> Path:
@@ -26,7 +33,25 @@ def write_private(path: Path, data: bytes) -> None:
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(data)
+        f.flush()
+        os.fsync(f.fileno())  # so a power cut leaves the old file or the new one, never an empty one
     os.replace(temporary, path)
+
+
+def hold(path: Path) -> IO | None:
+    """Lock a file until it is closed or the app ends, however it ends. None if another copy holds it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    file = open(path, "a+b")  # noqa: SIM115
+    try:
+        if sys.platform == "win32":
+            file.seek(0)
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        file.close()
+        return None
+    return file
 
 
 @dataclass
@@ -44,6 +69,10 @@ class Storage:
     def pending_key_file(self) -> Path:
         """A key chosen before any account has signed in with it."""
         return self.root / "pending-key.json"
+
+    @property
+    def lock_file(self) -> Path:
+        return self.root / "app.lock"
 
     @property
     def running_file(self) -> Path:

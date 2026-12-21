@@ -39,7 +39,7 @@ Each stage ends with something usable and gets a short spec before work starts. 
 3. **Marking:** review statuses, selection, keyboard controls and the queue. Spec: [plans/stage-3-marking/spec.md](plans/stage-3-marking/spec.md).
    **Status:** built and tested with fakes.
 4. **Removing attachments:** run the queue, with a preview of the result, history and undo. Spec: [plans/stage-4-removing/spec.md](plans/stage-4-removing/spec.md).
-   **Status:** spec written, not built.
+   **Status:** built and tested with a fake Gmail. Run queue stays disabled in the app until the checks with the real test account pass, listed in the spec under "With the test account".
 5. **Downsizing, and saving attachments to the computer:** the two features that download whole attachments, within a daily limit. Images first, then videos.
 6. **Permanent delete and multiple accounts.**
 7. **Release:** finish the README with screenshots, and test installing on macOS and Windows. Setup steps are added to the README as we learn them.

@@ -41,7 +41,10 @@ def decode(data: bytes, encoding: str, complete: bool = True) -> bytes:
             try:
                 return base64.b64decode(compact + b"=" * (-len(compact) % 4))
             except binascii.Error:
-                return b""
+                # Several encoded pieces one after another, each with its own ending.
+                pieces = re.findall(rb"[A-Za-z0-9+/]+", compact)
+                whole = [p[:-1] if len(p) % 4 == 1 else p for p in pieces]
+                return b"".join(base64.b64decode(p + b"=" * (-len(p) % 4)) for p in whole)
         case "quoted-printable":
             if not complete:
                 data = re.sub(rb"=[0-9A-Fa-f]?$", b"", data)  # a code cut in half

@@ -30,6 +30,8 @@ export const PROBLEMS: Record<Reason, string> = {
   unreadable: "Gmail didn't return its text.",
   refused: "Gmail wouldn't accept the change.",
   check: "The cleaned copy didn't match the original, so it was thrown away.",
+  deleted:
+    "It, or its cleaned copy, was deleted in Gmail before the app had finished.",
   unexpected: "Something went wrong in the app.",
 };
 

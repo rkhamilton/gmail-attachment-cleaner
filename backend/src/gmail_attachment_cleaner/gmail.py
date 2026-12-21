@@ -100,9 +100,10 @@ def send_to_google(request: Request) -> Response:
 class LimitReached(Exception):
     """The app isn't using the Gmail API until `until`: Google pushed back, or a day's uploads are used up."""
 
-    def __init__(self, until: datetime):
+    def __init__(self, until: datetime, daily: bool = False):
         super().__init__(until)
         self.until = until
+        self.daily = daily  # the app's own limit on a day's uploads, not a sign from Google
 
 
 class Refused(Exception):
@@ -124,9 +125,15 @@ class Info:
 class Usage:
     """What the app has used of Google's limits. Saved with each request, so a restart doesn't reset it."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, now: float):
         self.path = path
-        saved = json.loads(path.read_text()) if path.exists() else {}
+        try:
+            saved = json.loads(path.read_text()) if path.exists() else {}
+        except ValueError:
+            # Unknown, so assume the last minute is used up, and half of the day's uploads: with another
+            # whole day's worth, that still stays under what Google allows.
+            log.warning("The record of what the app has used couldn't be read")
+            saved = {"units": [[now, UNITS_PER_MINUTE]], "uploads": [[now, UPLOADS_PER_DAY // 2]]}
         self.units: list[list[float]] = saved.get("units", [])  # [when, units]
         self.uploads: list[list[float]] = saved.get("uploads", [])  # [when, bytes]
         self.total = 0  # units since the app started
@@ -176,7 +183,7 @@ class Gmail:
     ):
         self.send = send
         self.access_token = access_token
-        self.usage = Usage(folder / "gmail-api-usage.json")
+        self.usage = Usage(folder / "gmail-api-usage.json", clock())
         self.pause_file = PauseFile(folder / "gmail-api-pause.json")
         self.on_change = on_change
         self.clock = clock
@@ -304,7 +311,10 @@ class Gmail:
                     continue
                 break
         if 200 <= response.status < 300:
-            return json.loads(response.body) if response.body else {}
+            try:
+                return json.loads(response.body) if response.body else {}
+            except ValueError:
+                raise NetworkError() from None  # the answer was cut short; what was asked may be done
         reason = _reason(response)
         if response.status == 404:
             return None
@@ -322,7 +332,7 @@ class Gmail:
         if until := self.paused_until:
             raise LimitReached(until)
         if wait := self.usage.wait_for_upload(uploading, self.clock()) if uploading else 0:
-            raise LimitReached(self._now() + timedelta(seconds=wait))
+            raise LimitReached(self._now() + timedelta(seconds=wait), daily=True)
         while wait := self.usage.wait_for_units(units, self.clock()):
             self.sleep(wait)
         self.usage.record(units, uploading, self.clock())

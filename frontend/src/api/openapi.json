@@ -1867,6 +1867,7 @@
           "unreadable",
           "refused",
           "check",
+          "deleted",
           "unexpected"
         ]
       },
@@ -2102,7 +2103,7 @@
       },
       "RunPhase": {
         "type": "string",
-        "enum": ["working", "paused", "offline"]
+        "enum": ["working", "paused", "daily_limit", "offline"]
       },
       "RunProgress": {
         "properties": {

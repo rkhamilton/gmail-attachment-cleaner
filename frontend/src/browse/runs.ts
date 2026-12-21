@@ -13,6 +13,10 @@ export function progressText(run: RunProgress): string {
     said.push(
       `Google has asked the app to slow down. To keep your account safe, it carries on by itself ${when(run.retry_at)}.`,
     );
+  else if (run.phase === "daily_limit" && run.retry_at)
+    said.push(
+      `The app has added as much to Gmail as it allows itself in a day, to keep your account safe. It carries on by itself ${when(run.retry_at)}.`,
+    );
   else if (run.phase === "offline")
     said.push("Gmail can't be reached. The app keeps trying.");
   else if (!run.stopping && run.seconds_left != null)
@@ -27,19 +31,19 @@ export function endedText(ended: RunEnded): string {
   const { kind, done, failed, left } = ended;
   const said: string[] = [];
   if (kind === "undo") {
+    if (ended.ended === "problem")
+      said.push("Undoing stopped early because of a problem.");
     if (done) said.push(`Put back ${emails(done)}, with attachments.`);
     if (failed)
       said.push(
-        `${emails(failed)} couldn't be put back, so the cleaned ${failed === 1 ? "copy was" : "copies were"} kept.`,
+        `${emails(failed)} couldn't be put back. History shows where ${failed === 1 ? "it is" : "they are"} now.`,
       );
     if (left) said.push(`${emails(left)} ${left === 1 ? "was" : "were"} left.`);
     return said.join(" ") || "Nothing was put back.";
   }
   if (ended.ended === "interrupted") said.push("The last run stopped early.");
   if (ended.ended === "problem")
-    said.push(
-      "The run stopped because several emails in a row had problems. Their originals weren't changed.",
-    );
+    said.push("The run stopped early because of a problem.");
   if (done) said.push(`Cleaned ${emails(done)}.`);
   if (failed)
     said.push(

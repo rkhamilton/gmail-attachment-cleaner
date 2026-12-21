@@ -174,3 +174,23 @@ def test_trash_is_listed_page_by_page(google):
     ]
     assert google.open().trashed() == {"a", "b", "c"}
     assert ("pageToken", "2") in google.sent[1][1].params
+
+
+@pytest.mark.parametrize("damage", ["", "{", "null-ish"])
+def test_a_damaged_record_of_use_is_taken_as_a_busy_minute(google, damage):
+    (google.folder / "gmail-api-usage.json").write_text(damage)
+    google.open().info("a")
+    assert google.now - START.timestamp() >= 60
+
+
+def test_a_damaged_pause_is_still_a_pause(google):
+    (google.folder / "gmail-api-pause.json").write_text("")
+    with pytest.raises(LimitReached):
+        google.open().info("a")
+    assert google.sent == []
+
+
+def test_an_answer_cut_short_may_have_been_done(google):
+    google.answers = [Response(200, b'{"id": "a', {})]
+    with pytest.raises(NetworkError):
+        google.open().trash("a")

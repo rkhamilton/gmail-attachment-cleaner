@@ -6,6 +6,7 @@ added to.
 """
 
 import base64
+import binascii
 import html
 import re
 from collections.abc import Callable
@@ -14,7 +15,7 @@ from email import message_from_bytes, policy
 from email.message import Message
 from typing import Literal
 
-from .content import decode, message_text
+from .content import message_text
 from .imap import Outline, Section, TextPart
 
 MARKER = "X-Gmail-Attachment-Cleaner"  # a header on every copy, so the app can recognise its own
@@ -86,7 +87,13 @@ class _Builder:
             for a, removed in zip(outline.attachments, self.removed, strict=True)
             if a.part in outline.content_ids
         }
+        self.decoded = {
+            text.part: _decoded(parts.get(Section(text.part), b""), text.encoding)
+            for text in outline.text_parts
+        }
         self.noted = self._where_the_note_goes()
+        if any(self.decoded[part] is None for part in self.noted):
+            self.noted = set()  # it can't be changed safely, so the note goes in a part of its own
         self.edited: dict[str, bytes] = {}  # the text parts changed, decoded
 
     def build(self, mark: str) -> Built:
@@ -121,6 +128,8 @@ class _Builder:
         if not pieces:
             return None
         if group == "" and not self.noted:
+            if self.outline.groups[""] != "mixed":
+                raise CannotRebuild("unreadable")  # a part of its own could hide the others
             pieces.append(_PLAIN + b"\r\n" + _base64(self._plain_note().encode()))
         boundary = _parsed(self.parts[Section(f"{group}.MIME") if group else HEADER]).get_boundary()
         if not boundary:
@@ -132,7 +141,9 @@ class _Builder:
         """A text part, header and all: untouched, unless the note goes in it or it showed a picture."""
         header, stored = self.parts[Section(f"{text.part}.MIME")], self.parts[Section(text.part)]
         noted, markup = text.part in self.noted, text.subtype == "html"
-        original = decode(stored, text.encoding)
+        original = self.decoded[text.part]
+        if original is None:
+            return b"".join(_lines(header)) + b"\r\n" + stored
 
         def change(words: str) -> str:
             if markup:
@@ -198,7 +209,25 @@ class _Builder:
                 said.append(
                     message_text(data or self.parts[Section(text.part)], subtype, text.charset, encoding)
                 )
+        if not self.noted:
+            said.append(self._plain_note().strip().replace("\r\n", "\n"))
         return "\n\n".join(filter(None, said))
+
+
+def _decoded(stored: bytes, encoding: str) -> bytes | None:
+    """A text part's bytes, or None if they aren't certain: changing a misread part would ruin it."""
+    match encoding.lower():
+        case "" | "7bit" | "8bit" | "binary":
+            return stored
+        case "quoted-printable":
+            return binascii.a2b_qp(stored)
+        case "base64":
+            try:
+                return base64.b64decode(b"".join(stored.split()), validate=True)
+            except binascii.Error:
+                return None
+        case _:
+            return None
 
 
 def size_text(size: int) -> str:

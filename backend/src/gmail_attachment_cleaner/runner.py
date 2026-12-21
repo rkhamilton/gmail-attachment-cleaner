@@ -20,7 +20,7 @@ from email import message_from_bytes
 from email.utils import parsedate_to_datetime
 from typing import Literal
 
-from sqlalchemy import Engine, delete, func, select
+from sqlalchemy import Engine, delete, func, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from .database import Cleaned, Decision, Message, Run
@@ -54,15 +54,17 @@ SUSPICIOUS = {"unreadable", "refused", "check", "unexpected"}
 MOST_IN_A_ROW = 3  # of those, before a run stops
 
 type RunKind = Literal["clean", "undo"]
-type RunPhase = Literal["working", "paused", "offline"]
+type RunPhase = Literal["working", "paused", "daily_limit", "offline"]
 type End = Literal["finished", "stopped", "problem", "interrupted"]
 
 READ_AHEAD = 20  # emails whose text is read from Gmail in one request
 SAME_DATE = timedelta(hours=1)
 LOOK_AGAIN = 60  # seconds before deciding that a copy that isn't there was never added
+LATELY = 10  # seconds for which what Gmail said about an email is taken as still true
 QUICKEST = 1.5  # seconds an email takes at the most Google allows (125 units of 5,000 a minute)
 BACKOFF = (1, 2, 4, 8, 16, 32)  # seconds between tries while Gmail can't be reached, then:
 OFFLINE_WAIT = 60
+REFUSED_WAITS = (60, 300, 900, 3600)  # seconds between tries while Gmail refuses to open the mailbox
 CLOCK_CHECK = 30  # seconds between looks at the clock while waiting, so sleep and wake don't matter
 NOT_YET = timedelta(hours=1)  # an original trashed this recently may not be listed in Trash yet
 FIXED_LABELS = {"SENT", "DRAFT", "TRASH", "SPAM", "CHAT"}  # Gmail doesn't let anyone change these
@@ -105,8 +107,18 @@ class _Stopped(Exception):
     """The person pressed Stop while the app was waiting between emails."""
 
 
+class _Moved(Exception):
+    """The email is no longer at the step this was about to take."""
+
+
 class CantRun(Exception):
     """There is nothing to do, or something is running already."""
+
+
+CLOSING = (Cancelled, ReaderClosed, SignInExpired)
+UNREACHABLE = (NetworkError, OSError, imaplib.IMAP4.abort)
+WAIT_FOR = (LimitReached, Paused, Throttled, OpenFailed, *UNREACHABLE)  # tried again later
+PASS_ON = (Failure, _Moved, _Stopped, *CLOSING, *WAIT_FOR)  # anything else is one email's problem
 
 
 class Runner:
@@ -140,6 +152,8 @@ class Runner:
         self._stop = threading.Event()  # the person pressed Stop
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
+        self._seen: dict[str, tuple[float, Info]] = {}  # what Gmail said lately, and when
+        self._waited = 0.0  # seconds the current run has spent waiting for Google or the network
 
     # What the person can do
 
@@ -147,7 +161,11 @@ class Runner:
         """Finish the email that was in progress when the app last closed, and nothing more."""
         with Session(self.engine) as session:
             run_id = session.scalar(select(Run.id).where(Run.finished_at.is_(None)).order_by(Run.id).limit(1))
-        if run_id is not None or self._unfinished():
+        row_id = self._unfinished()
+        if row_id is not None:
+            # Shown like a run of one, because it may have to wait for Google or the network.
+            self._begin("undo" if self._row(row_id).state == "undoing" else "clean", 1)
+        if run_id is not None or row_id is not None:
             self._add_job(lambda: self._pick_up(run_id))
 
     def run(self) -> None:
@@ -183,11 +201,13 @@ class Runner:
 
     def stop_run(self) -> None:
         """Stop after the email in progress. The rest stay as they are."""
-        if self.progress:
+        with self._condition:
+            if not self.progress:
+                return
             self.progress = replace(self.progress, stopping=True)
             self._stop.set()
             self._wake.set()
-            self.on_change()
+        self.on_change()
 
     def seen(self) -> None:
         self.ended = None
@@ -243,30 +263,43 @@ class Runner:
 
     def _begin(self, kind: RunKind, total: int) -> None:
         self._stop.clear()
+        self._waited = 0.0
         self.ended = None
         self.progress = RunProgress(kind, 0, 0, total, seconds_left=round(total * QUICKEST))
 
+    def _finish(self, ended: RunEnded | None) -> None:
+        with self._condition:
+            self.progress = None
+            self.ended = ended
+        self.on_change()
+
     def _pick_up(self, run_id: int | None) -> None:
-        if self._unfinished():
+        row_id = self._unfinished()
+        if row_id is not None:
             log.info("Finishing the email that was in progress when the app closed")
-            undoing = self._row(self._unfinished()).state == "undoing"
-            with contextlib.suppress(Failure):
+            undoing = self._row(row_id).state == "undoing"
+            try:
                 self._settled(lambda: None)
+            except Failure:
+                pass
+            except CLOSING:
+                raise
+            except Exception:
+                log.exception("Couldn't finish the email that was in progress")
+        ended = self._close_run(run_id, "interrupted") if run_id is not None else None
+        if row_id is not None:
+            self._finish(ended)
             if undoing:
                 self.on_undone()
-        if run_id is not None:
-            ended = self._close_run(run_id, "interrupted")
-            if self.progress is None:  # the person may have started another run already
-                self.ended = ended
-            self.on_change()
+        elif self.progress is None:  # the person may have started another run already
+            self._finish(ended)
 
     def _clean_all(self, run_id: int, ids: list[str]) -> None:
         units, received = self.gmail.usage.total, self.reader.received
         ended = self._go_through(ids, lambda n: self._clean(run_id, ids[n], ids[n : n + READ_AHEAD]))
-        self.ended = self._close_run(run_id, ended)
+        result = self._close_run(run_id, ended)
         self.marks.end_run()
-        self.progress = None
-        self.on_change()
+        self._finish(result)
         log.info(
             "Run %d %s: %d API units, %.2f MB over IMAP",
             run_id,
@@ -279,9 +312,7 @@ class Runner:
         ended = self._go_through(ids, lambda n: self._start_undo(ids[n]))
         progress = self.progress
         left = progress.total - progress.done - progress.failed
-        self.ended = RunEnded("undo", ended, progress.done, progress.failed, left, 0)
-        self.progress = None
-        self.on_change()
+        self._finish(RunEnded("undo", ended, progress.done, progress.failed, left, 0))
         self.on_undone()
 
     def _go_through(self, items: list, start: Callable[[int], None]) -> End:
@@ -293,13 +324,14 @@ class Runner:
             return self._each(items, start)
         except _Stopped:
             return "stopped"
-        except Cancelled, ReaderClosed, SignInExpired:
+        except CLOSING:
             raise
         except Exception:
             log.exception("A run stopped on an unexpected problem")
             return "problem"
 
     def _each(self, items: list, start: Callable[[int], None]) -> End:
+        self._waited = 0.0
         in_a_row, began = 0, time.monotonic()
         done = failed = 0
         for n in range(len(items)):
@@ -313,7 +345,7 @@ class Runner:
                 failed += 1
                 in_a_row = in_a_row + 1 if failure.reason in SUSPICIOUS else 0
             left = len(items) - n - 1
-            each = max(QUICKEST, (time.monotonic() - began) / (n + 1))
+            each = max(QUICKEST, (time.monotonic() - began - self._waited) / (n + 1))
             self._show(done=done, failed=failed, seconds_left=round(left * each))
             if in_a_row == MOST_IN_A_ROW and left:
                 return "problem"
@@ -324,8 +356,9 @@ class Runner:
 
         After an interruption, the records say what was in progress, and that is finished instead.
         """
-        tries = 0
+        tries = refusals = 0
         while True:
+            self._seen.clear()
             try:
                 with self.turns.email():
                     self._check_cancel()
@@ -336,12 +369,18 @@ class Runner:
                         start()
                 return
             except LimitReached as limit:
-                self._wait_until(limit.until, "paused")
+                self._wait_until(limit.until, "daily_limit" if limit.daily else "paused")
                 tries = 0
             except Paused, Throttled:
                 self._wait_until(self.reader.paused_until or datetime.now(UTC), "paused")
                 tries = 0
-            except (NetworkError, OpenFailed, OSError, imaplib.IMAP4.abort) as error:
+            except OpenFailed as error:
+                # Signing in again and again could look like an attack to Google.
+                log.warning("Gmail refused to open the mailbox during a run: %r", error)
+                wait = REFUSED_WAITS[min(refusals, len(REFUSED_WAITS) - 1)]
+                refusals += 1
+                self._wait_until(datetime.now(UTC) + timedelta(seconds=wait), "offline")
+            except UNREACHABLE as error:
                 log.warning("Gmail couldn't be reached during a run: %r", error)
                 wait = BACKOFF[tries] if tries < len(BACKOFF) else OFFLINE_WAIT
                 tries += 1
@@ -357,83 +396,92 @@ class Runner:
 
     def _wait_until(self, when: datetime, phase: RunPhase) -> None:
         """Wait for a time on the clock. Stop cuts it short only if no email is half done."""
-        if self.progress and phase != "working":
+        if phase != "working":
             self._show(phase=phase, retry_at=when)
-        while (remaining := (when - datetime.now(UTC)).total_seconds()) > 0:
-            if self._stop.is_set() and self._unfinished() is None:
-                raise _Stopped()
-            # Short steps against the wall clock, because a sleeping computer stops the waiting timer.
-            self._wake.wait(min(CLOCK_CHECK, remaining))
-            self._wake.clear()
-            self._check_cancel()
-        if self.progress and phase != "working":
+        began = time.monotonic()
+        try:
+            while (remaining := (when - datetime.now(UTC)).total_seconds()) > 0:
+                if self._stop.is_set() and self._unfinished() is None:
+                    raise _Stopped()
+                # Short steps against the wall clock, because a sleeping computer stops the waiting timer.
+                self._wake.wait(min(CLOCK_CHECK, remaining))
+                self._wake.clear()
+                self._check_cancel()
+        finally:
+            self._waited += time.monotonic() - began
+        if phase != "working":
             self._show(phase="working", retry_at=None)
 
     def _show(self, **changes) -> None:
-        if self.progress:
+        with self._condition:
+            if not self.progress:
+                return
             self.progress = replace(self.progress, **changes)
-            self.on_change()
+        self.on_change()
 
     # Cleaning one email
 
     def _clean(self, run_id: int, message_id: str, upcoming: list[str]) -> None:
         with Session(self.engine) as session:
             message = session.get(Message, message_id)
-        info = self.gmail.info(message_id) if message else None
-        if info is None or info.in_trash:
-            self._forget(message_id)  # deleted in Gmail meanwhile, so there is nothing to clean
+        if message is None:
+            self._forget(message_id)
             return
-        mark = secrets.token_hex(16)
         row = Cleaned(
             run_id=run_id,
             state="adding",
-            mark=mark,
+            mark=secrets.token_hex(16),
             message_id=message_id,
-            thread_id=info.thread_id,
-            labels=json.dumps(sorted(info.labels)),
-            date=info.date,
+            thread_id=message.thread_id,
+            labels="[]",
+            date=message.date,
             sender_name=message.sender_name,
             sender_address=message.sender_address,
             subject=message.subject,
             size=message.size,
             copy_size=0,
             files="[]",
-            tried_at=datetime.now(UTC),
         )
         try:
-            if "DRAFT" in info.labels:
-                raise Failure("draft")
-            built = self._built(message_id, mark, upcoming)
-            header = message_from_bytes(built.raw)
-            if not _same_date(header["Date"], info.date):
-                raise Failure("date")
+            info = self._look(message_id)
+            if info is None or info.in_trash:
+                self._forget(message_id)  # deleted in Gmail meanwhile, so there is nothing to clean
+                return
+            built = self._prepare(row, info, upcoming)
         except Failure as failure:
-            row.state, row.reason = "failed", failure.reason
-            self._save_failure(row)
+            self._save_failure(row, failure.reason)
             raise
-        row.copy_size = len(built.raw)
-        row.files = json.dumps([[r.name, r.size] for r in built.removed])
-        row.message_id_header = header["Message-ID"]
+        except PASS_ON:
+            raise
+        except Exception as error:
+            log.exception("An email couldn't be prepared")
+            reason = _reason(error)
+            self._save_failure(row, reason)
+            raise Failure(reason) from None
         with Session(self.engine) as session:
             session.add(row)
             session.commit()
             row_id = row.id
-        self._add_copy(row_id, built)
-        self._carry_on(row_id)
+        self._carry_on(row_id, first=lambda row: self._add_copy(row, built))
 
-    def _built(self, message_id: str, mark: str, upcoming: list[str] | None = None) -> Built:
-        try:
-            return self.kept.build(message_id, mark, upcoming)
-        except Failure, NetworkError, OSError, imaplib.IMAP4.abort, Throttled, Paused, OpenFailed:
-            raise
-        except ReaderClosed, SignInExpired:
-            raise
-        except Exception:
-            log.exception("An email couldn't be rebuilt")
-            raise Failure("unexpected") from None
+    def _prepare(self, row: Cleaned, info: Info, upcoming: list[str]) -> Built:
+        """Build the copy, and fill in what the record needs to add and find it."""
+        if "DRAFT" in info.labels:
+            raise Failure("draft")
+        built = self.kept.build(row.message_id, row.mark, upcoming)
+        header = message_from_bytes(built.raw)
+        if not _same_date(header["Date"], info.date):
+            raise Failure("date")
+        row.thread_id, row.date = info.thread_id, info.date
+        row.labels = json.dumps(sorted(info.labels))
+        row.copy_size = len(built.raw)
+        row.files = json.dumps([[r.name, r.size] for r in built.removed])
+        # Text even if it has characters it shouldn't.
+        row.message_id_header = str(header["Message-ID"]) if header["Message-ID"] else None
+        return built
 
-    def _carry_on(self, row_id: int) -> None:
-        """Take an email from the step it reached to the end."""
+    def _carry_on(self, row_id: int, first: Callable[[Cleaned], None] | None = None) -> None:
+        """Take an email from the step it reached to the end. Raises Failure if it wasn't cleaned."""
         steps = {
             "adding": self._find_copy,
             "added": self._check_copy,
@@ -441,85 +489,135 @@ class Runner:
             "rejected": self._reject_copy,
             "undoing": self._undo,
         }
-        while step := steps.get((row := self._row(row_id)).state):
-            step(row)
+        while (row := self._row(row_id)).state in steps:
+            step, first = first or steps[row.state], None
+            try:
+                step(row)
+            except _Moved:
+                log.warning("An email had moved on from the step the app was taking")
+            except PASS_ON:
+                raise
+            except Exception as error:
+                log.exception("A step failed with an email %s", row.state)
+                self._give_up(self._row(row_id), _reason(error))
 
-    def _add_copy(self, row_id: int, built: Built) -> None:
-        row = self._row(row_id)
-        try:
-            copy_id = self.gmail.insert(built.raw, json.loads(row.labels), row.thread_id)
-        except Refused as refused:
-            log.warning("Gmail wouldn't take a copy: %s", refused)
-            self._fail(row, "refused")
-        self._update(row, state="added", copy_id=copy_id)
+    def _give_up(self, row: Cleaned, reason: Reason) -> None:
+        """Bring an email whose step can't be done to a safe end, so that it never holds up the others."""
+        match row.state:
+            case "adding" | "rejected":
+                self._fail(row, reason)
+            case "added" | "checked":
+                self._advance(row, "rejected", reason=reason)
+            case "undoing":
+                self._advance(row, "cleaned")
+                raise Failure(reason)
+
+    def _look(self, message_id: str) -> Info | None:
+        """An email as Gmail has it now, or had it a few seconds ago."""
+        when, info = self._seen.get(message_id, (0.0, None))
+        if info and 0 <= time.time() - when < LATELY:
+            return info
+        info = self.gmail.info(message_id)
+        if info:
+            self._seen[message_id] = (time.time(), info)
+        return info
+
+    def _add_copy(self, row: Cleaned, built: Built) -> None:
+        copy_id = self.gmail.insert(built.raw, json.loads(row.labels), row.thread_id)
+        self._advance(row, "added", copy_id=copy_id)
 
     def _find_copy(self, row: Cleaned) -> None:
         """It isn't known whether the copy was added, so look for it before adding it again."""
         found = self._copies(row)
         if not found:
-            self._wait_until(row.tried_at + timedelta(seconds=LOOK_AGAIN), "working")
+            # A minute from now, not from when it was added: that try may itself have taken minutes.
+            self._wait_until(datetime.now(UTC) + timedelta(seconds=LOOK_AGAIN), "working")
             found = self._copies(row)
         if not found:
+            if not _outside_trash(self.gmail.info(row.message_id)):
+                self._fail(row, "deleted")  # by the person, so there is nothing to add a copy of
             try:
-                built = self._built(row.message_id, row.mark)
+                built = self.kept.build(row.message_id, row.mark)
             except Failure as failure:
                 self._fail(row, failure.reason)
-            self._update(row, tried_at=datetime.now(UTC))
-            self._add_copy(row.id, built)
-            found = self._copies(row)
-        if found:
-            copy_id = self._row(row.id).copy_id or found[0]
-            self._update(row, state="added", copy_id=copy_id)
-            for extra in found:
-                if extra != copy_id:
-                    log.warning("Gmail had a second copy of an email; moving it to Trash")
-                    self.gmail.trash(extra)
+            added = self.gmail.insert(built.raw, json.loads(row.labels), row.thread_id)
+            found = [added, *(i for i in self._copies(row) if i != added)]
+        # Before moving on, because only this step looks for more than one.
+        for extra in found[1:]:
+            log.warning("Gmail had a second copy of an email; moving it to Trash")
+            self.gmail.trash(extra)
+        self._advance(row, "added", copy_id=found[0])
 
     def _copies(self, row: Cleaned) -> list[str]:
         return self.gmail.copies(row.mark, row.thread_id, row.message_id_header)
 
     def _check_copy(self, row: Cleaned) -> None:
-        problems = []
+        found = self.gmail.raw(row.copy_id)
+        if not found or found[0].in_trash:
+            self._advance(row, "rejected", reason="deleted")
+            return
+        self._seen[row.copy_id] = (time.time(), found[0])
         try:
-            built = self._built(row.message_id, row.mark)
-            found = self.gmail.raw(row.copy_id)
-            problems = _differences(row, built, *found) if found else ["it isn't there"]
-        except Refused as refused:
-            problems = [str(refused)]
+            problems = _differences(row, self.kept.build(row.message_id, row.mark), *found)
         except Failure as failure:  # the original can't be read any more, so nothing can be compared
             problems = [failure.reason]
         if problems:
-            log.error(
-                "A copy didn't match its original (%s); leaving the original alone", ", ".join(problems)
-            )
-            self._update(row, state="rejected", reason="check")
+            log.error("A copy didn't match its original: %s", ", ".join(problems))
+            self._advance(row, "rejected", reason="check")
         else:
-            self._update(row, state="checked")
+            self._advance(row, "checked")
+
+    # Before either version goes to Trash, the app makes sure the other is outside it. The app may have been
+    # closed or paused for hours since the last step, and the person may have deleted one of the two.
 
     def _trash_original(self, row: Cleaned) -> None:
-        still_there = self.gmail.trash(row.message_id)
+        if not _outside_trash(self._look(row.copy_id)):
+            self._advance(row, "rejected", reason="deleted")
+            return
+        original = self._look(row.message_id)
+        if _outside_trash(original):
+            before = set(json.loads(row.labels))
+            added, removed = original.labels - before - FIXED_LABELS, before - original.labels - FIXED_LABELS
+            if added or removed:  # the person filed or read it meanwhile
+                self.gmail.modify(row.copy_id, add=set(added), remove=set(removed))
+                row.labels = json.dumps(sorted(original.labels))
+                self._advance(row, "checked", labels=row.labels)
+            in_trash = self.gmail.trash(row.message_id)
+        else:
+            in_trash = original is not None
+        self._record_cleaned(row, in_trash)
+
+    def _reject_copy(self, row: Cleaned) -> None:
+        copy_there = _outside_trash(self.gmail.info(row.copy_id))
+        original = self.gmail.info(row.message_id)
+        if not _outside_trash(original):
+            if not copy_there:
+                self._fail(row, "deleted")  # both, by the person
+            # The person deleted the original, so the copy is the one to keep.
+            self._record_cleaned(row, in_trash=original is not None)
+            return
+        if copy_there:
+            self.gmail.trash(row.copy_id)
+        self._fail(row, row.reason or "check")
+
+    def _record_cleaned(self, row: Cleaned, in_trash: bool) -> None:
         with Session(self.engine) as session:
-            saved = session.get(Cleaned, row.id)
-            saved.state = "cleaned" if still_there else "freed"
-            saved.cleaned_at = datetime.now(UTC)
+            state = "cleaned" if in_trash else "freed"
+            self._change(session, row, state=state, reason=None, cleaned_at=datetime.now(UTC))
             session.execute(delete(Decision).where(Decision.message_id == row.message_id))
             session.execute(delete(Message).where(Message.id == row.message_id))
             session.commit()
 
-    def _reject_copy(self, row: Cleaned) -> None:
-        self.gmail.trash(row.copy_id)
-        self._fail(row, row.reason)
-
     # Putting one back
 
     def _start_undo(self, row_id: int) -> None:
-        self._update(self._row(row_id), state="undoing", reason=None)
+        self._advance(self._row(row_id), "undoing")
         self._carry_on(row_id)
 
     def _undo(self, row: Cleaned) -> None:
         original = self.gmail.info(row.message_id)
         if original is None:
-            self._update(row, state="freed")
+            self._advance(row, "freed")
             raise Failure("changed")
         copy = self.gmail.info(row.copy_id)
         copied = copy is not None and not copy.in_trash
@@ -527,7 +625,7 @@ class Runner:
             # The copy's labels are the latest: the person may have archived or filed it since. Written
             # down, because an interruption may come after the copy has gone.
             row.labels = json.dumps(sorted(copy.labels))
-            self._update(row, labels=row.labels)
+            self._advance(row, "undoing", labels=row.labels)
         wanted = set(json.loads(row.labels)) - FIXED_LABELS
         try:
             if original.in_trash:
@@ -545,10 +643,14 @@ class Runner:
             if copied and out_of_trash:
                 self.gmail.trash(row.message_id)  # as it was before: the copy is the one to keep
                 out_of_trash = False
-            self._update(row, state="restored" if out_of_trash else "cleaned")
+            self._advance(row, "restored" if out_of_trash else "cleaned")
             raise Failure("refused")
-        self.gmail.trash(row.copy_id)
-        self._update(row, state="undone")
+        try:
+            self.gmail.trash(row.copy_id)
+        except Refused:
+            self.gmail.trash(row.message_id)  # as it was before, rather than two of it
+            raise
+        self._advance(row, "undone")
 
     # Trash
 
@@ -572,7 +674,7 @@ class Runner:
                     break  # the person is waiting for something else; the next scan looks again
                 info = self.gmail.info(message_id)
                 if info is None or not info.in_trash:
-                    self._update(self._row(row_id), state="freed" if info is None else "restored")
+                    self._advance(self._row(row_id), "freed" if info is None else "restored")
                     changed = True
             if changed:
                 self.on_change()
@@ -589,26 +691,34 @@ class Runner:
         with Session(self.engine) as session:
             return session.get_one(Cleaned, row_id)
 
-    def _update(self, row: Cleaned, **changes) -> None:
+    def _change(self, session: Session, row: Cleaned, **changes) -> None:
+        """Change a record, only if it's still at the step this was based on."""
+        done = session.execute(
+            update(Cleaned).where(Cleaned.id == row.id, Cleaned.state == row.state).values(**changes)
+        )
+        if done.rowcount != 1:
+            raise _Moved()
+
+    def _advance(self, row: Cleaned, state: State, **changes) -> None:
         with Session(self.engine) as session:
-            saved = session.get_one(Cleaned, row.id)
-            for name, value in changes.items():
-                setattr(saved, name, value)
+            self._change(session, row, state=state, **changes)
             session.commit()
 
     def _fail(self, row: Cleaned, reason: Reason) -> None:
-        row.state, row.reason = "failed", reason
-        self._save_failure(row)
+        """The email leaves the queue, marked Failed."""
+        with Session(self.engine) as session:
+            self._change(session, row, state="failed", reason=reason)
+            session.merge(_failed(row.message_id, reason))
+            session.commit()
         raise Failure(reason)
 
-    def _save_failure(self, row: Cleaned) -> None:
-        """The email leaves the queue, marked Failed."""
-        message_id, reason = row.message_id, row.reason
+    def _save_failure(self, row: Cleaned, reason: Reason) -> None:
+        """The same, for an email with no record yet."""
+        row.state, row.reason = "failed", reason
+        message_id = row.message_id
         with Session(self.engine) as session:
-            session.merge(row)
-            session.merge(
-                Decision(message_id=message_id, status="failed", marked_at=datetime.now(UTC), reason=reason)
-            )
+            session.add(row)
+            session.merge(_failed(message_id, reason))
             session.commit()
 
     def _forget(self, message_id: str) -> None:
@@ -639,6 +749,18 @@ class Runner:
         done = counts.get("cleaned", 0) + counts.get("freed", 0)
         left = 0 if ended == "finished" else min(total, len(self.marks.queued()))
         return RunEnded("clean", ended, done, counts.get("failed", 0), left, size)
+
+
+def _failed(message_id: str, reason: Reason) -> Decision:
+    return Decision(message_id=message_id, status="failed", marked_at=datetime.now(UTC), reason=reason)
+
+
+def _reason(error: Exception) -> Reason:
+    return "refused" if isinstance(error, Refused) else "unexpected"
+
+
+def _outside_trash(info: Info | None) -> bool:
+    return info is not None and not info.in_trash
 
 
 @dataclass

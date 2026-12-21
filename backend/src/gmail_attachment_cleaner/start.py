@@ -19,6 +19,7 @@ import threading
 import time
 import webbrowser
 from pathlib import Path
+from typing import IO
 
 import requests
 import uvicorn
@@ -29,7 +30,7 @@ from .gmail import send_to_google
 from .google import RealGoogle
 from .imap import ImapMailbox
 from .server import Broadcaster, ServerConfig, create_app
-from .storage import Storage, default_data_dir, write_private
+from .storage import Storage, default_data_dir, hold, write_private
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +39,7 @@ FRONTEND = REPO / "frontend"
 DIST = FRONTEND / "dist"
 BUILD_HASH = DIST / ".build-hash"
 DEFAULT_PORT = 8765
+CLOSING_TAKES = 200  # seconds, at most: a request to Gmail may take two minutes to fail
 VITE_ORIGINS = ["http://127.0.0.1:5173", "http://localhost:5173"]
 README = REPO / "README.md"
 
@@ -56,12 +58,14 @@ def main() -> None:
     _set_up_logging(storage.log_dir)
     app_url = "http://127.0.0.1:5173" if args.dev else None
 
-    running = _running_instance(storage)
+    lock, running = _only_copy(storage)
     if running:
         port, token = running
         print(f"{APP_NAME} is already running. Opening it in your browser.")
         _open_browser(app_url or f"http://127.0.0.1:{port}", token, args.no_browser)
         return
+    if lock is None:
+        raise SystemExit(f"{APP_NAME} is still closing. Wait a minute, then start it again.")
 
     if not args.dev:
         build_interface()
@@ -110,6 +114,7 @@ def main() -> None:
     finally:
         storage.running_file.unlink(missing_ok=True)
         log.info("Stopped")
+        lock.close()
 
 
 def _set_up_logging(log_dir: Path) -> None:
@@ -133,6 +138,27 @@ def _running_instance(storage: Storage) -> tuple[int, str] | None:
     except OSError, ValueError, KeyError, requests.RequestException:
         pass
     return None
+
+
+def _only_copy(storage: Storage, longest: float = CLOSING_TAKES) -> tuple[IO | None, tuple[int, str] | None]:
+    """Make this the only copy of the app that works on the mailbox. Returns the lock that says so, or how to
+    reach the copy already running, or neither if one is taking too long to close.
+
+    A copy that was just stopped may still be finishing an email, which another must not touch.
+    """
+    began = time.monotonic()
+    told = False
+    while True:
+        if running := _running_instance(storage):
+            return None, running
+        if lock := hold(storage.lock_file):
+            return lock, None
+        if time.monotonic() - began > longest:
+            return None, None
+        if not told:
+            print(f"Waiting for {APP_NAME} to finish what it was doing. This can take a few minutes.")
+            told = True
+        time.sleep(0.5)
 
 
 def _bind() -> socket.socket:

@@ -99,12 +99,14 @@ class Previews:
         thumbnails: Path,
         on_ready: Callable[[list[Preview]], None],
         on_sign_in_expired: Callable[[], None] = lambda: None,
+        busy: Callable[[], bool] = lambda: False,
     ):
         self.engine = engine
         self.reader = reader
         self.thumbnails = thumbnails
         self.on_ready = on_ready
         self.on_sign_in_expired = on_sign_in_expired
+        self.busy = busy  # whether something else needs Gmail more than warming up does
         self._window: Window | None = None
         self._moved_at = 0.0  # when the window last changed
         self._changed = threading.Event()
@@ -145,6 +147,8 @@ class Previews:
             self._on_screen = set(window.screen)
             return Priority.WINDOW, needs[:BATCH]
         # The window is filled in. Warm up once the person has stopped scrolling.
+        if self.busy():
+            return None
         if time.monotonic() - moved_at >= WARM_UP_AFTER and (needs := self._needs(window.later)):
             return Priority.WARM_UP, needs[:BATCH]
         return None

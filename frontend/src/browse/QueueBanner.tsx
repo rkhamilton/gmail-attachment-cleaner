@@ -17,10 +17,12 @@ const SECONDS_EACH = 1.8; // at the pace Google allows, one email takes at least
 export function QueueBanner({
   queue,
   run,
+  undoing,
   allowed,
 }: {
   queue: Queue;
   run: RunProgress | null;
+  undoing: boolean; // so nothing else can start
   allowed: boolean;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -60,10 +62,14 @@ export function QueueBanner({
         <button
           type="button"
           className="primary"
-          disabled={!allowed}
+          disabled={!allowed || undoing}
           onClick={() => setConfirming(true)}
         >
-          {allowed ? "Run queue" : "Run queue (coming soon)"}
+          {!allowed
+            ? "Run queue (coming soon)"
+            : undoing
+              ? "Run queue (after undoing)"
+              : "Run queue"}
         </button>
       )}
       <Confirm queue={queue} open={confirming && !run} onOpen={setConfirming} />
@@ -89,7 +95,13 @@ function Confirm({
     );
   };
   return (
-    <ModalOverlay isOpen={open} onOpenChange={onOpen}>
+    <ModalOverlay
+      isOpen={open}
+      onOpenChange={(open) => {
+        setFailed(false);
+        onOpen(open);
+      }}
+    >
       <Modal className="react-aria-Modal confirm">
         <Dialog role="alertdialog">
           <Heading slot="title">
@@ -125,7 +137,7 @@ function Confirm({
             </p>
           )}
           <div className="actions">
-            <Button onPress={() => onOpen(false)}>Cancel</Button>
+            <Button slot="close">Cancel</Button>
             <Button className="primary" onPress={start}>
               Clean {count(queue.remove)}{" "}
               {queue.remove === 1 ? "email" : "emails"}

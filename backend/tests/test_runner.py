@@ -10,12 +10,12 @@ from sqlalchemy.orm import Session
 
 from gmail_attachment_cleaner import history, runner
 from gmail_attachment_cleaner.browse import Index, ListRequest
-from gmail_attachment_cleaner.database import Cleaned
-from gmail_attachment_cleaner.gmail import Gmail, Response
+from gmail_attachment_cleaner.database import Cleaned, Run
+from gmail_attachment_cleaner.gmail import API, Gmail, Request, Response
 from gmail_attachment_cleaner.google import NetworkError, SignInExpired
 from gmail_attachment_cleaner.imap import Throttled
 from gmail_attachment_cleaner.marks import Marks, review
-from gmail_attachment_cleaner.reader import GmailReader, PauseFile, ReaderClosed
+from gmail_attachment_cleaner.reader import GmailReader, OpenFailed, PauseFile, ReaderClosed
 from gmail_attachment_cleaner.rebuild import MARKER
 from gmail_attachment_cleaner.runner import CantRun, Runner
 from gmail_attachment_cleaner.scan import Scanner, Turns, add_messages
@@ -67,6 +67,10 @@ class App:
 
     def _expired(self) -> None:
         self.signed_out += 1
+
+    def gmail_request(self, method: str, path: str) -> Request:
+        """A request from outside the app, as when the person uses Gmail."""
+        return Request(method, API + path, "token", [], None, None)
 
     def restart(self) -> None:
         self.runner.close()
@@ -282,6 +286,175 @@ def test_a_copy_that_turns_up_late_is_not_kept_twice(app, monkeypatch):
     assert len([m for m in app.mail.stored.values() if m.raw]) == 2
 
 
+def test_a_lost_copy_is_given_a_whole_minute_to_turn_up(app, monkeypatch):
+    waits = []
+    monkeypatch.setattr(runner, "LOOK_AGAIN", 60)
+    monkeypatch.setattr(
+        app.runner,
+        "_wait_until",
+        lambda when, phase: waits.append((when - datetime.now(UTC)).total_seconds()),
+    )
+    app.mail.api_failures = [None, NetworkError()]
+    app.clean(A)
+    assert max(waits) == pytest.approx(60, abs=1)
+    app.check_one_of_each()
+
+
+def test_a_second_copy_is_removed_even_if_that_is_interrupted(app, monkeypatch):
+    app.mail.lose_answers = True
+    app.mail.api_failures = [None, NetworkError()]
+    real, looks = app.gmail.copies, []
+
+    def slow_to_show(*args):
+        looks.append(args)
+        found = [] if len(looks) <= 2 else real(*args)
+        if len(looks) == 3:  # the next request, moving the second copy to Trash, never arrives
+            app.mail.lose_answers = False
+            app.mail.api_failures = [NetworkError()]
+        return found
+
+    monkeypatch.setattr(app.gmail, "copies", slow_to_show)
+    app.clean(A)
+    app.check_one_of_each()
+
+
+# The person changing things in Gmail while an email is half done
+
+
+def close_at(app, step):
+    """Close the app when it's about to make this request, leaving the email half done."""
+    app.mail.api_failures = [None] * step + [ReaderClosed()]
+    app.run(A)
+    wait_for(lambda: not app.runner._thread.is_alive())
+
+
+def delete(app, message_id):
+    app.mail.send(app.gmail_request("POST", f"/messages/{message_id}/trash"))
+
+
+@pytest.mark.parametrize("step", [2, 3], ids=["added", "checked"])
+@pytest.mark.parametrize("scanned", [False, True])
+def test_the_original_is_kept_if_its_copy_was_deleted(app, step, scanned):
+    close_at(app, step)
+    delete(app, app.copies(A)[0].id)
+    app.restart()
+    if scanned:
+        app.scanner.start()
+    ended = app.done()
+    assert (ended.done, ended.failed) == (0, 1)
+    assert "TRASH" not in app.mail.stored[A].labels
+    app.check_one_of_each()
+
+
+@pytest.mark.parametrize("step", [2, 3], ids=["added", "checked"])
+@pytest.mark.parametrize("scanned", [False, True])
+def test_the_copy_is_kept_if_the_original_was_deleted(app, step, scanned):
+    close_at(app, step)
+    delete(app, A)
+    if scanned:
+        app.start()
+        app.scanner.start()
+        wait_for(lambda: not app.scanner.running)
+    app.restart()
+    assert app.done().done == 1
+    app.check_one_of_each()
+    assert app.states() == {A: "cleaned"}  # so it can still be undone
+
+
+def test_an_email_deleted_before_its_copy_was_added_is_not_brought_back(app):
+    close_at(app, 1)
+    app.mail.on_request = lambda name, request: None
+    delete(app, A)
+    app.restart()
+    app.done()
+    assert app.copies(A) == []
+
+
+def test_labels_changed_while_the_app_was_closed_are_kept(app):
+    close_at(app, 3)
+    app.mail.stored[A].labels = {"Label_Family", "Label_New"}  # archived, read and filed
+    app.restart()
+    app.done()
+    assert app.copies(A)[0].labels == {"Label_Family", "Label_New"}
+    assert "TRASH" in app.mail.stored[A].labels
+
+
+def test_a_step_does_nothing_if_the_email_has_moved_on(app):
+    app.clean(A)
+    row = app.runner._row(1)
+    row.state = "added"  # what an older copy of the app might still believe
+    with pytest.raises(runner._Moved):
+        app.runner._advance(row, "rejected")
+    assert app.states() == {A: "cleaned"}
+
+
+# Gmail refusing one email must never hold up the others
+
+
+REFUSABLE = ["messages.get", "messages.insert", "messages.trash", "threads.get"]
+
+
+@pytest.mark.parametrize("refused", REFUSABLE)
+def test_a_refusal_fails_one_email_and_the_rest_go_on(app, refused):
+    real = app.mail._answer
+
+    def answer(name, parts, params, request):
+        about_a = A in parts or b'"t1"' in (request.body or b"") or parts[-1] == app.before[A][1]
+        copy = app.mail.stored.get(parts[1]) if len(parts) > 1 else None
+        about_a = about_a or bool(copy and copy.raw and b"<10@example.com>" in copy.raw)
+        if name == refused and (about_a or name == "messages.insert" and b"<10@" in request.body):
+            return Response(400)
+        return real(name, parts, params, request)
+
+    app.mail._answer = answer
+    if refused == "threads.get":
+        app.mail.api_failures = [None, NetworkError()]  # so that it has to look for its copy
+    ended = app.clean(A, C, D)
+    assert (ended.ended, ended.done, ended.failed) == ("finished", 2, 1)
+    assert app.rows(A)[0].problem == "refused"
+    app.check_nothing_is_lost()
+
+
+def test_a_run_interrupted_for_good_is_still_closed_when_the_app_opens(app, monkeypatch):
+    close_at(app, 3)
+    app.runner.close()
+    app.start()
+    monkeypatch.setattr(app.runner, "_settled", lambda start: 1 / 0)
+    app.runner.open()
+    app.done()
+    with Session(app.engine) as session:
+        assert session.scalar(select(Run.ended)) == "interrupted"
+
+
+def test_an_undo_that_is_refused_leaves_one_version(app):
+    app.clean(A)
+    [copy] = app.copies(A)
+    real = app.mail._answer
+
+    def answer(name, parts, params, request):
+        if name == "messages.trash" and parts[1] == copy.id:
+            return Response(400)
+        return real(name, parts, params, request)
+
+    app.mail._answer = answer
+    app.runner.undo(run_id=1)
+    assert app.done().failed == 1
+    app.check_one_of_each()
+    assert app.states() == {A: "cleaned"}
+
+
+def test_an_unreadable_message_id_does_not_stop_the_run(app):
+    header = (
+        "From: x@y.z\r\nSubject: s\r\nDate: Tue, 01 Jan 2019 00:00:00 +0000\r\nMessage-ID: <\xe9@b>\r\n"
+        'MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="B"\r\n\r\n'
+    ).encode("latin-1")
+    app.mail.contents[1] = {"HEADER": header}
+    app.mail.on_request = lambda name, request: None  # its copy can't be recognised by Message-ID
+    app.mail.stored[A].date = datetime(2019, 1, 1, tzinfo=UTC)
+    ended = app.clean(A, B)
+    assert (ended.done, ended.failed) == (2, 0)
+
+
 # When a copy isn't right
 
 
@@ -425,6 +598,48 @@ def test_a_run_waits_out_a_throttled_connection(app):
     app.runner.stop_run()
     assert app.done().ended == "stopped"
     assert app.queue() == [A]
+
+
+def test_signing_in_is_not_tried_again_and_again(app, monkeypatch):
+    waits = []
+
+    def wait(when, phase):
+        waits.append(round((when - datetime.now(UTC)).total_seconds()))
+        if len(waits) == 6:
+            raise ReaderClosed()
+
+    monkeypatch.setattr(app.runner, "_wait_until", wait)
+    monkeypatch.setattr(app.reader, "call", lambda *args: (_ for _ in ()).throw(OpenFailed("IMAP is off")))
+    app.run(A)
+    wait_for(lambda: not app.runner._thread.is_alive())
+    assert waits == [60, 300, 900, 3600, 3600, 3600]
+
+
+def test_finishing_an_old_email_shows_that_it_is_waiting(app):
+    close_at(app, 3)
+    app.mail.api_failures = [Response(429)]
+    app.restart()
+    wait_for(lambda: app.runner.progress and app.runner.progress.phase == "paused")
+    with pytest.raises(CantRun):
+        app.runner.run()
+
+
+def test_stop_as_a_run_ends_does_not_bring_it_back(app):
+    app.clean(A)
+    app.runner.stop_run()
+    assert app.runner.progress is None
+
+
+def test_waiting_is_left_out_of_the_time_left(app, monkeypatch):
+    times = []
+    app.runner.on_change = lambda: app.runner.progress and times.append(app.runner.progress.seconds_left)
+    monkeypatch.setattr(runner, "BACKOFF", (0.3,))
+    monkeypatch.setattr(runner, "QUICKEST", 0)
+    app.mail.api_failures = [NetworkError()]
+    app.clean(A, *(B, C, D))
+    waited = app.runner._waited
+    assert waited >= 0.3
+    assert max(times) == 0  # rounded: each email takes a few milliseconds
 
 
 def test_an_expired_sign_in_ends_the_run_and_the_next_one_finishes_the_email(app):

@@ -2,7 +2,7 @@
 
 ## Status
 
-Spec written, not built.
+Built and tested against a fake Gmail. **Run queue is still disabled in the app** (`RUNS_ALLOWED` in `core.py`) until the checks under "With the test account" pass.
 
 Building stage 4 of the [roadmap](../../roadmap.md). Features are in the [feature list](../../feature-list.md) (sections 9, 10 and 12), what we learned about Gmail is in the [API test results](../google-api-test/results.md), and the technical choices are in the [architecture](../../architecture.md). Where the mockup or the feature list and this spec differ, this spec wins.
 
@@ -33,6 +33,7 @@ A person with emails in their Queue can:
 ## Rules
 
 1. **The original goes to Trash only after its copy has been read back from Gmail and matches.** If anything is off, the original isn't touched.
+   Before either version goes to Trash, the app makes sure the other is outside it. After a pause or a restart it asks Gmail again, because the person may have deleted one of the two.
 2. **The app never permanently deletes anything in this stage.** Its own copies go to Trash too when they are undone or fail the check.
 3. **What the person saw is what is removed.** The attachments removed are the ones listed on the email's row. If Gmail describes the email differently from the index, the email fails and nothing changes.
 4. **One email at a time, one request at a time,** at no faster than 5,000 of the 6,000 units a minute Google allows.
@@ -87,10 +88,12 @@ So a run cleans at most 40 emails a minute, and 1,000 take at least 25 minutes. 
 ## Cleaning one email
 
 1. **Read the original's current state** from the API: labels, date, conversation, and headers. If it is gone or already in Trash, there is nothing to do: it leaves the Queue and is reported.
-2. **Read what will be kept** over IMAP. Its Message-ID, Subject and Date must match step 1, and its parts must match the index.
+2. **Read what will be kept** over IMAP. Its Gmail ID must be the original's, and its attachments must match the index.
 3. **Build the copy.** All original header lines stay byte for byte, except those describing the content. The app adds one header, `X-Gmail-Attachment-Cleaner`, holding a random ID for this attempt, so it can always recognise its own copy. The note goes at the end of the text, in every version of it:
 
    > [Attachments removed: beach.jpg (3.2 MB), clip.mov (18 MB)]
+
+   If the text is stored in a way the app can't decode with certainty, it stays byte for byte and the note goes in a part of its own after it. If that part could hide the text, the email fails.
 
 4. **Write down** that the copy is about to be added, then add it with the original's labels and conversation, dated by its Date header. If that date is more than an hour from Gmail's own date for the original, or missing, the email fails instead: a copy would move to another place in the mailbox.
 5. **Read the copy back** and check that it is in the same conversation, with the same labels, read state and headers, within an hour of the same date, and that its content is exactly what was built.
@@ -112,9 +115,14 @@ If the check in step 5 fails, the app moves its copy to Trash, leaves the origin
 
 The app writes down each step before taking it, so it always knows what was in progress.
 
-- **It isn't known whether the copy was added** (the app closed or the connection dropped during step 4): the app looks in the original's conversation, then by Message-ID, for a copy with this attempt's ID. If it finds one, it goes on from step 5. If not, it waits a minute and looks once more before adding it again.
+- **It isn't known whether the copy was added** (the app closed or the connection dropped during step 4): the app looks in the original's conversation, then by Message-ID, for a copy with this attempt's ID. If it finds one, it goes on from step 5. If not, it waits a minute from then and looks once more before adding it again.
 - **Two copies turn up anyway:** it keeps one, moves the other to Trash and records it.
 - **The copy was added, but the rest wasn't done:** it goes on from step 5. Moving an email to Trash twice does no harm.
+
+- **The person deleted one of the two versions meanwhile:** the app keeps the other. If they deleted both, it leaves both alone.
+- **Gmail refuses a step, or the app fails on it:** that email ends as Failed with its original in place, so it can never hold up the others.
+
+**Only one copy of the app works on the mailbox.** One that was just stopped may still be finishing an email, so starting the app again waits for it.
 
 **When the app opens again** after closing during a run, it finishes the one email that was in progress and nothing more. The rest are still in the Queue, and a message says "The last run stopped early. 212 emails are still queued."
 
@@ -138,11 +146,11 @@ This replaces the dry run. The Queue already lists every email a run would chang
 > - This frees about 1.8 GB, once the originals are deleted from Trash.
 > - It takes about 6 minutes. You can keep using the app, or stop at any time.
 >
-> Cancel · Start
+> Cancel · Clean 212 emails
 
 ### While it runs
 
-- The run covers the emails queued when Start was pressed. Emails marked meanwhile wait for the next run, and those in the run can't be marked.
+- The run covers the emails queued when it was started. Emails marked meanwhile wait for the next run, and those in the run can't be marked.
 - The Queue banner shows progress: "Cleaned 38 of 212. About 5 minutes left.", with **Stop**. A thin progress line under the header shows on every page.
 - Emails leave the Queue as they finish.
 - **Stop** finishes the email in progress and leaves the rest queued. Running the Queue again carries on, so there is no separate pause and resume.

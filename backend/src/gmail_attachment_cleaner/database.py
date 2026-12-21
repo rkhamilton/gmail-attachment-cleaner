@@ -213,7 +213,6 @@ class Cleaned(Base):
     size: Mapped[int]  # of the original
     copy_size: Mapped[int]
     files: Mapped[str]  # JSON: [name, size] of each file removed
-    tried_at: Mapped[datetime]  # when the latest step began
     cleaned_at: Mapped[datetime | None]  # when the original went to Trash
 
 

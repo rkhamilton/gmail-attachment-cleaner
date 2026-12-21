@@ -61,7 +61,7 @@ The screen has one main working area, the **message list**. Everything else eith
 ### 5. Filter panels (sidebar)
 Each panel lists its values together with a message count and total size. The counts reflect the other active filters, so the panels always describe what the list could show. Clicking a value filters the list. Ctrl or Cmd-click selects several values within one panel.
 
-- **Status:** Unreviewed (the default), Keep, Processed, Failed, All. Queued messages are reached through Queue in the navigation.
+- **Status:** Unreviewed (the default), Keep, Failed, All. Queued messages are reached through Queue in the navigation, and cleaned ones through History.
 - **Who sent it:** Others or Me.
 - **Senders:** sorted by total size, with a toggle to group by domain and a type-to-find box. With Me chosen above, it lists the people the emails were sent to.
 - **Timeline:** a small bar chart of storage by year. Clicking a year narrows the list to that year and breaks the chart down by month. The user can also drag across bars to select a range.
@@ -84,14 +84,13 @@ Each panel lists its values together with a message count and total size. The co
   - **Keep:** leave as is and hide from the default view
   - **Remove attachments**
   - **Downsize**
-  - **Processed**
-  - **Failed**
+  - **Failed:** a run couldn't clean it. The row says why, and it can be queued again.
 - Marking a message only records a decision. Nothing changes in Gmail until the queue is run.
 - Statuses persist across sessions. The app also remembers the last filters, sort order and scroll position, so returning later picks up where the user left off.
 - **Queue view:** the message list showing only messages marked Remove attachments or Downsize. A banner at the top shows the number of queued messages, how many are set to Remove and how many to Downsize, the total space they will free, and the **Run queue** button. Each row shows the space it will free. Marking a message Keep or Unreviewed takes it out of the queue.
 - After each mark, a brief message says what happened and offers **Undo**. For Remove or Downsize it names the queue and its new total.
 - In Review, marked messages stay in place in the list, faded, until the filters or view change. In the Queue, a message taken out of the queue leaves the list at once.
-- A mark that can't apply, such as Downsize on a message with no pictures or videos, leaves the message's status as it was, and the app says so.
+- A mark that can't apply, such as Downsize on a message with no pictures or videos, or Remove attachments on a draft or a signed or encrypted message, leaves the message's status as it was, and the app says so.
 - Any status can be changed back to Unreviewed at any time before processing.
 
 ### 8. Selection and marking
@@ -113,12 +112,14 @@ For each queued message:
    - all labels, including Inbox, Sent, Starred, Important, categories, read/unread, and user labels
 4. Check that the copy exists with the same date, thread and labels, then move the original to Trash.
 
-Before running, show a confirmation with the number of messages, the estimated space freed, and a plain-words summary of what will happen. During the run, show progress and a per-message result, and offer a retry for failed messages. Processing can be paused and resumed. Messages that have no attachments are skipped.
+Before running, show a confirmation with the number of messages, the space freed, and a plain-words summary of what will happen. During the run, show progress. Stop finishes the message in progress and leaves the rest queued, so running the queue again carries on. Failed messages are listed with the reason and can be queued again.
+
+Removing attachments never downloads them, so it is quick and light on Google's limits.
 
 ### 10. Safety and history
-- **Dry run:** shows what would change without changing anything.
+- **See result:** each message in the Queue can show its text as it will be, with the note, without changing anything.
 - Originals go to Trash, never straight to permanent deletion. A separate **Permanently delete processed originals** action requires its own confirmation and explains that storage is freed only after this step (or after Gmail empties Trash at 30 days).
-- **Undo:** while the original is still in Trash, restore it and delete the processed copy.
+- **Undo:** for one message or a whole run, while the original is still in Trash: restore it, with any label changes made since, and move the cleaned copy to Trash.
 - A persistent local log of every processed message: original ID, new ID, action, files affected, space freed, and where the attachments were saved, if they were.
 - Handles Gmail API rate limits with automatic retry and backoff.
 

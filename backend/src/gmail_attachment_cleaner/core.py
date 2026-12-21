@@ -97,6 +97,7 @@ class Account:
             folder / "thumbnails",
             publish,
             on_sign_in_expired=on_sign_in_expired,
+            busy=lambda: self.runner.progress is not None,
         )
         turns = Turns()
         self._closing = threading.Event()

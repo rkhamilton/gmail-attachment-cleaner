@@ -36,6 +36,10 @@ def test_base64_with_a_stray_last_character_still_decodes():
     assert decode(base64.b64encode(b"hello world") + b"Q", "base64") == b"hello world"
 
 
+def test_base64_in_several_pieces_is_all_read():
+    assert decode(b"SGVsbG8=\r\nUGF0Lg==\r\n", "base64") == b"HelloPat."
+
+
 def test_quoted_printable_cut_in_the_middle_of_a_code_is_decoded():
     assert decode(b"caf=C3=A9 au l=", "quoted-printable", complete=False) == "café au l".encode()
     assert decode(b"caf=C3=A", "quoted-printable", complete=False) == b"caf\xc3"

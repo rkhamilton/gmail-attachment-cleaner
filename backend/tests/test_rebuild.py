@@ -1,3 +1,4 @@
+from base64 import b64encode
 from email import message_from_bytes
 
 import pytest
@@ -194,3 +195,49 @@ def test_nothing_is_built_from_missing_parts():
 
 def test_the_same_email_always_gives_the_same_copy():
     assert clean(INLINE) == clean(INLINE)
+
+
+ONE, TWO = b64encode(b"Dear Pat,\r\nhello").decode(), b64encode(b"See you on Sunday.").decode()
+
+
+@pytest.mark.parametrize(
+    ("encoding", "stored", "whole"),
+    [
+        ("base64", ONE, True),
+        ("base64", f"{ONE}\n{TWO}", False),  # two encoded pieces, each with its own ending
+        ("base64", f"{ONE}\n-- \nA mailing list's footer", False),
+        ("base64", ONE.rstrip("="), False),
+        ("x-uuencode", "begin 644 x\n#2&5L\n`\nend", False),
+        ("quoted-printable", "Dear Pat,=20\nCaf=E9 =ZZ=\n soft", True),
+        ("8bit", "Dear Pat, caf\xe9", True),
+        ("", "Dear Pat", True),
+    ],
+)
+def test_the_text_is_never_lost_however_it_is_encoded(encoding, stored, whole):
+    """The original's text, as Python's own parser reads it, is all in the copy."""
+    about = f"Content-Transfer-Encoding: {encoding}\n" if encoding else ""
+    text = f"Content-Type: text/plain; charset=iso-8859-1\n{about}\n{stored}\n"
+    raw = crlf(HEADERS + f'Content-Type: multipart/mixed; boundary="B"\n\n--B\n{text}--B\n{PDF}--B--\n')
+    built = without_attachments(*as_imap(raw), "m")
+    before = message_from_bytes(raw).get_payload()[0]
+    after = message_from_bytes(built.raw).get_payload()
+    if whole:  # the note is added to it
+        assert len(after) == 1
+        assert after[0].get_payload(decode=True).startswith(before.get_payload(decode=True).rstrip(b"\r\n"))
+    else:  # it stays byte for byte, and the note goes after it
+        assert after[0].get_payload() == before.get_payload()
+        assert after[0].items() == before.items()
+        assert b"menu.pdf" in after[1].get_payload(decode=True)
+    assert built.text.endswith("menu.pdf (1 KB)]")
+
+
+def test_unreadable_versions_of_the_text_are_refused_rather_than_hidden():
+    """A note of its own beside two versions of the text would be shown in their place."""
+    unclean = f"Content-Transfer-Encoding: base64\n\n{ONE}\n{TWO}\n"
+    raw = crlf(
+        HEADERS + 'Content-Type: multipart/alternative; boundary="B"\n\n'
+        f"--B\nContent-Type: text/plain\n{unclean}--B\nContent-Type: text/html\n{unclean}--B\n{PDF}--B--\n"
+    )
+    with pytest.raises(CannotRebuild) as refused:
+        without_attachments(*as_imap(raw), "m")
+    assert refused.value.reason == "unreadable"

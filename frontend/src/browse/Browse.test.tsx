@@ -1129,6 +1129,29 @@ describe("running the queue", () => {
     expect(server.marks()).toEqual([]);
   });
 
+  it("can't be started while an undo is under way", async () => {
+    await openQueue({ run: { ...running, kind: "undo" } });
+    expect(screen.getByRole("button", { name: /^Run queue/ })).toBeDisabled();
+  });
+
+  it("announces how it ended in an area that was already there", async () => {
+    await open(server.state());
+    send({ run: running });
+    const area = document.querySelector(".run-status [role=status]")!;
+    expect(area).toBeEmptyDOMElement();
+    send({ run_ended: ended });
+    expect(area).toHaveTextContent("Cleaned 2 emails.");
+    expect(area).toBeInTheDocument();
+  });
+
+  it("doesn't blame Google for the app's own daily limit", async () => {
+    await open(server.state());
+    const retry_at = new Date(Date.now() + 1000).toISOString();
+    send({ run: { ...running, phase: "daily_limit", retry_at } });
+    expect(screen.getByText(/as it allows itself in a day/)).toBeVisible();
+    expect(screen.queryByText(/Google has asked/)).toBeNull();
+  });
+
   it("explains a wait asked for by Google", async () => {
     await open(server.state());
     const retry_at = new Date(Date.now() + 1000).toISOString();

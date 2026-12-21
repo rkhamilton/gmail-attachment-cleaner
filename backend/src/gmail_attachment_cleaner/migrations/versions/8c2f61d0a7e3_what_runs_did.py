@@ -50,7 +50,6 @@ def upgrade() -> None:
         sa.Column("size", sa.Integer(), nullable=False),
         sa.Column("copy_size", sa.Integer(), nullable=False),
         sa.Column("files", sa.String(), nullable=False),
-        sa.Column("tried_at", UtcDateTime(), nullable=False),
         sa.Column("cleaned_at", UtcDateTime(), nullable=True),
         sa.ForeignKeyConstraint(["run_id"], ["runs.id"]),
         sa.PrimaryKeyConstraint("id"),

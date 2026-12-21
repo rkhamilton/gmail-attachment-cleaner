@@ -111,6 +111,14 @@ def test_when_the_person_stops_scrolling_the_next_rows_are_filled_in_a_batch_at_
     assert batches == [[6, 7, 8, 9, 10], [11, 12, 13, 14, 15]]
 
 
+def test_nothing_is_filled_in_ahead_while_the_queue_runs(thirty, monkeypatch):
+    monkeypatch.setattr(previews_module, "WARM_UP_AFTER", 0)
+    thirty.previews.show(previews_module.Window(later=ids(6, 15)))
+    assert thirty.previews._next() is not None
+    thirty.previews.busy = lambda: True
+    assert thirty.previews._next() is None
+
+
 def test_rows_on_screen_come_at_once_and_rows_ahead_with_a_short_gap(engine, tmp_path, monkeypatch):
     monkeypatch.setattr(previews_module, "BATCH", 5)
     monkeypatch.setattr(previews_module, "WINDOW_GAP", 0.3)

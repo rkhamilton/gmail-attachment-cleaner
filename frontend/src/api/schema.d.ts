@@ -880,6 +880,7 @@ export interface components {
       | "unreadable"
       | "refused"
       | "check"
+      | "deleted"
       | "unexpected";
     /**
      * Result
@@ -964,7 +965,7 @@ export interface components {
     /** @enum {string} */
     RunKind: "clean" | "undo";
     /** @enum {string} */
-    RunPhase: "working" | "paused" | "offline";
+    RunPhase: "working" | "paused" | "daily_limit" | "offline";
     /** RunProgress */
     RunProgress: {
       kind: components["schemas"]["RunKind"];

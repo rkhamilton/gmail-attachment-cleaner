@@ -20,10 +20,11 @@ export function RunStatus({
   onHistory: () => void;
   onFailed: () => void;
 }) {
-  if (run) {
-    const through = run.done + run.failed;
-    return (
-      <div className="run-status">
+  const through = run ? run.done + run.failed : 0;
+  const over = run ? null : ended;
+  return (
+    <div className={run ? "run-status" : over ? "run-status ended" : ""}>
+      {run && (
         <div
           className="run-bar"
           role="progressbar"
@@ -34,35 +35,33 @@ export function RunStatus({
         >
           <div style={{ width: `${(100 * through) / run.total}%` }} />
         </div>
-        {!brief && (
-          <p>
-            <span>{progressText(run)}</span>
-            {!run.stopping && (
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => void stopRun().catch(() => {})}
-              >
-                {run.kind === "clean" ? "Stop the run" : "Stop undoing"}
-              </button>
-            )}
-          </p>
-        )}
+      )}
+      {run && !brief && (
+        <p>
+          <span>{progressText(run)}</span>
+          {!run.stopping && (
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => void stopRun().catch(() => {})}
+            >
+              {run.kind === "clean" ? "Stop the run" : "Stop undoing"}
+            </button>
+          )}
+        </p>
+      )}
+      {/* Always in the page, so screen readers announce what appears in it. */}
+      <div role="status" key="ended">
+        {over && <p>{endedText(over)}</p>}
       </div>
-    );
-  }
-  return (
-    // Always in the page, so screen readers announce what appears in it.
-    <div className={ended ? "run-status ended" : ""}>
-      <div role="status">{ended && <p>{endedText(ended)}</p>}</div>
-      {ended && (
+      {over && (
         <div className="run-actions">
-          {ended.kind === "clean" && ended.done > 0 && (
+          {over.kind === "clean" && over.done > 0 && (
             <button type="button" className="link-button" onClick={onHistory}>
               View history
             </button>
           )}
-          {ended.kind === "clean" && ended.failed > 0 && (
+          {over.kind === "clean" && over.failed > 0 && (
             <button type="button" className="link-button" onClick={onFailed}>
               Show failed emails
             </button>
