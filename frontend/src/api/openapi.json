@@ -1037,6 +1037,18 @@
             ],
             "title": "Paused Until"
           },
+          "thumbnails_resume": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnails Resume"
+          },
           "runs_allowed": {
             "type": "boolean",
             "title": "Runs Allowed",

@@ -28,7 +28,7 @@ The decisions behind how the app is built, and why. What it does is in [feature-
 - **Gmail's IMAP allowance is undocumented.** Past it, Gmail marks replies `[THROTTLED]` and slows the account for an hour to a day, longer if a client keeps going. For Workspace accounts Google gives 2,500 MB a day down and 500 MB up ([bandwidth](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits)); it gives nothing for personal ones. The test account was throttled while mail apps on a Mac and an iPhone were also downloading it, so what set it off isn't known. People will have mail apps connected too, sharing the same allowance, so the app must expect it at any time. So:
   - **One connection per account, shared by everything that reads Gmail**, one request at a time, with what the person is looking at first.
   - **Few, large requests.** Re-scans ask only for what changed since the last scan (CONDSTORE).
-  - **Gmail is read for what the person is about to see,** not the whole mailbox. Filling in ahead while they're idle is bounded.
+  - **Gmail is read for what the person is about to see,** not the whole mailbox. Filling in ahead while they're idle is bounded, and thumbnails stop after 1,500 MB in 24 hours, until some of that is a day old.
   - **Whole files download only when the person asks.**
   - **At the first `[THROTTLED]` reply everything stops** for a pause that grows to every 12 hours. The pause is saved, so it survives sleep and restarts, and nothing in the app can cut it short.
   - **If throttling comes back** with these measures in place, stop and raise it with the owner before going on. The log records what each scan and each batch of previews downloaded.

@@ -53,6 +53,8 @@ class AppState:
     review: Review | None = None
     # Gmail throttled the account recently: nothing is read from it until then.
     paused_until: datetime | None = None
+    # The list reached the app's own daily download limit: no new thumbnails until then.
+    thumbnails_resume: datetime | None = None
     runs_allowed: bool = False
     run: RunProgress | None = None  # a run or an undo in progress
     run_ended: RunEnded | None = None  # how the latest one ended, until the person has seen it
@@ -98,6 +100,7 @@ class Account:
             publish,
             on_sign_in_expired=on_sign_in_expired,
             busy=lambda: self.runner.progress is not None,
+            on_change=notify,
         )
         turns = Turns()
         self._closing = threading.Event()
@@ -240,6 +243,7 @@ class Core:
                 index,
                 review(account.engine),
                 paused_until,
+                account.previews.downloads.resume(),
                 self.runs_allowed,
                 account.runner.progress,
                 account.runner.ended,

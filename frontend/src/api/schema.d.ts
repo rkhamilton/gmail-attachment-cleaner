@@ -499,6 +499,8 @@ export interface components {
       review?: components["schemas"]["Review"] | null;
       /** Paused Until */
       paused_until?: string | null;
+      /** Thumbnails Resume */
+      thumbnails_resume?: string | null;
       /**
        * Runs Allowed
        * @default false

@@ -31,6 +31,7 @@ const browsing: AppState = {
     last_checked: new Date().toISOString(),
   },
   paused_until: null,
+  thumbnails_resume: null,
   runs_allowed: true,
 };
 
@@ -685,6 +686,18 @@ describe("status line", () => {
       screen.getByText(/pause.*fill in again/, { selector: "[role=status]" }),
     ).toHaveTextContent(/today at 11:15/);
     expect(screen.queryByRole("button", { name: /Check|Try/ })).toBeNull();
+  });
+
+  it("says when thumbnails carry on after the daily limit", async () => {
+    const resume = new Date();
+    resume.setHours(23, 15, 0, 0);
+    await open({ thumbnails_resume: resume.toISOString() });
+    expect(
+      screen.getByText(/without a thumbnail/, { selector: "[role=status]" }),
+    ).toHaveTextContent(/until today at 11:15/);
+    expect(
+      screen.getByRole("button", { name: "Check for new emails" }),
+    ).toBeVisible();
   });
 });
 

@@ -6,11 +6,13 @@ through the rows that come next, so a long scroll finds them ready. Everything f
 """
 
 import imaplib
+import json
 import logging
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -23,6 +25,7 @@ from .database import Message
 from .google import NetworkError, SignInExpired
 from .imap import Section, Throttled
 from .reader import GmailReader, OpenFailed, Paused, Priority, ReaderClosed
+from .storage import write_private
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +37,10 @@ WINDOW_GAP = 0.5  # seconds between batches for rows ahead of or behind the scre
 RETRY_AFTER = 30.0  # seconds after a problem reading Gmail, doubling each time it happens again
 MAX_RETRY_AFTER = 3600.0
 CLOCK_CHECK = 60.0  # seconds between looks at the clock while paused
+# The most downloaded for the list in 24 hours. Google gives Workspace accounts 2,500 MB a day in all, and
+# scans, files the person opens and their other mail apps need some of it.
+DOWNLOADS_PER_DAY = 1_500_000_000
+DAY = 24 * 3600
 
 
 class Window(BaseModel):
@@ -87,6 +94,51 @@ class _Need:
         return frozenset(sections)
 
 
+class Downloads:
+    """What the list has downloaded in the last 24 hours. Saved, so a restart doesn't reset it.
+
+    Past the limit, thumbnails stop until a tenth of it is free again, so they don't stop and start.
+    """
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.recent: list[list[float]] = []  # [when, bytes], oldest first
+        self.until = 0.0  # no thumbnails until then
+        try:
+            if path.exists():
+                saved = json.loads(path.read_text())
+                self.recent = [[float(when), float(size)] for when, size in saved["recent"]]
+                self.until = float(saved["until"])
+        except ValueError, KeyError, TypeError:
+            log.warning("The record of what the list downloaded couldn't be read")
+            self.recent = [[time.time(), DOWNLOADS_PER_DAY / 2]]  # unknown, so assume half is used
+
+    def resume(self) -> datetime | None:
+        """When thumbnails carry on, if they have stopped."""
+        now = time.time()
+        # Never more than a day away, even if the clock was put back.
+        until = min(self.until, now + DAY)
+        return datetime.fromtimestamp(until, UTC) if until > now else None
+
+    def record(self, size: int) -> None:
+        now = time.time()
+        # A time in the future means the clock was put back: count it as now.
+        self.recent = [[min(when, now), n] for when, n in self.recent if when > now - DAY]
+        self.recent.append([now, size])
+        if len(self.recent) > 1000:  # join the oldest two, as if both were the later one
+            (_, first), (when, second) = self.recent[:2]
+            self.recent[:2] = [[when, first + second]]
+        left = sum(n for _, n in self.recent)
+        if left >= DOWNLOADS_PER_DAY and self.resume() is None:
+            for when, n in self.recent:
+                left -= n
+                if left <= DOWNLOADS_PER_DAY * 0.9:
+                    self.until = when + DAY
+                    break
+            log.warning("The list reached its daily download limit; no thumbnails until %s", self.resume())
+        write_private(self.path, json.dumps({"recent": self.recent, "until": self.until}).encode())
+
+
 def thumbnail_file(folder: Path, message_id: str, part: str) -> Path:
     return folder / f"{message_id}-{part}.jpg"
 
@@ -100,6 +152,7 @@ class Previews:
         on_ready: Callable[[list[Preview]], None],
         on_sign_in_expired: Callable[[], None] = lambda: None,
         busy: Callable[[], bool] = lambda: False,
+        on_change: Callable[[], None] = lambda: None,
     ):
         self.engine = engine
         self.reader = reader
@@ -107,6 +160,9 @@ class Previews:
         self.on_ready = on_ready
         self.on_sign_in_expired = on_sign_in_expired
         self.busy = busy  # whether something else needs Gmail more than warming up does
+        self.on_change = on_change  # thumbnails stopped for the day, or carried on
+        self.downloads = Downloads(thumbnails.with_name("thumbnail-downloads.json"))
+        self._stopped = self.downloads.resume() is not None
         self._window: Window | None = None
         self._moved_at = 0.0  # when the window last changed
         self._changed = threading.Event()
@@ -156,6 +212,7 @@ class Previews:
     def _needs(self, ids: list[str]) -> list[_Need]:
         if not ids:
             return []
+        stopped = self.downloads.resume() is not None
         with Session(self.engine) as session:
             messages = {
                 m.id: m
@@ -179,7 +236,7 @@ class Previews:
                     else:
                         empty.append(message.id)
                 for a in message.attachments:
-                    if a.kind != "picture" or a.thumbnail is not None:
+                    if stopped or a.kind != "picture" or a.thumbnail is not None:
                         continue
                     jpeg = content.is_jpeg(a.content_type, a.name)
                     if not jpeg and a.size > content.WHOLE_PICTURE:
@@ -200,6 +257,7 @@ class Previews:
         wait = RETRY_AFTER  # after a problem, doubling each time it happens again
         while not self._stop.is_set():
             try:
+                self._tell_if_stopped()
                 work = self._next()
                 if work is None:
                     self._changed.wait(WARM_UP_AFTER)
@@ -236,6 +294,12 @@ class Previews:
                 self._stop.wait(wait)
                 wait = min(wait * 2, MAX_RETRY_AFTER)
 
+    def _tell_if_stopped(self) -> None:
+        stopped = self.downloads.resume() is not None
+        if stopped != self._stopped:
+            self._stopped = stopped
+            self.on_change()
+
     def _wait_out_pause(self) -> None:
         while (until := self.reader.paused_until) and not self._stop.is_set():
             self._stop.wait(min(CLOCK_CHECK, max(0.01, until.timestamp() - time.time())))
@@ -261,6 +325,7 @@ class Previews:
                 continue
             received = self.reader.received - before
             self.received += received
+            self.downloads.record(received)
             log.info(
                 "Previews: %d messages, %.0f KB in %.1f s",
                 len(group),

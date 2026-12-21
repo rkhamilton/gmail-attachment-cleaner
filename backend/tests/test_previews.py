@@ -254,3 +254,58 @@ def test_messages_needing_the_same_parts_share_one_request(engine, tmp_path):
     setup = Setup(engine, tmp_path, messages, {uid: {"1": b"Hi", "2": stored(picture)} for uid in (1, 2, 3)})
     setup.run_window(screen=ids(1, 3))
     assert setup.requested() == [[1, 2, 3]]
+
+
+def test_past_the_daily_limit_text_still_comes_but_no_pictures(engine, tmp_path, monkeypatch):
+    picture = photo()
+    messages = [picture_message(uid, picture) for uid in (1, 2)]
+    contents = {uid: {"1": b"Hi", "2": stored(picture)} for uid in (1, 2)}
+    monkeypatch.setattr(previews_module, "DOWNLOADS_PER_DAY", 1000)
+    setup = Setup(engine, tmp_path, messages, contents)
+    setup.run_window(screen=ids(1, 1))
+    assert setup.message(1).attachments[0].thumbnail == "ready"
+    setup.run_window(screen=ids(1, 2))
+    assert setup.message(2).text_start == "Hi"
+    assert setup.message(2).attachments[0].thumbnail is None  # not given up: it comes when they carry on
+
+    restarted = previews_module.Previews(engine, setup.reader, tmp_path / "thumbnails", lambda p: None)
+    assert restarted.downloads.resume() is not None
+    later = time.time() + previews_module.DAY + 1
+    monkeypatch.setattr(previews_module.time, "time", lambda: later)
+    setup.run_window(screen=ids(1, 2))
+    assert setup.message(2).attachments[0].thumbnail == "ready"
+
+
+def test_thumbnails_carry_on_once_a_tenth_of_the_limit_is_free(tmp_path, monkeypatch):
+    now = [1_000_000.0]
+    monkeypatch.setattr(previews_module.time, "time", lambda: now[0])
+    monkeypatch.setattr(previews_module, "DOWNLOADS_PER_DAY", 100)
+    downloads = previews_module.Downloads(tmp_path / "downloads.json")
+    for size in (4, 4, 4, 88):
+        assert downloads.resume() is None
+        downloads.record(size)
+        now[0] += 60
+    # Dropping the first three leaves 88: the third was recorded two minutes after the first.
+    assert downloads.resume().timestamp() == 1_000_120 + previews_module.DAY
+
+
+def test_a_damaged_record_of_downloads_counts_as_half_the_day(tmp_path):
+    path = tmp_path / "downloads.json"
+    path.write_text("{")
+    downloads = previews_module.Downloads(path)
+    assert downloads.resume() is None
+    downloads.record(previews_module.DOWNLOADS_PER_DAY // 2)
+    assert downloads.resume() is not None
+
+
+def test_the_screen_hears_when_thumbnails_stop(engine, tmp_path, monkeypatch):
+    monkeypatch.setattr(previews_module, "DOWNLOADS_PER_DAY", 5)
+    setup = Setup(engine, tmp_path, [text_only(1)])
+    told = []
+    setup.previews.on_change = lambda: told.append(True)
+    setup.previews.start()
+    setup.previews.show(previews_module.Window(screen=ids(1, 1)))
+    wait_for(lambda: told)
+    setup.reader.close()
+    setup.previews.stop()
+    assert told == [True]

@@ -16,7 +16,7 @@ Built and tested with fakes (backend tests, interface tests, and whole-app tests
 Remaining, in order:
 
 1. The stage 1 checks with the test account (stage 1 spec), starting with whether Gmail still throttles it.
-2. **Done: a screen of thumbnails on the test account** (2026-12-21, `uv run pytest -m live tests/live/test_live_previews.py -s`). Ten rows and the twenty after them, with 74 pictures, took 16 MB and 10 seconds, with no throttling. The starts of the pictures were about 6.5 MB of that. The other 10 MB was 14 pictures with no camera preview, fetched whole because they are under 1 MB. **Open:** a daily limit on thumbnail downloads, and fetching whole pictures only for rows on screen. At this rate, about 4,700 rows would use the 2,500 MB a day Google gives Workspace accounts.
+2. **Done: a screen of thumbnails on the test account** (2026-12-21, `uv run pytest -m live tests/live/test_live_previews.py -s`). Ten rows and the twenty after them, with 74 pictures, took 16 MB and 10 seconds, with no throttling. The starts of the pictures were about 6.5 MB of that. The other 10 MB was 14 pictures with no camera preview, fetched whole because they are under 1 MB. So the app stops thumbnails after 1,500 MB in 24 hours, about 2,800 rows like these. Rows ahead of the screen still get whole pictures, so that none appear late while scrolling.
 3. The two checks under "To check during this stage", below.
 
 Building stage 2 of the [roadmap](../../roadmap.md). Features are in the [feature list](../../feature-list.md) (sections 3 to 6), the layout is in the [main screen mockup](https://claude.ai/artifact/VNR1ASzcCbvatUNVBgZnkY), and the technical choices are in the [architecture](../../architecture.md).

@@ -37,6 +37,13 @@ export function StatusLine({ state }: { state: AppState }) {
   }
   return (
     <div className="status-line">
+      {state.thumbnails_resume && (
+        <p className="note" role="status">
+          The app has downloaded a lot of pictures today. To keep your account
+          safe, new pictures show without a thumbnail until{" "}
+          {when(state.thumbnails_resume)}. You can still open them.
+        </p>
+      )}
       <p>
         {state.totals?.last_checked &&
           `Last checked ${when(state.totals.last_checked)}. `}
