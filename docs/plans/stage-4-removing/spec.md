@@ -236,6 +236,8 @@ Decisions gain the status Failed and a reason.
 
 If a kind of email in 4 comes out wrong, the app refuses to clean that kind.
 
+**So far (2026-12-21, `uv run pytest -m live tests/live/test_live_run.py -s`):** 6 of 7 emails were cleaned and matched their originals. The run then stopped, before undo was tried, because Gmail put the copy of one email ("Unusual: Japanese") in a new conversation although the app named the original's. The app noticed, trashed its copy and left the original alone. **Open: why.** Google's [conditions](https://developers.google.com/workspace/gmail/api/guides/threads) for joining a conversation include `References` and `In-Reply-To` headers, and a copy has them only if its original did. But the 6 that worked had none either. Google doesn't say what happens when the conditions aren't met.
+
 ## Order of work
 
 1. The rebuilder, from kept parts only.
