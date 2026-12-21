@@ -45,6 +45,7 @@ class Message(Base):
         back_populates="message", cascade="all, delete-orphan", passive_deletes=True
     )
     labels: Mapped[list[MessageLabel]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
+    text_parts: Mapped[list[TextPart]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
 
 
 class Attachment(Base):
@@ -57,8 +58,23 @@ class Attachment(Base):
     content_type: Mapped[str]
     size: Mapped[int]
     inline: Mapped[bool]
+    encoding: Mapped[str]  # Content-Transfer-Encoding, needed to unpack a download
 
     message: Mapped[Message] = relationship(back_populates="attachments")
+
+
+class TextPart(Base):
+    """A part holding the message's own text, so its start can be fetched without the attachments."""
+
+    __tablename__ = "text_parts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), index=True)
+    part: Mapped[str]  # the IMAP part number
+    subtype: Mapped[str]  # "plain" or "html"
+    charset: Mapped[str]
+    encoding: Mapped[str]
+    size: Mapped[int]  # as stored, encoded
 
 
 class MessageLabel(Base):

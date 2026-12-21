@@ -20,7 +20,7 @@ from typing import Literal
 from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session, selectinload
 
-from .database import Attachment, Message, MessageLabel, Scan
+from .database import Attachment, Message, MessageLabel, Scan, TextPart
 from .google import NetworkError, SignInExpired
 from .imap import AllMailHidden, Mailbox, MessageDetails, Throttled, batches
 from .storage import write_private
@@ -352,8 +352,19 @@ class Scanner:
                                 content_type=a.content_type,
                                 size=a.size,
                                 inline=a.inline,
+                                encoding=a.encoding,
                             )
                             for a in d.attachments
+                        ],
+                        text_parts=[
+                            TextPart(
+                                part=t.part,
+                                subtype=t.subtype,
+                                charset=t.charset,
+                                encoding=t.encoding,
+                                size=t.size,
+                            )
+                            for t in d.text_parts
                         ],
                     )
                 )

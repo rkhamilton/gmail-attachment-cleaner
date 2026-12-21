@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from gmail_attachment_cleaner.google import Key, PendingSignIn, SignInExpired, SignInProblem
-from gmail_attachment_cleaner.imap import Attachment, LabelState, MessageDetails
+from gmail_attachment_cleaner.imap import Attachment, LabelState, MessageDetails, TextPart
 
 ADDRESS = "person@example.com"
 KEY_FILE = json.dumps(
@@ -60,8 +60,10 @@ def message(uid: int, *, labels=("\\Inbox",), read=False, attachments=1, size=10
         labels=list(labels),
         read=read,
         attachments=[
-            Attachment(str(n + 2), f"file{n}.jpg", "image/jpeg", size // 2, False) for n in range(attachments)
+            Attachment(str(n + 2), f"file{n}.jpg", "image/jpeg", size // 2, False, "base64")
+            for n in range(attachments)
         ],
+        text_parts=[TextPart("1", "plain", "utf-8", "7bit", 120)],
     )
 
 

@@ -44,7 +44,11 @@ class Run:
 def index(engine) -> dict[int, Message]:
     with Session(engine) as session:
         messages = session.scalars(
-            select(Message).options(selectinload(Message.labels), selectinload(Message.attachments))
+            select(Message).options(
+                selectinload(Message.labels),
+                selectinload(Message.attachments),
+                selectinload(Message.text_parts),
+            )
         )
         return {m.uid: m for m in messages}
 
@@ -59,7 +63,11 @@ def test_first_scan_indexes_every_message_with_its_details(engine):
     assert set(saved) == {1, 2}
     assert sorted(label.label for label in saved[1].labels) == ["Family", "\\Inbox"]
     assert saved[1].read and not saved[2].read
-    assert [(a.name, a.size) for a in saved[2].attachments] == [("file0.jpg", 2000), ("file1.jpg", 2000)]
+    assert [(a.name, a.size, a.encoding) for a in saved[2].attachments] == [
+        ("file0.jpg", 2000, "base64"),
+        ("file1.jpg", 2000, "base64"),
+    ]
+    assert [(t.part, t.subtype, t.charset) for t in saved[1].text_parts] == [("1", "plain", "utf-8")]
     result = totals(engine)
     assert (result.messages, result.attachment_bytes) == (2, 500 + 4000)
     assert result.last_checked is not None

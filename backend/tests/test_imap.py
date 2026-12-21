@@ -75,6 +75,20 @@ def test_message_text_is_not_an_attachment():
     assert attachments(TEXT) == []
 
 
+def test_where_the_message_text_is_kept_for_later():
+    alternative = b"(" + TEXT + HTML + b' "ALTERNATIVE" ("BOUNDARY" "A") NIL NIL)'
+    message = parse_details(response(mixed(alternative, PHOTO)))
+    assert [(t.part, t.subtype, t.charset, t.encoding, t.size) for t in message.text_parts] == [
+        ("1.1", "plain", "utf-8", "7bit", 10),
+        ("1.2", "html", "utf-8", "7bit", 20),
+    ]
+
+
+def test_attachment_encoding_is_kept_to_unpack_downloads():
+    [photo] = attachments(mixed(TEXT, PHOTO))
+    assert photo.encoding == "base64"
+
+
 def test_picture_shown_inside_the_text_counts_as_an_inline_attachment():
     related = b"(" + HTML + INLINE_PHOTO + b' "RELATED" ("BOUNDARY" "R") NIL NIL)'
     logo, photo = attachments(mixed(related, PHOTO))

@@ -138,7 +138,7 @@ Shown whenever Google no longer accepts the saved sign-in.
 
 - IMAP over `imap.gmail.com`, signed in with the same token (XOAUTH2).
 - The All Mail folder is found by its special-use flag (`\All`), because its name is translated in other languages. Trash and Spam aren't scanned.
-- The Gmail search `has:attachment` returns the message numbers (UIDs). Details are then requested in batches of up to 2,000, newest first, without downloading attachments: Gmail's message and conversation IDs, labels, read state, date, size, sender name and address, subject, and each attachment's part number, name, type, size, and whether it is shown inside the text.
+- The Gmail search `has:attachment` returns the message numbers (UIDs). Details are then requested in batches of up to 2,000, newest first, without downloading attachments: Gmail's message and conversation IDs, labels, read state, date, size, sender name and address, subject, each attachment's part number, name, type, size, encoding, and whether it is shown inside the text, and the part number, type, character set, encoding and size of each part holding the message text. The encodings and text parts are for stage 2, which downloads the start of photos and of the message text; they come from the same reply, so they cost nothing extra, but adding them later would mean fetching every message again.
 - Each batch is saved in one database transaction, so an interrupted scan loses at most one batch.
 - **First scan, resumed scan and re-scan are the same steps:**
   1. Search again, which takes seconds.

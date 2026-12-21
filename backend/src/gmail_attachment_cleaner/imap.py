@@ -37,6 +37,18 @@ class Attachment:
     content_type: str
     size: int  # decoded size, estimated from the encoded size
     inline: bool  # shown inside the message text
+    encoding: str  # Content-Transfer-Encoding, needed to unpack a download: usually "base64"
+
+
+@dataclass
+class TextPart:
+    """A part holding the message's own text, plain or HTML."""
+
+    part: str
+    subtype: str  # "plain" or "html"
+    charset: str
+    encoding: str
+    size: int  # as stored, encoded
 
 
 @dataclass
@@ -52,6 +64,7 @@ class MessageDetails:
     labels: list[str]
     read: bool
     attachments: list[Attachment] = field(default_factory=list)
+    text_parts: list[TextPart] = field(default_factory=list)
 
 
 @dataclass
@@ -280,6 +293,7 @@ def parse_details(response: bytes) -> MessageDetails:
     sender = (envelope[2] or envelope[3] or [[None] * 4])[0]
     mailbox, host = _text(sender[2]), _text(sender[3])
     state = _label_state(values)
+    parts = list(_parts(values[b"BODYSTRUCTURE"], ""))
     return MessageDetails(
         uid=int(values[b"UID"]),
         id=f"{int(values[b'X-GM-MSGID']):x}",
@@ -293,16 +307,18 @@ def parse_details(response: bytes) -> MessageDetails:
         size=int(values[b"RFC822.SIZE"]),
         labels=state.labels,
         read=state.read,
-        attachments=list(_attachments(values[b"BODYSTRUCTURE"], "")),
+        attachments=[part for part in parts if isinstance(part, Attachment)],
+        text_parts=[part for part in parts if isinstance(part, TextPart)],
     )
 
 
-def _attachments(body: list, section: str):
+def _parts(body: list, section: str):
+    """The message's attachments and the parts holding its text, in order."""
     if isinstance(body[0], list):
         # Parts come first, then the subtype and other details about the group.
         end = next((i for i, part in enumerate(body) if not isinstance(part, list)), len(body))
         for number, child in enumerate(body[:end], 1):
-            yield from _attachments(child, f"{section}.{number}" if section else str(number))
+            yield from _parts(child, f"{section}.{number}" if section else str(number))
         return
     kind, subtype = body[0].decode().lower(), body[1].decode().lower()
     content_id, encoding, size = body[3], (body[5] or b"").lower(), int(body[6] or 0)
@@ -321,15 +337,25 @@ def _attachments(body: list, section: str):
     )
     is_attachment = bool(disposition) and disposition[0].lower() == b"attachment"
     parameters = _parameters(disposition[1] if disposition and len(disposition) > 1 else None)
-    name = parameters.get("filename") or _parameters(body[2]).get("name") or ""
+    content_parameters = _parameters(body[2])
+    name = parameters.get("filename") or content_parameters.get("name") or ""
     if kind == "text" and not name and not is_attachment:
-        return  # the message text itself
+        # The message text itself, kept so its start can be shown without downloading the attachments.
+        yield TextPart(
+            part=section or "1",
+            subtype=subtype,
+            charset=content_parameters.get("charset", "").lower(),
+            encoding=encoding.decode(),
+            size=size,
+        )
+        return
     yield Attachment(
         part=section or "1",
         name=name,
         content_type=f"{kind}/{subtype}",
         size=_decoded_size(size, encoding),
         inline=bool(content_id) and not is_attachment,
+        encoding=encoding.decode(),
     )
 
 
