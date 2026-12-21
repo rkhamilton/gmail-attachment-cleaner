@@ -1,4 +1,12 @@
-import type { Mark, Marked, Queue, Row, Status } from "../api/client";
+import type {
+  Choice,
+  Mark,
+  Marked,
+  Queue,
+  Reason,
+  Row,
+  Status,
+} from "../api/client";
 import { count, size } from "../format";
 
 export const STATUS_NAMES: Record<Status, string> = {
@@ -6,14 +14,41 @@ export const STATUS_NAMES: Record<Status, string> = {
   keep: "Keep",
   remove: "Remove attachments",
   downsize: "Downsize",
+  failed: "Failed",
+};
+
+/** Marks offered. Downsize joins them in stage 5, along with its key and its place in the help. */
+export const OFFERED: readonly Choice[] = ["keep", "remove", "unreviewed"];
+
+/** Why the app couldn't clean an email. */
+export const PROBLEMS: Record<Reason, string> = {
+  signed: "It's signed or encrypted, and changing it would break that.",
+  draft: "It's a draft. Finish or delete it in Gmail.",
+  nothing: "It has no attachments to remove.",
+  changed: "It isn't as it was when the app last checked your email.",
+  date: "Its date doesn't match when Gmail says it arrived, so the cleaned copy would end up in the wrong place.",
+  unreadable: "Gmail didn't return its text.",
+  refused: "Gmail wouldn't accept the change.",
+  check: "The cleaned copy didn't match the original, so it was thrown away.",
+  unexpected: "Something went wrong in the app.",
+};
+
+const CANNOT = {
+  draft: "Drafts can only be marked Keep. Finish or delete them in Gmail.",
+  signed:
+    "This email is signed or encrypted, and changing it would break that. It can only be marked Keep.",
+  running: "This email is being cleaned now.",
 };
 
 /** Why a mark can't apply to an email, or null if it can. */
 export function whyNot(row: Row, status: Status): string | null {
-  if (status === "unreviewed" || row.marks.includes(status as Mark))
+  if (
+    (status === "unreviewed" && row.cannot !== "running") ||
+    row.marks.includes(status as Mark)
+  )
     return null;
-  return row.draft
-    ? "Drafts can only be marked Keep for now."
+  return row.cannot
+    ? CANNOT[row.cannot]
     : "This email has no pictures or videos to downsize.";
 }
 
@@ -63,5 +98,7 @@ export function markedText(status: Status, result: Marked): string {
   };
   skipped(result.nothing_to_downsize, "have no pictures or videos");
   skipped(result.drafts, "are in Drafts");
+  skipped(result.signed, "are signed or encrypted");
+  skipped(result.running, "are being cleaned now");
   return said.join(" ");
 }

@@ -19,13 +19,19 @@ export function size(bytes: number): string {
   return `${bytes.toLocaleString()} bytes`;
 }
 
-export function timeLeft(seconds: number): string {
-  if (seconds < 60) return "Less than a minute left.";
+/** "about 6 minutes" */
+export function duration(seconds: number): string {
+  if (seconds < 60) return "less than a minute";
   const minutes = Math.round(seconds / 60);
   if (minutes < 60)
-    return `About ${minutes} ${minutes === 1 ? "minute" : "minutes"} left.`;
+    return `about ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
   const hours = Math.round(minutes / 60);
-  return `About ${hours} ${hours === 1 ? "hour" : "hours"} left.`;
+  return `about ${hours} ${hours === 1 ? "hour" : "hours"}`;
+}
+
+export function timeLeft(seconds: number): string {
+  const time = duration(seconds);
+  return `${time.charAt(0).toUpperCase()}${time.slice(1)} left.`;
 }
 
 /** "today at 3:14 pm", "yesterday at 9:02 am" or "on 14 December at 3:14 pm". */

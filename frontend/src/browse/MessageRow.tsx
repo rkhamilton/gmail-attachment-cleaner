@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  type Choice,
   type Row,
-  type Status,
   type ThumbnailSize,
   getMessageText,
+  getResult,
   gmailLink,
 } from "../api/client";
 import { shortDate, size } from "../format";
 import { personName, recipientsText, stripHeight } from "./display";
 import type { EmailListStore } from "./list";
 import { MarkButtons } from "./MarkButtons";
-import { STATUS_NAMES, rowFrees } from "./marks";
+import { PROBLEMS, STATUS_NAMES, rowFrees } from "./marks";
 import { Tile } from "./Tile";
 import { isTyping } from "./useShortcuts";
 
@@ -19,7 +20,7 @@ type WholeText =
   | { state: "closed" }
   | { state: "loading" }
   | { state: "shown"; text: string }
-  | { state: "failed" };
+  | { state: "failed"; why?: string };
 
 export function MessageRow({
   row,
@@ -38,12 +39,15 @@ export function MessageRow({
   position: number; // in the whole list, from 1, for screen readers
   count: number;
   onOpen: (attachmentIndex: number) => void;
-  onMark: (status: Status) => void;
+  onMark: (status: Choice) => void;
 }) {
   const [whole, setWhole] = useState<WholeText>({ state: "closed" });
   const who = row.from_me
     ? `To: ${recipientsText(row)}`
     : personName(row.sender);
+
+  // In the Queue it is what the email will say once cleaned: the same text, with the note.
+  const inQueue = store.view === "queue";
 
   const toggle = () => {
     if (whole.state === "shown" || whole.state === "loading") {
@@ -54,6 +58,23 @@ export function MessageRow({
     // If the person hides it again before it arrives, it stays hidden.
     const stillWanted = (next: WholeText) => (current: WholeText) =>
       current.state === "loading" ? next : current;
+    if (inQueue) {
+      getResult(row.id).then(
+        ({ text, problem }) =>
+          setWhole(
+            stillWanted(
+              problem
+                ? {
+                    state: "failed",
+                    why: `This email can't be cleaned. ${PROBLEMS[problem]}`,
+                  }
+                : { state: "shown", text: text ?? "" },
+            ),
+          ),
+        () => setWhole(stillWanted({ state: "failed" })),
+      );
+      return;
+    }
     getMessageText(row.id).then(
       (text) => setWhole(stillWanted({ state: "shown", text })),
       () => setWhole(stillWanted({ state: "failed" })),
@@ -65,7 +86,7 @@ export function MessageRow({
   const selected = store.selected.has(row.id);
   const current = store.current === row.id;
   const inside = store.isInside(row.id);
-  const frees = store.view === "queue" ? rowFrees(row) : null;
+  const frees = inQueue ? rowFrees(row) : null;
   // Marked since the list was opened, so it no longer belongs in it. It stays put until the list changes.
   const leaving =
     store.view === "review" &&
@@ -140,22 +161,34 @@ export function MessageRow({
         <MarkButtons row={row} onMark={onMark} />
       </div>
       <div className="row-text">
-        <span
-          className={
-            row.text_start === null ? "row-start waiting" : "row-start"
-          }
-        >
-          {row.text_start === null ? "" : row.text_start || "(no text)"}
-        </span>
+        {row.problem ? (
+          <span className="row-start row-problem" title={PROBLEMS[row.problem]}>
+            Couldn't be cleaned. {PROBLEMS[row.problem]}
+          </span>
+        ) : (
+          <span
+            className={
+              row.text_start === null ? "row-start waiting" : "row-start"
+            }
+          >
+            {row.text_start === null ? "" : row.text_start || "(no text)"}
+          </span>
+        )}
         {frees && <span className="row-frees">{frees}</span>}
-        {row.text_start !== "" && (
+        {(inQueue || row.text_start !== "") && (
           <button
             type="button"
             className="link-button row-more"
             onClick={toggle}
             aria-expanded={open}
           >
-            {open ? "Hide the message" : "Show the whole message"}
+            {inQueue
+              ? open
+                ? "Hide result"
+                : "See result"
+              : open
+                ? "Hide the message"
+                : "Show the whole message"}
           </button>
         )}
         {/* The Queue shows only queued emails, so conversations open in Review. */}
@@ -188,7 +221,8 @@ export function MessageRow({
           )}
           {whole.state === "failed" && (
             <p className="problem">
-              The message couldn't be fetched from Gmail. Try again later.
+              {whole.why ??
+                "The message couldn't be fetched from Gmail. Try again later."}
             </p>
           )}
           {whole.state === "shown" && (

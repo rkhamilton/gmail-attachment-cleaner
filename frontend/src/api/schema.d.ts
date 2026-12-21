@@ -580,7 +580,7 @@ export interface components {
        *       "search": ""
        *     }
        */
-      filters: components["schemas"]["Filters-Input"];
+      filters: components["schemas"]["Filters"];
       /**
        * People By
        * @default people
@@ -608,7 +608,7 @@ export interface components {
       size: number;
     };
     /** Filters */
-    "Filters-Input": {
+    Filters: {
       /** @default unreviewed */
       status: components["schemas"]["StatusFilter"];
       /**
@@ -626,43 +626,7 @@ export interface components {
        * Kinds
        * @default []
        */
-      kinds: components["schemas"]["Kind-Input"][];
-      /**
-       * Sizes
-       * @default []
-       */
-      sizes: components["schemas"]["SizeRange"][];
-      /**
-       * Labels
-       * @default []
-       */
-      labels: string[];
-      /**
-       * Search
-       * @default
-       */
-      search: string;
-    };
-    /** Filters */
-    "Filters-Output": {
-      /** @default unreviewed */
-      status: components["schemas"]["StatusFilter"];
-      /**
-       * Who
-       * @default []
-       */
-      who: components["schemas"]["Who"][];
-      /**
-       * People
-       * @default []
-       */
-      people: string[];
-      period?: components["schemas"]["Period"] | null;
-      /**
-       * Kinds
-       * @default []
-       */
-      kinds: components["schemas"]["gmail_attachment_cleaner__database__Kind"][];
+      kinds: components["schemas"]["Kind"][];
       /**
        * Sizes
        * @default []
@@ -698,7 +662,7 @@ export interface components {
       problem?: components["schemas"]["KeyProblemCode"] | null;
     };
     /** @enum {string} */
-    "Kind-Input": "picture" | "video" | "document" | "other";
+    Kind: "picture" | "video" | "document" | "other";
     /** ListRequest */
     ListRequest: {
       /**
@@ -718,7 +682,7 @@ export interface components {
        *       "search": ""
        *     }
        */
-      filters: components["schemas"]["Filters-Input"];
+      filters: components["schemas"]["Filters"];
       /** @default biggest */
       sort: components["schemas"]["Sort"];
       /**
@@ -759,7 +723,7 @@ export interface components {
       id: number;
       /** Name */
       name: string;
-      filters: components["schemas"]["Filters-Output"];
+      filters: components["schemas"]["Filters"];
     };
     /** NewMark */
     NewMark: {
@@ -771,7 +735,7 @@ export interface components {
     NewView: {
       /** Name */
       name: string;
-      filters: components["schemas"]["Filters-Input"];
+      filters: components["schemas"]["Filters"];
     };
     /** PastEmail */
     PastEmail: {
@@ -844,11 +808,19 @@ export interface components {
       /** Address */
       address: string;
     };
+    /** @enum {string} */
+    Phase:
+      | "counting"
+      | "checking"
+      | "offline"
+      | "all_mail_hidden"
+      | "failed"
+      | "paused";
     /**
      * Place
      * @description Where the person was, restored when the app opens.
      */
-    "Place-Input": {
+    Place: {
       /**
        * @default {
        *       "status": "unreviewed",
@@ -860,33 +832,7 @@ export interface components {
        *       "search": ""
        *     }
        */
-      filters: components["schemas"]["Filters-Input"];
-      /** @default biggest */
-      sort: components["schemas"]["Sort"];
-      /** @default medium */
-      thumbnail_size: components["schemas"]["ThumbnailSize"];
-      /** First Email */
-      first_email?: string | null;
-      /** Year */
-      year?: string | null;
-    };
-    /**
-     * Place
-     * @description Where the person was, restored when the app opens.
-     */
-    "Place-Output": {
-      /**
-       * @default {
-       *       "status": "unreviewed",
-       *       "who": [],
-       *       "people": [],
-       *       "kinds": [],
-       *       "sizes": [],
-       *       "labels": [],
-       *       "search": ""
-       *     }
-       */
-      filters: components["schemas"]["Filters-Output"];
+      filters: components["schemas"]["Filters"];
       /** @default biggest */
       sort: components["schemas"]["Sort"];
       /** @default medium */
@@ -986,8 +932,7 @@ export interface components {
       /** Conversation */
       conversation: number;
       status: components["schemas"]["Status"];
-      /** Problem */
-      problem: string | null;
+      problem: components["schemas"]["Reason"] | null;
       /** Cannot */
       cannot: ("draft" | "signed" | "running") | null;
       /** Marks */
@@ -1005,7 +950,7 @@ export interface components {
      * @description How the latest run or undo ended, until the person has seen it.
      */
     RunEnded: {
-      kind: components["schemas"]["gmail_attachment_cleaner__runner__Kind"];
+      kind: components["schemas"]["RunKind"];
       ended: components["schemas"]["End"];
       /** Done */
       done: number;
@@ -1016,9 +961,13 @@ export interface components {
       /** Size */
       size: number;
     };
+    /** @enum {string} */
+    RunKind: "clean" | "undo";
+    /** @enum {string} */
+    RunPhase: "working" | "paused" | "offline";
     /** RunProgress */
     RunProgress: {
-      kind: components["schemas"]["gmail_attachment_cleaner__runner__Kind"];
+      kind: components["schemas"]["RunKind"];
       /** Done */
       done: number;
       /** Failed */
@@ -1026,7 +975,7 @@ export interface components {
       /** Total */
       total: number;
       /** @default working */
-      phase: components["schemas"]["gmail_attachment_cleaner__runner__Phase"];
+      phase: components["schemas"]["RunPhase"];
       /**
        * Stopping
        * @default false
@@ -1050,7 +999,7 @@ export interface components {
     };
     /** ScanProgress */
     ScanProgress: {
-      phase: components["schemas"]["gmail_attachment_cleaner__scan__Phase"];
+      phase: components["schemas"]["Phase"];
       /**
        * Checked
        * @default 0
@@ -1095,7 +1044,7 @@ export interface components {
       name: string;
       /** Content Type */
       content_type: string;
-      kind: components["schemas"]["gmail_attachment_cleaner__database__Kind"];
+      kind: components["schemas"]["Kind"];
       /** Size */
       size: number;
       /** Thumbnail */
@@ -1162,21 +1111,6 @@ export interface components {
        */
       later: string[];
     };
-    /** @enum {string} */
-    gmail_attachment_cleaner__database__Kind:
-      "picture" | "video" | "document" | "other";
-    /** @enum {string} */
-    gmail_attachment_cleaner__runner__Kind: "clean" | "undo";
-    /** @enum {string} */
-    gmail_attachment_cleaner__runner__Phase: "working" | "paused" | "offline";
-    /** @enum {string} */
-    gmail_attachment_cleaner__scan__Phase:
-      | "counting"
-      | "checking"
-      | "offline"
-      | "all_mail_hidden"
-      | "failed"
-      | "paused";
     /**
      * Preview
      * @description What a row gained from Gmail.
@@ -1618,7 +1552,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Place-Output"];
+          "application/json": components["schemas"]["Place"];
         };
       };
     };
@@ -1632,7 +1566,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["Place-Input"];
+        "application/json": components["schemas"]["Place"];
       };
     };
     responses: {

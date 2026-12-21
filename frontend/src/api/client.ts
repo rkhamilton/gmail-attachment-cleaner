@@ -21,6 +21,13 @@ export type ListRequest = Schemas["ListRequest"];
 export type View = ListRequest["view"];
 export type Mark = Schemas["Mark"];
 export type Status = Schemas["Status"];
+export type Choice = Schemas["Choice"];
+export type Reason = Schemas["Reason"];
+export type RunProgress = Schemas["RunProgress"];
+export type RunEnded = Schemas["RunEnded"];
+export type Savings = Schemas["Savings"];
+export type PastRun = Schemas["PastRun"];
+export type PastEmail = Schemas["PastEmail"];
 export type Marked = Schemas["Marked"];
 export type Queue = Schemas["Queue"];
 export type Review = Schemas["Review"];
@@ -169,10 +176,28 @@ export const getConversation = (threadId: string) =>
 
 // Marking: recorded on this computer only.
 
-export const markEmails = (ids: string[], status: Status) =>
+export const markEmails = (ids: string[], status: Choice) =>
   send<Marked>("POST", "/api/marks", { ids, status });
 export const undoMark = (mark: number) =>
   send<void>("POST", `/api/marks/${mark}/undo`);
+
+// Running the queue: the only part that changes anything in Gmail.
+
+export const getResult = (messageId: string) =>
+  send<Schemas["Result"]>("GET", `/api/messages/${messageId}/result`);
+export const runQueue = () => send<void>("POST", "/api/runs");
+export const stopRun = () => send<void>("POST", "/api/runs/stop");
+export const runSeen = () => send<void>("POST", "/api/runs/seen");
+export const getRuns = () => send<PastRun[]>("GET", "/api/runs");
+export const getPastEmails = (run: number, offset: number) =>
+  send<Schemas["PastEmails"]>(
+    "GET",
+    `/api/runs/${run}/emails?offset=${offset}`,
+  );
+export const undoRun = (run: number) =>
+  send<void>("POST", `/api/runs/${run}/undo`);
+export const undoCleaned = (cleaned: number) =>
+  send<void>("POST", `/api/cleaned/${cleaned}/undo`);
 
 export const getFacets = (request: FacetsRequest, signal?: AbortSignal) =>
   send<Facets>("POST", "/api/facets", request, signal);

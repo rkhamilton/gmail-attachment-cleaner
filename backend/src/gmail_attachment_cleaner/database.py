@@ -175,7 +175,7 @@ class Decision(Base):
     message_id: Mapped[str] = mapped_column(primary_key=True)
     status: Mapped[str] = mapped_column(index=True)  # "keep", "remove" or "downsize", or "failed" by a run
     marked_at: Mapped[datetime]
-    reason: Mapped[str | None]  # why it failed: see runner.Reason
+    reason: Mapped[str | None]  # why it failed: see marks.Reason
 
 
 class Run(Base):

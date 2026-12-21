@@ -34,7 +34,7 @@ from .database import (
     SavedView,
     among,
 )
-from .marks import QUEUED, Mark, Marks, Status, frees, is_signed, possible_marks
+from .marks import QUEUED, Mark, Marks, Reason, Status, frees, is_signed, possible_marks
 
 type Who = Literal["others", "me"]
 type SizeRange = Literal["over_25", "10_25", "5_10", "1_5", "under_1"]
@@ -113,7 +113,7 @@ class Row(BaseModel):
     attachments: list[Tile]
     conversation: int  # how many other emails with attachments its conversation has
     status: Status
-    problem: str | None  # why the app couldn't clean it, if it failed: see runner.Reason
+    problem: Reason | None  # why the app couldn't clean it, if it failed: see marks.Reason
     cannot: Literal["draft", "signed", "running"] | None  # why its attachments can't be removed
     marks: list[Mark]  # the marks that can apply to it
     frees: int | None  # bytes that running the queue would free, if it is queued

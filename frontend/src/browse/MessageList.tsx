@@ -6,7 +6,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import type { Row, Status, ThumbnailSize } from "../api/client";
+import type { Row, Choice, ThumbnailSize } from "../api/client";
 import { showWindow } from "../api/client";
 import { rowHeight } from "./display";
 import { type EmailListStore, previewWindow } from "./list";
@@ -36,7 +36,7 @@ export function MessageList({
   startAt: string | null; // the email to start from, when the list is first shown
   onScrolled: () => void;
   onOpen: (id: string, attachment: number) => void;
-  onMark: (row: Row, status: Status) => void;
+  onMark: (row: Row, status: Choice) => void;
 }) {
   const height = rowHeight(thumbnailSize);
   const order = store.order ?? NONE;

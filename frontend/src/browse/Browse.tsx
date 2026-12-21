@@ -16,7 +16,7 @@ import {
   type Place,
   type Row,
   type Sort,
-  type Status,
+  type Choice,
   type ThumbnailSize,
   type View,
   deleteView,
@@ -37,10 +37,12 @@ import { chips, isActive, noFilters, sentTo } from "./filters";
 import { EmailListStore, saveInTurn } from "./list";
 import { emails, markedText, whyNot } from "./marks";
 import { MessageList } from "./MessageList";
-import { Navigation } from "./Navigation";
+import { History } from "./History";
+import { Navigation, type Page } from "./Navigation";
 import { Notice, type NoticeData } from "./Notice";
 import { Preview } from "./Preview";
 import { QueueBanner } from "./QueueBanner";
+import { RunStatus } from "./RunStatus";
 import { SelectionBar } from "./SelectionBar";
 import { Shortcuts } from "./Shortcuts";
 import { StatusLine } from "./StatusLine";
@@ -103,7 +105,8 @@ function useList(
 
 function Browsing({ state, saved }: { state: AppState; saved: Place }) {
   const account = state.account ?? "";
-  const [view, setView] = useState<View>("review");
+  const [page, setPage] = useState<Page>("review");
+  const view: View = page === "queue" ? "queue" : "review";
   const [filters, setFilters] = useState<Filters>({
     ...noFilters,
     ...saved.filters,
@@ -141,7 +144,9 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
   const [startAt, setStartAt] = useState(saved.first_email ?? null);
   const reviewPlace = useRef(startAt);
 
-  const indexVersion = `${state.totals?.messages}:${state.totals?.last_checked}`;
+  // Rows also change when a run starts, because its emails can't be marked, and when it ends.
+  const cleaning = state.run?.kind === "clean";
+  const indexVersion = `${state.totals?.messages}:${state.totals?.last_checked}:${cleaning}`;
   // The Queue always lists exactly what is queued, wherever it was marked.
   const store = useList(
     view,
@@ -164,10 +169,10 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     [filters],
   );
 
-  const changeView = (next: View) => {
-    if (next === view) return;
+  const changePage = (next: Page) => {
+    if (next === page) return;
     setStartAt(next === "review" ? reviewPlace.current : null);
-    setView(next);
+    setPage(next);
     setPreview(null);
   };
 
@@ -246,7 +251,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
         scroller.current?.focus({ preventScroll: true });
     });
 
-  const mark = async (ids: string[], status: Status) => {
+  const mark = async (ids: string[], status: Choice) => {
     try {
       const result = await store.mark(ids, status);
       const text = markedText(status, result);
@@ -266,13 +271,13 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     keepFocus();
   };
   /** Mark one email, if the mark can apply to it. Returns whether it can. */
-  const markRow = (row: Row, status: Status): boolean => {
+  const markRow = (row: Row, status: Choice): boolean => {
     const reason = whyNot(row, status);
     if (reason) say(reason);
     else void mark([row.id], status);
     return reason === null;
   };
-  const markSelected = (status: Status) => {
+  const markSelected = (status: Choice) => {
     void mark([...store.selected], status);
     store.clearSelection();
     keepFocus();
@@ -300,21 +305,22 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     if (row?.attachments[index]) setPreview({ row, index });
   };
 
-  useShortcuts(store, {
-    mark: (status) => {
+  const shortcuts = {
+    mark: (status: Choice) => {
       if (store.selected.size > 0) return markSelected(status);
       const row = store.row(store.current!);
       if (row && markRow(row, status)) store.move(1);
     },
     preview: openPreview,
-    openInGmail: (id) => {
+    openInGmail: (id: string) => {
       const row = store.row(id);
       if (row)
         window.open(gmailLink(account, row.thread_id), "_blank", "noopener");
     },
     search: () => searchBox.current?.focus(),
     help: () => setHelp(true),
-  });
+  };
+  useShortcuts(store, shortcuts, page !== "history");
 
   // Names to show in chips: people's and labels' names from the panels.
   const names = useMemo(() => {
@@ -323,7 +329,9 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
       found[c.value] = c.label;
     return found;
   }, [facets]);
+  const inHistory = page === "history";
   const inQueue = view === "queue";
+  const run = state.run ?? null;
   const active = inQueue ? [] : chips(filters, names);
   const total = store.order?.length ?? null;
 
@@ -349,7 +357,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
         inQueue
           ? null
           : () => {
-              changeView("queue");
+              changePage("queue");
             }
       }
       onDismiss={() => {
@@ -362,7 +370,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
   return (
     <div className="browse">
       <Header account={account}>
-        {!inQueue && (
+        {page === "review" && (
           <SearchField
             className="search"
             aria-label="Search people, subjects and file names"
@@ -390,17 +398,39 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
             </span>
           </div>
         )}
+        {!!state.savings?.emails && (
+          <div className="stat">
+            <span className="stat-label">Saved so far</span>
+            <span className="stat-value">
+              {size(state.savings.freed)}
+              {state.savings.in_trash > 0 &&
+                `, and ${size(state.savings.in_trash)} in Trash`}
+            </span>
+          </div>
+        )}
         <Shortcuts open={help} onOpen={setHelp} />
       </Header>
       <StatusLine state={state} />
+      <RunStatus
+        run={run}
+        brief={inQueue && cleaning}
+        ended={state.run_ended ?? null}
+        onHistory={() => changePage("history")}
+        onFailed={() => {
+          changeFilters({ ...noFilters, status: "failed" });
+          reviewPlace.current = null;
+          changePage("review");
+        }}
+      />
       <div className="workspace">
         <aside className="sidebar">
           <Navigation
-            view={view}
+            page={page}
             review={state.review ?? null}
-            onView={changeView}
+            savings={state.savings ?? null}
+            onPage={changePage}
           />
-          {!inQueue && (
+          {page === "review" && (
             <FilterPanels
               facets={facets}
               filters={filters}
@@ -426,7 +456,16 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
             />
           )}
         </aside>
-        <main className="list-pane">
+        {inHistory && state.savings && (
+          <main className="list-pane">
+            <History
+              account={account}
+              savings={state.savings}
+              busy={run !== null}
+            />
+          </main>
+        )}
+        <main className="list-pane" hidden={inHistory}>
           {store.selected.size > 0 ? (
             <SelectionBar
               count={store.selected.size}
@@ -488,8 +527,12 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
               </span>
             </div>
           )}
-          {inQueue && !!total && state.review && (
-            <QueueBanner queue={state.review.queue} />
+          {inQueue && (!!total || run?.kind === "clean") && state.review && (
+            <QueueBanner
+              queue={state.review.queue}
+              run={run?.kind === "clean" ? run : null}
+              allowed={state.runs_allowed ?? false}
+            />
           )}
           {active.length > 0 && (
             <div className="chips" role="group" aria-label="Active filters">
@@ -570,8 +613,7 @@ function Empty({
         <>
           <p className="big">Nothing is queued.</p>
           <p>
-            Mark emails Remove attachments or Downsize in Review, and they will
-            wait here.
+            Mark emails Remove attachments in Review, and they will wait here.
           </p>
         </>
       ) : filtered ? (

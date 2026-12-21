@@ -1,16 +1,20 @@
-import type { Review, View } from "../api/client";
-import { count } from "../format";
+import type { Review, Savings, View } from "../api/client";
+import { count, size } from "../format";
 import { toFree } from "./marks";
 
-/** The app's only navigation: Review, and the Queue card, which stands out when it has emails. */
+export type Page = View | "history";
+
+/** The app's only navigation: Review, the Queue card, which stands out when it has emails, and History. */
 export function Navigation({
-  view,
+  page,
   review,
-  onView,
+  savings,
+  onPage,
 }: {
-  view: View;
+  page: Page;
   review: Review | null;
-  onView: (view: View) => void;
+  savings: Savings | null;
+  onPage: (page: Page) => void;
 }) {
   const queue = review?.queue ?? { remove: 0, downsize: 0, frees: 0 };
   const queued = queue.remove + queue.downsize;
@@ -19,8 +23,8 @@ export function Navigation({
       <button
         type="button"
         className="nav-review"
-        aria-current={view === "review" ? "page" : undefined}
-        onClick={() => onView("review")}
+        aria-current={page === "review" ? "page" : undefined}
+        onClick={() => onPage("review")}
       >
         <span>Review</span>
         {review && (
@@ -30,8 +34,8 @@ export function Navigation({
       <button
         type="button"
         className={queued ? "nav-queue full" : "nav-queue"}
-        aria-current={view === "queue" ? "page" : undefined}
-        onClick={() => onView("queue")}
+        aria-current={page === "queue" ? "page" : undefined}
+        onClick={() => onPage("queue")}
       >
         <span className="nav-queue-top">
           <span>Queue</span>
@@ -40,8 +44,21 @@ export function Navigation({
         <span className="nav-queue-line">
           {queued ? capitalize(toFree(queue)) : "Nothing queued yet"}
         </span>
-        {queued > 0 && view !== "queue" && (
+        {queued > 0 && page !== "queue" && (
           <span className="nav-queue-line">Review and run →</span>
+        )}
+      </button>
+      <button
+        type="button"
+        className="nav-review"
+        aria-current={page === "history" ? "page" : undefined}
+        onClick={() => onPage("history")}
+      >
+        <span>History</span>
+        {!!savings?.emails && (
+          <span className="nav-count">
+            {size(savings.freed + savings.in_trash)} cleaned
+          </span>
         )}
       </button>
     </nav>

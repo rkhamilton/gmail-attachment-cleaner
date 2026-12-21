@@ -9,7 +9,7 @@ import {
 import {
   RequestFailed,
   type Row,
-  type Status,
+  type Choice,
   type Tile,
   attachmentUrl,
   gmailLink,
@@ -45,7 +45,7 @@ export function Preview({
   index: number;
   account: string;
   onIndex: (index: number) => void;
-  onMark: (status: Status) => void;
+  onMark: (status: Choice) => void;
   onClose: () => void;
   notice: ReactNode; // what the latest mark did: here, because nothing under the preview can be reached
 }) {

@@ -5,6 +5,7 @@ import {
   Modal,
   ModalOverlay,
 } from "react-aria-components";
+import { OFFERED } from "./marks";
 
 const SHORTCUTS: [string, string][] = [
   ["↑ ↓", "Move between emails"],
@@ -15,7 +16,9 @@ const SHORTCUTS: [string, string][] = [
   ["Esc", "Close the preview, or clear the selection"],
   ["K", "Mark Keep"],
   ["R", "Mark Remove attachments"],
-  ["D", "Mark Downsize"],
+  ...(OFFERED.includes("downsize")
+    ? [["D", "Mark Downsize"] as [string, string]]
+    : []),
   ["U", "Mark Unreviewed"],
   ["G", "Open in Gmail"],
   ["/", "Search"],
@@ -53,8 +56,8 @@ export function Shortcuts({
               ))}
             </dl>
             <p className="hint">
-              K, R, D and U mark every selected email, or the current one if
-              none is selected.
+              K, R and U mark every selected email, or the current one if none
+              is selected.
             </p>
             <Button onPress={() => onOpen(false)}>Close</Button>
           </Dialog>

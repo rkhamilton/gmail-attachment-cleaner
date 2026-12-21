@@ -413,6 +413,10 @@ div.problem p {
   flex-direction: column;
 }
 
+.list-pane[hidden] {
+  display: none;
+}
+
 .list-scroll {
   flex: 1;
   min-height: 0;
@@ -684,6 +688,213 @@ div.problem p {
   color: var(--muted);
 }
 
+/* A run's progress, on every page */
+
+.run-status {
+  border-bottom: 1px solid var(--line);
+  background: white;
+  font-size: 0.9rem;
+}
+
+.run-status p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0.4rem 1.5rem;
+}
+
+.run-status.ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  background: #eef6f1;
+}
+
+.run-actions {
+  display: flex;
+  gap: 1rem;
+  padding: 0 1.5rem 0 0;
+}
+
+.run-status.ended .run-actions {
+  padding: 0.4rem 1.5rem 0.4rem 0;
+}
+
+.run-bar {
+  height: 4px;
+  background: #e4e4e7;
+}
+
+.run-bar > div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+
+.react-aria-Modal.confirm {
+  max-width: 36rem;
+}
+
+.confirm ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.confirm li {
+  margin-bottom: 0.6rem;
+}
+
+/* History */
+
+.history {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.history h1 {
+  font-size: 1.35rem;
+}
+
+.savings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+}
+
+.savings > div {
+  flex: 1 1 11rem;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid #dde2e9;
+  border-radius: 12px;
+  background: white;
+}
+
+.savings dt {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.savings dd {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+.runs,
+.run-emails {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.run {
+  margin-bottom: 0.6rem;
+  padding: 0.6rem 1rem;
+  border: 1px solid #dde2e9;
+  border-radius: 12px;
+  background: white;
+}
+
+.run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.25rem;
+  min-height: 2.3rem;
+}
+
+.run-open {
+  flex: 1 1 14rem;
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.3rem 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font-weight: 600;
+}
+
+.run-size {
+  min-width: 4.5rem;
+  text-align: right;
+  font-weight: 600;
+}
+
+.run button:not(.run-open, .link-button) {
+  padding: 0.25rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.badge-run-trash {
+  background: #fff1d6;
+  color: #7a4a00;
+}
+
+.badge-run-freed {
+  background: #e3f3ec;
+  color: #17613f;
+}
+
+.badge-run-undone {
+  background: #ececef;
+  color: #3b3b3b;
+}
+
+.run-emails li {
+  padding: 0.5rem 0;
+  border-top: 1px solid #e6e9ee;
+}
+
+.run-emails p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.run-email {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.run-email a {
+  flex: none;
+  color: var(--accent);
+  font-size: 0.85rem;
+}
+
+.run-email-who {
+  flex: 0 1 10rem;
+  font-weight: 600;
+}
+
+.run-email-subject {
+  flex: 1 1 10rem;
+}
+
+.run-email-who,
+.run-email-subject {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.run-email-date,
+.run-email-state {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.row-problem {
+  color: var(--problem);
+}
+
 /* The list */
 
 /* The selection bar takes the place of the list's head at the same height, so the list never moves. */
@@ -930,6 +1141,11 @@ button:disabled {
 .mark-remove,
 .badge-remove {
   color: #9a3d0b;
+}
+
+.badge-failed {
+  background: #fde4e4;
+  color: #a01d1d;
 }
 
 .mark-downsize,
@@ -1407,7 +1623,8 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fill {
+  .fill,
+  .run-bar > div {
     transition: none;
   }
 }

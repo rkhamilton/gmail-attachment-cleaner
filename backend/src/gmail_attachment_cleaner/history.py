@@ -8,7 +8,8 @@ from sqlalchemy import Engine, case, func, select
 from sqlalchemy.orm import Session
 
 from .database import Cleaned, Run
-from .runner import IN_PROGRESS, End, Reason, State
+from .marks import Reason
+from .runner import IN_PROGRESS, End, State
 
 KEPT_IN_TRASH = timedelta(days=30)  # then Gmail deletes it for good
 MOST_EMAILS = 100  # in one request

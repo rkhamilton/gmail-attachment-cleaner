@@ -145,11 +145,13 @@ test("the queue holds exactly what was queued, and decisions survive reopening",
   page,
 }) => {
   await openApp(page);
-  await rowAt(page, 0).getByRole("button", { name: "Downsize" }).click();
+  await rowAt(page, 0)
+    .getByRole("button", { name: "Remove attachments" })
+    .click();
   await rowAt(page, 1)
     .getByRole("button", { name: "Remove attachments" })
     .click();
-  await expect(page.getByText(/The queue has 3 emails, about/)).toBeVisible();
+  await expect(page.getByText(/The queue has 3 emails, /)).toBeVisible();
   await page.getByRole("button", { name: "View queue" }).click();
   await expect(page.locator("article")).toHaveCount(3);
   await expect(page.getByRole("searchbox")).toHaveCount(0);
@@ -167,6 +169,50 @@ test("the queue holds exactly what was queued, and decisions survive reopening",
   await page.reload();
   await expect(page.locator(".list-summary")).toContainText("2,992 emails");
   await progress(page, "8");
+});
+
+test("run the queue, see it in History, and undo it", async ({ page }) => {
+  await openApp(page);
+  await page.getByRole("button", { name: /^Queue/ }).click();
+  await expect(page.locator("article")).toHaveCount(3);
+  const first = page.locator("article").first();
+  await first.getByRole("button", { name: "See result" }).click();
+  await expect(first.getByText(/Attachments removed:/)).toBeVisible();
+  await page.screenshot({ path: "test-results/result.png" });
+
+  await page.getByRole("button", { name: "Run queue" }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await page.screenshot({ path: "test-results/confirm.png" });
+  await page.getByRole("button", { name: "Clean 3 emails" }).click();
+  await expect(page.getByRole("progressbar")).toBeVisible();
+  await page.screenshot({ path: "test-results/running.png" });
+  await expect(page.getByText(/^Cleaned 3 emails\./)).toBeVisible();
+  await expect(page.getByText("Nothing is queued.")).toBeVisible();
+  await progress(page, "8"); // cleaned emails still count
+
+  await page.getByRole("button", { name: "View history" }).click();
+  await page.locator(".run-open").click();
+  await expect(page.locator(".run-emails li")).toHaveCount(3);
+  await page.screenshot({ path: "test-results/history.png" });
+  await page
+    .getByRole("button", { name: /^Undo “/ })
+    .first()
+    .click();
+  await expect(
+    page.getByText("Put back 1 email, with attachments."),
+  ).toBeVisible();
+  await expect(page.locator(".run-email-state")).toHaveText("Undone");
+  await page.getByRole("button", { name: "Undo run" }).click();
+  await page.getByRole("button", { name: "Put back" }).click();
+  await expect(
+    page.getByText("Put back 2 emails, with attachments."),
+  ).toBeVisible();
+  await expect(page.locator(".run").getByText("Undone").first()).toBeVisible();
+
+  // A scan follows by itself, and the emails can be reviewed again.
+  await page.getByRole("button", { name: /^Review/ }).click();
+  await expect(page.locator(".list-summary")).toContainText("2,995 emails");
+  await progress(page, "5");
 });
 
 test("on a narrow screen the list still scrolls by itself, with few rows in the page", async ({

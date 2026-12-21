@@ -443,7 +443,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Place-Output"
+                  "$ref": "#/components/schemas/Place"
                 }
               }
             }
@@ -457,7 +457,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Place-Input"
+                "$ref": "#/components/schemas/Place"
               }
             }
           },
@@ -1236,7 +1236,7 @@
       "FacetsRequest": {
         "properties": {
           "filters": {
-            "$ref": "#/components/schemas/Filters-Input",
+            "$ref": "#/components/schemas/Filters",
             "default": {
               "status": "unreviewed",
               "who": [],
@@ -1296,7 +1296,7 @@
         "required": ["name", "size"],
         "title": "File"
       },
-      "Filters-Input": {
+      "Filters": {
         "properties": {
           "status": {
             "$ref": "#/components/schemas/StatusFilter",
@@ -1330,72 +1330,7 @@
           },
           "kinds": {
             "items": {
-              "$ref": "#/components/schemas/Kind-Input"
-            },
-            "type": "array",
-            "title": "Kinds",
-            "default": []
-          },
-          "sizes": {
-            "items": {
-              "$ref": "#/components/schemas/SizeRange"
-            },
-            "type": "array",
-            "title": "Sizes",
-            "default": []
-          },
-          "labels": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Labels",
-            "default": []
-          },
-          "search": {
-            "type": "string",
-            "title": "Search",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "title": "Filters"
-      },
-      "Filters-Output": {
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/StatusFilter",
-            "default": "unreviewed"
-          },
-          "who": {
-            "items": {
-              "$ref": "#/components/schemas/Who"
-            },
-            "type": "array",
-            "title": "Who",
-            "default": []
-          },
-          "people": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "People",
-            "default": []
-          },
-          "period": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Period"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "kinds": {
-            "items": {
-              "$ref": "#/components/schemas/gmail_attachment_cleaner__database__Kind"
+              "$ref": "#/components/schemas/Kind"
             },
             "type": "array",
             "title": "Kinds",
@@ -1474,7 +1409,7 @@
         "type": "object",
         "title": "KeyResult"
       },
-      "Kind-Input": {
+      "Kind": {
         "type": "string",
         "enum": ["picture", "video", "document", "other"]
       },
@@ -1487,7 +1422,7 @@
             "default": "review"
           },
           "filters": {
-            "$ref": "#/components/schemas/Filters-Input",
+            "$ref": "#/components/schemas/Filters",
             "default": {
               "status": "unreviewed",
               "who": [],
@@ -1590,7 +1525,7 @@
             "title": "Name"
           },
           "filters": {
-            "$ref": "#/components/schemas/Filters-Output"
+            "$ref": "#/components/schemas/Filters"
           }
         },
         "type": "object",
@@ -1623,7 +1558,7 @@
             "title": "Name"
           },
           "filters": {
-            "$ref": "#/components/schemas/Filters-Input"
+            "$ref": "#/components/schemas/Filters"
           }
         },
         "type": "object",
@@ -1816,59 +1751,21 @@
         "required": ["name", "address"],
         "title": "Person"
       },
-      "Place-Input": {
-        "properties": {
-          "filters": {
-            "$ref": "#/components/schemas/Filters-Input",
-            "default": {
-              "status": "unreviewed",
-              "who": [],
-              "people": [],
-              "kinds": [],
-              "sizes": [],
-              "labels": [],
-              "search": ""
-            }
-          },
-          "sort": {
-            "$ref": "#/components/schemas/Sort",
-            "default": "biggest"
-          },
-          "thumbnail_size": {
-            "$ref": "#/components/schemas/ThumbnailSize",
-            "default": "medium"
-          },
-          "first_email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Email"
-          },
-          "year": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Year"
-          }
-        },
-        "type": "object",
-        "title": "Place",
-        "description": "Where the person was, restored when the app opens."
+      "Phase": {
+        "type": "string",
+        "enum": [
+          "counting",
+          "checking",
+          "offline",
+          "all_mail_hidden",
+          "failed",
+          "paused"
+        ]
       },
-      "Place-Output": {
+      "Place": {
         "properties": {
           "filters": {
-            "$ref": "#/components/schemas/Filters-Output",
+            "$ref": "#/components/schemas/Filters",
             "default": {
               "status": "unreviewed",
               "who": [],
@@ -2093,13 +1990,12 @@
           "problem": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/Reason"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Problem"
+            ]
           },
           "cannot": {
             "anyOf": [
@@ -2173,7 +2069,7 @@
       "RunEnded": {
         "properties": {
           "kind": {
-            "$ref": "#/components/schemas/gmail_attachment_cleaner__runner__Kind"
+            "$ref": "#/components/schemas/RunKind"
           },
           "ended": {
             "$ref": "#/components/schemas/End"
@@ -2200,10 +2096,18 @@
         "title": "RunEnded",
         "description": "How the latest run or undo ended, until the person has seen it."
       },
+      "RunKind": {
+        "type": "string",
+        "enum": ["clean", "undo"]
+      },
+      "RunPhase": {
+        "type": "string",
+        "enum": ["working", "paused", "offline"]
+      },
       "RunProgress": {
         "properties": {
           "kind": {
-            "$ref": "#/components/schemas/gmail_attachment_cleaner__runner__Kind"
+            "$ref": "#/components/schemas/RunKind"
           },
           "done": {
             "type": "integer",
@@ -2218,7 +2122,7 @@
             "title": "Total"
           },
           "phase": {
-            "$ref": "#/components/schemas/gmail_attachment_cleaner__runner__Phase",
+            "$ref": "#/components/schemas/RunPhase",
             "default": "working"
           },
           "stopping": {
@@ -2280,7 +2184,7 @@
       "ScanProgress": {
         "properties": {
           "phase": {
-            "$ref": "#/components/schemas/gmail_attachment_cleaner__scan__Phase"
+            "$ref": "#/components/schemas/Phase"
           },
           "checked": {
             "type": "integer",
@@ -2380,7 +2284,7 @@
             "title": "Content Type"
           },
           "kind": {
-            "$ref": "#/components/schemas/gmail_attachment_cleaner__database__Kind"
+            "$ref": "#/components/schemas/Kind"
           },
           "size": {
             "type": "integer",
@@ -2541,29 +2445,6 @@
         "type": "object",
         "title": "Window",
         "description": "The emails to fetch for, most wanted first in each group.\n\nThe limits keep any request from the interface to a few screens, never a whole mailbox."
-      },
-      "gmail_attachment_cleaner__database__Kind": {
-        "type": "string",
-        "enum": ["picture", "video", "document", "other"]
-      },
-      "gmail_attachment_cleaner__runner__Kind": {
-        "type": "string",
-        "enum": ["clean", "undo"]
-      },
-      "gmail_attachment_cleaner__runner__Phase": {
-        "type": "string",
-        "enum": ["working", "paused", "offline"]
-      },
-      "gmail_attachment_cleaner__scan__Phase": {
-        "type": "string",
-        "enum": [
-          "counting",
-          "checking",
-          "offline",
-          "all_mail_hidden",
-          "failed",
-          "paused"
-        ]
       },
       "Preview": {
         "description": "What a row gained from Gmail.",

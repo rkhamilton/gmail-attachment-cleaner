@@ -5,7 +5,7 @@ import {
   type Preview,
   type Row,
   type Sort,
-  type Status,
+  type Choice,
   type View,
   type Window,
   getConversation,
@@ -422,7 +422,7 @@ export class EmailListStore {
   // Marking
 
   /** Mark emails and show what changed. Throws if it couldn't be saved. */
-  async mark(ids: string[], status: Status): Promise<Marked> {
+  async mark(ids: string[], status: Choice): Promise<Marked> {
     const save = saveInTurn(() => markEmails(ids, status));
     if (this.view === "review") {
       // Before it's saved, so that a list asked for meanwhile keeps them.

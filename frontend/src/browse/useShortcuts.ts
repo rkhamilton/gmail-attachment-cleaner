@@ -1,17 +1,20 @@
 import { useEffect, useRef } from "react";
-import type { Status } from "../api/client";
+import type { Choice } from "../api/client";
 import type { EmailListStore } from "./list";
+import { OFFERED } from "./marks";
 
-export const MARK_KEYS: Record<string, Status> = {
-  k: "keep",
-  r: "remove",
-  d: "downsize",
-  u: "unreviewed",
-};
+export const MARK_KEYS: Record<string, Choice> = Object.fromEntries(
+  Object.entries({
+    k: "keep",
+    r: "remove",
+    d: "downsize",
+    u: "unreviewed",
+  } as const).filter(([, mark]) => OFFERED.includes(mark)),
+);
 
 interface Actions {
   /** Mark the selection, or else the current row, then move to the next. */
-  mark: (status: Status) => void;
+  mark: (status: Choice) => void;
   preview: (id: string, attachment: number) => void;
   openInGmail: (id: string) => void;
   search: () => void;
@@ -19,13 +22,18 @@ interface Actions {
 }
 
 /** The list's keyboard controls. They work wherever the focus is, except while typing or in a dialog. */
-export function useShortcuts(store: EmailListStore, actions: Actions) {
+export function useShortcuts(
+  store: EmailListStore,
+  actions: Actions,
+  enabled: boolean, // false where the list isn't shown
+) {
   const latest = useRef(actions);
   useEffect(() => {
     latest.current = actions;
   });
 
   useEffect(() => {
+    if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey) return;
       if (event.altKey || isTyping(event.target) || isDialogOpen()) return;
@@ -33,7 +41,7 @@ export function useShortcuts(store: EmailListStore, actions: Actions) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [store]);
+  }, [store, enabled]);
 }
 
 /** Returns whether the key was one of ours. */

@@ -103,6 +103,7 @@ def mailbox(count: int) -> FakeGmail:
                 contents[uid][attachment.part] = stored(b"%PDF-1.4 a test file")
         if uid % 25 == 0:  # the reply repeats the files of the message before it
             messages[-1].attachments = list(messages[-2].attachments)
+            messages[-1].size = messages[-2].size
             contents[uid] = {**contents[uid - 1], "1": contents[uid]["1"]}
     gmail = FakeGmail(messages)
     gmail.contents = contents
@@ -126,6 +127,7 @@ def main() -> None:
     storage = Storage(Path(tempfile.mkdtemp(prefix="gac-e2e-")))
     if args.signed_in:
         gmail = mailbox(3000)
+        gmail.on_request = lambda name, request: time.sleep(0.15)  # slow enough to see progress
         signed_in(storage)
     else:
         gmail = FakeGmail([message(uid, attachments=1 + uid % 3, size=1_000_000) for uid in range(1, 1501)])

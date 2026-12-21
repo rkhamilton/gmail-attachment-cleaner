@@ -1,8 +1,6 @@
-import type { Status } from "../api/client";
+import type { Choice } from "../api/client";
 import { count as number, size as bytes } from "../format";
-import { STATUS_NAMES } from "./marks";
-
-const STATUSES: Status[] = ["keep", "remove", "downsize", "unreviewed"];
+import { OFFERED, STATUS_NAMES } from "./marks";
 
 /** Marks everything selected. It takes the place of the list's head while anything is selected. */
 export function SelectionBar({
@@ -13,7 +11,7 @@ export function SelectionBar({
 }: {
   count: number;
   size: number;
-  onMark: (status: Status) => void;
+  onMark: (status: Choice) => void;
   onClear: () => void;
 }) {
   return (
@@ -21,7 +19,7 @@ export function SelectionBar({
       <span className="selection-count" aria-live="polite">
         {number(count)} selected, {bytes(size)}
       </span>
-      {STATUSES.map((status) => (
+      {OFFERED.map((status) => (
         <button key={status} type="button" onClick={() => onMark(status)}>
           {STATUS_NAMES[status]}
         </button>

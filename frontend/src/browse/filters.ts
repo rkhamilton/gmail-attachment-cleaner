@@ -79,7 +79,9 @@ export function chips(filters: Filters, names: Record<string, string>): Chip[] {
   if (filters.status !== "unreviewed")
     result.push({
       key: "status",
-      label: filters.status === "keep" ? "Marked Keep" : "Any status",
+      label: { keep: "Marked Keep", failed: "Failed", all: "Any status" }[
+        filters.status ?? "all"
+      ],
       remove: (f) => ({ ...f, status: "unreviewed" }),
     });
   for (const who of filters.who ?? [])

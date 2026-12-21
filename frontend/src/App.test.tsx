@@ -12,6 +12,7 @@ const firstRun: AppState = {
   sign_in_problem: null,
   scan: null,
   totals: null,
+  runs_allowed: false,
 };
 
 function show(state: Partial<AppState>) {

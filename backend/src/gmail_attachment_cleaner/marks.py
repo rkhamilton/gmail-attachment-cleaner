@@ -20,6 +20,18 @@ type Choice = Literal["unreviewed", "keep", "remove", "downsize"]  # what a pers
 type Status = Literal["unreviewed", "keep", "remove", "downsize", "failed"]  # failed: by a run
 
 QUEUED: tuple[Mark, ...] = ("remove", "downsize")
+# Why a run couldn't clean an email.
+type Reason = Literal[
+    "signed",  # or encrypted
+    "draft",
+    "nothing",  # no attachments to remove
+    "changed",  # Gmail describes it differently from the index
+    "date",  # its Date header isn't when Gmail says it arrived, so a copy would move
+    "unreadable",
+    "refused",  # Gmail wouldn't take the copy
+    "check",  # the copy didn't match
+    "unexpected",
+]
 SHRINKABLE = ("picture", "video")  # kinds of attachment Downsize can do something with
 DOWNSIZE_READY = False  # Downsize isn't offered until stage 5 builds it
 

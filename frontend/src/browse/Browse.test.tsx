@@ -5,10 +5,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import type {
   AppState,
+  Choice,
   Count,
   Facets,
   Filters,
   ListRequest,
+  PastEmail,
+  PastRun,
   Place,
   Row,
   Status,
@@ -28,6 +31,7 @@ const browsing: AppState = {
     last_checked: new Date().toISOString(),
   },
   paused_until: null,
+  runs_allowed: true,
 };
 
 function tile(id: number, overrides: Partial<Tile> = {}): Tile {
@@ -59,7 +63,9 @@ function row(n: number, overrides: Partial<Row> = {}): Row {
     attachments: [tile(n * 10), tile(n * 10 + 1)],
     conversation: 0,
     status: "unreviewed",
-    marks: ["keep", "remove", "downsize"],
+    problem: null,
+    cannot: null,
+    marks: ["keep", "remove"],
     frees: null,
     ...overrides,
   };
@@ -124,6 +130,12 @@ class FakeServer {
     year: null,
   };
   others: Row[] = []; // in conversations, but not matching any list
+  runs: PastRun[] = [];
+  past: PastEmail[] = []; // in every run, two at a time
+  result: { text: string | null; problem: string | null } = {
+    text: "Dear Pat,\n\n[Attachments removed:\nphoto10.jpg (2.4 MB)]",
+    problem: null,
+  };
   private before: Row[] = [];
   asked: { path: string; method: string; body: unknown }[] = [];
 
@@ -159,10 +171,12 @@ class FakeServer {
     if (path === "/api/views") return json([]);
     if (path === "/api/facets") {
       const { filters } = body as { filters: Filters };
-      const status = (["unreviewed", "keep", "all"] as const).map((value) => {
-        const shown = this.matching({ ...filters, status: value });
-        return count(value, value, shown.length, total(shown));
-      });
+      const status = (["unreviewed", "keep", "failed", "all"] as const).map(
+        (value) => {
+          const shown = this.matching({ ...filters, status: value });
+          return count(value, value, shown.length, total(shown));
+        },
+      );
       return json({ ...facets, status });
     }
     if (path === "/api/list") {
@@ -192,7 +206,7 @@ class FakeServer {
       );
     }
     if (path === "/api/marks") {
-      const { ids, status } = body as { ids: string[]; status: Status };
+      const { ids, status } = body as { ids: string[]; status: Choice };
       this.before = structuredClone(this.rows);
       let marked = 0;
       for (const r of [...this.rows, ...this.others]) {
@@ -205,7 +219,9 @@ class FakeServer {
       return json({
         marked,
         drafts: 0,
-        nothing_to_downsize: ids.length - marked,
+        signed: ids.length - marked,
+        running: 0,
+        nothing_to_downsize: 0,
         undo: marked ? 7 : null,
         queue: this.queue(),
       });
@@ -218,16 +234,32 @@ class FakeServer {
       return new Response(null, { status: 204 });
     if (path.startsWith("/api/attachments/"))
       return new Response("picture", { status: 200 });
+    if (path === "/api/runs" && method === "GET") return json(this.runs);
+    if (/^\/api\/runs\/\d+\/emails/.test(path)) {
+      const offset = Number(path.split("offset=")[1]);
+      return json({
+        emails: this.past.slice(offset, offset + 2),
+        more: this.past.length > offset + 2,
+      });
+    }
+    if (path.endsWith("/result")) return json(this.result);
     if (path.startsWith("/api/messages/"))
       return json({ text: "Dear Pat,\n\nThe photos from Sunday." });
     return new Response(null, { status: 204 });
   }
 
+  /** What was asked of the server that changes something, other than marks and saved places. */
+  actions(): string[] {
+    return this.asked
+      .filter((a) => a.method === "POST" && /runs|cleaned/.test(a.path))
+      .map((a) => a.path);
+  }
+
   /** The emails sent to be marked, by each mark. */
-  marks(): { ids: string[]; status: Status }[] {
+  marks(): { ids: string[]; status: Choice }[] {
     return this.asked
       .filter((a) => a.path === "/api/marks")
-      .map((a) => a.body as { ids: string[]; status: Status });
+      .map((a) => a.body as { ids: string[]; status: Choice });
   }
 
   /** The state the app would send now. */
@@ -697,40 +729,41 @@ describe("marking", () => {
 
   it("names the queue and its new total", async () => {
     await open();
-    await user.click(markOf(1, "Downsize"));
+    await user.click(markOf(1, "Remove attachments"));
     expect(
       await screen.findByText(
-        "Added to the queue: Downsize. The queue has 1 email, about 1 MB to free.",
+        "Added to the queue: Remove attachments. The queue has 1 email, 1 MB to free.",
       ),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "View queue" })).toBeVisible();
   });
 
   it("says why a mark can't apply, and marks nothing", async () => {
-    server.rows[0].marks = ["keep", "remove"];
+    server.rows[0].marks = ["keep"];
+    server.rows[0].cannot = "signed";
     await open();
-    const downsize = markOf(1, "Downsize");
-    expect(downsize).toHaveAttribute("aria-disabled", "true");
-    await user.click(downsize);
+    const remove = markOf(1, "Remove attachments");
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    await user.click(remove);
     expect(
-      screen.getByText("This email has no pictures or videos to downsize."),
+      screen.getByText(/^This email is signed or encrypted/),
     ).toBeVisible();
     expect(server.marks()).toEqual([]);
   });
 
   it("says how many of a selection were skipped", async () => {
-    server.rows[0].marks = ["keep", "remove"];
+    server.rows[0].marks = ["keep"];
     await open();
     await user.click(screen.getByRole("button", { name: "Select all" }));
     await user.click(
       within(screen.getByRole("region", { name: "Selection" })).getByRole(
         "button",
-        { name: "Downsize" },
+        { name: "Remove attachments" },
       ),
     );
     expect(
       await screen.findByText(
-        /Added 2 emails to the queue.*1 has no pictures or videos and was left as it was\./,
+        /Added 2 emails to the queue.*1 is signed or encrypted and was left as it was\./,
       ),
     ).toBeVisible();
   });
@@ -783,11 +816,12 @@ describe("selecting", () => {
 
 describe("messages after a mark", () => {
   it("still offer Undo for the last mark after one that can't apply", async () => {
-    server.rows[1].marks = ["keep", "remove"];
+    server.rows[1].marks = ["keep"];
+    server.rows[1].cannot = "draft";
     await open();
     await user.click(markOf(1, "Keep"));
     await screen.findByText("Marked Keep.");
-    await user.click(markOf(2, "Downsize"));
+    await user.click(markOf(2, "Remove attachments"));
     await user.click(
       screen.getByRole("button", { name: "Undo the last mark" }),
     );
@@ -915,9 +949,9 @@ describe("keyboard", () => {
     expect(screen.queryByText(/selected/)).toBeNull();
     await user.keyboard(" ");
     expect(check(2)).toBeChecked();
-    await user.keyboard("d");
+    await user.keyboard("r");
     await waitFor(() =>
-      expect(server.marks()).toEqual([{ ids: ["m2"], status: "downsize" }]),
+      expect(server.marks()).toEqual([{ ids: ["m2"], status: "remove" }]),
     );
   });
 
@@ -948,7 +982,7 @@ describe("keyboard", () => {
 
   it("does nothing with Ctrl or Cmd, which belong to the browser", async () => {
     await open();
-    await user.keyboard("{ArrowDown}{Meta>}r{/Meta}{Control>}d{/Control}");
+    await user.keyboard("{ArrowDown}{Meta>}r{/Meta}{Control>}k{/Control}");
     expect(server.marks()).toEqual([]);
   });
 
@@ -959,6 +993,255 @@ describe("keyboard", () => {
       await screen.findByRole("heading", { name: "Keyboard shortcuts" }),
     ).toBeVisible();
     await user.keyboard("k");
+    expect(server.marks()).toEqual([]);
+  });
+});
+
+describe("Downsize, which isn't built yet", () => {
+  it("is offered nowhere", async () => {
+    await open();
+    await user.click(check(1));
+    expect(screen.queryByRole("button", { name: "Downsize" })).toBeNull();
+    await user.keyboard("{Escape}{ArrowDown}d");
+    expect(server.marks()).toEqual([]);
+    await user.keyboard("?");
+    await screen.findByRole("heading", { name: "Keyboard shortcuts" });
+    expect(screen.queryByText(/downsize/i)).toBeNull();
+  });
+});
+
+const running = {
+  kind: "clean" as const,
+  done: 38,
+  failed: 0,
+  total: 212,
+  phase: "working" as const,
+  stopping: false,
+  seconds_left: 300,
+  retry_at: null,
+};
+const ended = {
+  kind: "clean" as const,
+  ended: "finished" as const,
+  done: 2,
+  failed: 0,
+  left: 0,
+  size: 5_000_000,
+};
+const send = (state: Partial<AppState>) =>
+  act(() => FakeEventSource.send({ ...server.state(), ...state }));
+
+describe("running the queue", () => {
+  async function openQueue(state: Partial<AppState> = {}) {
+    server.rows = plainRows(3);
+    server.rows[0].status = server.rows[1].status = "remove";
+    render(<App />);
+    send(state);
+    await screen.findByText("Subject 3");
+    await user.click(screen.getByRole("button", { name: /^Queue/ }));
+    await screen.findByText("Subject 1");
+  }
+
+  it("shows what an email will say, and nothing is changed", async () => {
+    await openQueue();
+    await user.click(
+      within(article(1)).getByRole("button", { name: "See result" }),
+    );
+    expect(await screen.findByText(/Attachments removed:/)).toBeVisible();
+    expect(server.actions()).toEqual([]);
+  });
+
+  it("shows why an email can't be cleaned instead of its result", async () => {
+    server.result = { text: null, problem: "nothing" };
+    await openQueue();
+    await user.click(
+      within(article(1)).getByRole("button", { name: "See result" }),
+    );
+    expect(
+      await screen.findByText(
+        "This email can't be cleaned. It has no attachments to remove.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("asks first, and says the attachments aren't saved", async () => {
+    await openQueue();
+    await user.click(screen.getByRole("button", { name: "Run queue" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Remove the attachments from 2 emails?");
+    expect(dialog).toHaveTextContent("aren't saved to this computer");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(server.actions()).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Run queue" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Clean 2 emails" }),
+    );
+    await waitFor(() => expect(server.actions()).toEqual(["/api/runs"]));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("says so when the run couldn't be started", async () => {
+    await openQueue();
+    await user.click(screen.getByRole("button", { name: "Run queue" }));
+    fetchMock.mockRejectedValue(new Error("stopped"));
+    await user.click(
+      await screen.findByRole("button", { name: "Clean 2 emails" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "couldn't be started",
+    );
+  });
+
+  it("can't be started before it's allowed", async () => {
+    await openQueue({ runs_allowed: false });
+    expect(screen.getByRole("button", { name: /^Run queue/ })).toBeDisabled();
+  });
+
+  it("shows its progress on every page, and can be stopped", async () => {
+    await open(server.state());
+    send({ run: running });
+    expect(
+      screen.getByText("Cleaned 38 of 212. About 5 minutes left."),
+    ).toBeVisible();
+    expect(screen.getByRole("progressbar")).toHaveAttribute(
+      "aria-valuenow",
+      "38",
+    );
+    await user.click(screen.getByRole("button", { name: "Stop the run" }));
+    expect(server.actions()).toEqual(["/api/runs/stop"]);
+    send({ run: { ...running, stopping: true } });
+    expect(screen.queryByRole("button", { name: "Stop the run" })).toBeNull();
+    expect(screen.getByText(/Finishing the email in progress/)).toBeVisible();
+  });
+
+  it("fetches the rows again when it starts, as its emails can't be marked now", async () => {
+    await openQueue();
+    server.rows[0].cannot = "running";
+    server.rows[0].marks = [];
+    send({ run: running });
+    expect(screen.getAllByText(/^Cleaned 38 of 212/)).toHaveLength(1);
+    await waitFor(() =>
+      expect(markOf(1, "Keep")).toHaveAttribute("aria-disabled", "true"),
+    );
+    await user.click(markOf(1, "Keep"));
+    expect(screen.getByText("This email is being cleaned now.")).toBeVisible();
+    expect(server.marks()).toEqual([]);
+  });
+
+  it("explains a wait asked for by Google", async () => {
+    await open(server.state());
+    const retry_at = new Date(Date.now() + 1000).toISOString();
+    send({ run: { ...running, phase: "paused", retry_at } });
+    expect(
+      screen.getByText(/To keep your account safe, it carries on by itself/),
+    ).toBeVisible();
+  });
+
+  it("says how it ended until that's dismissed, and leads to the failed emails", async () => {
+    server.rows[1].status = "failed";
+    server.rows[1].problem = "check";
+    await open(server.state());
+    send({ run_ended: { ...ended, failed: 1 } });
+    expect(screen.getByText(/^Cleaned 2 emails\. 1 email/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(server.actions()).toEqual(["/api/runs/seen"]);
+
+    await user.click(
+      screen.getByRole("button", { name: "Show failed emails" }),
+    );
+    await waitFor(() => expect(server.lastFilters().status).toBe("failed"));
+    expect(
+      await screen.findByText(/Couldn't be cleaned\. The cleaned copy didn't/),
+    ).toBeVisible();
+  });
+});
+
+describe("history", () => {
+  const savings = {
+    freed: 1_000_000,
+    in_trash: 5_000_000,
+    emails: 3,
+    runs: 1,
+  };
+
+  function pastEmail(id: number, overrides: Partial<PastEmail> = {}) {
+    return {
+      id,
+      state: "cleaned" as const,
+      reason: null,
+      thread_id: `t${id}`,
+      date: "2019-03-14T12:00:00Z",
+      sender_name: `Sender ${id}`,
+      sender_address: `s${id}@example.com`,
+      subject: `Past ${id}`,
+      files: [{ name: `old${id}.jpg`, size: 2_000_000 }],
+      size: 2_000_000,
+      undo_until: "2019-04-14T12:00:00Z",
+      ...overrides,
+    };
+  }
+
+  async function openHistory(state: Partial<AppState> = {}) {
+    server.runs = [
+      {
+        id: 4,
+        started_at: "2019-03-15T12:00:00Z",
+        ended: "finished",
+        cleaned: 3,
+        failed: 1,
+        in_trash: 2,
+        undone: 0,
+        size: 6_000_000,
+      },
+    ];
+    server.past = [
+      pastEmail(1, { state: "failed", reason: "date", undo_until: null }),
+      pastEmail(2),
+      pastEmail(3, { state: "freed", undo_until: null }),
+    ];
+    render(<App />);
+    send({ savings, ...state });
+    await screen.findByText("Subject 1");
+    await user.click(screen.getByRole("button", { name: /^History/ }));
+    await screen.findByText(/^3 emails cleaned/);
+  }
+
+  it("lists a run's emails, with what was removed and what failed", async () => {
+    await openHistory();
+    await user.click(
+      screen.getByRole("button", { expanded: false, name: /2019/ }),
+    );
+    expect(await screen.findByText("Removed old2.jpg (2 MB)")).toBeVisible();
+    expect(screen.getByText(/^Its date doesn't match/)).toBeVisible();
+    expect(screen.queryByText("Past 3")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show more" }));
+    expect(await screen.findByText("Past 3")).toBeVisible();
+    // Only an original still in Trash can be put back.
+    expect(screen.getAllByRole("button", { name: /^Undo “/ })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Undo “Past 2”" }));
+    expect(server.actions()).toEqual(["/api/cleaned/2/undo"]);
+  });
+
+  it("asks before undoing a whole run", async () => {
+    await openHistory();
+    await user.click(screen.getByRole("button", { name: "Undo run" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "Put back 2 emails?",
+    );
+    expect(server.actions()).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Put back" }));
+    expect(server.actions()).toEqual(["/api/runs/4/undo"]);
+  });
+
+  it("can't undo while a run is in progress", async () => {
+    await openHistory({ run: running });
+    expect(screen.getByRole("button", { name: "Undo run" })).toBeDisabled();
+  });
+
+  it("never marks emails in the list behind it", async () => {
+    await openHistory();
+    await user.keyboard("{ArrowDown}kr");
     expect(server.marks()).toEqual([]);
   });
 });

@@ -40,10 +40,10 @@ from .files import NotFound
 from .google import KeyProblem, KeyProblemCode, NetworkError, SignInExpired
 from .history import PastEmails, PastRun, emails, runs
 from .imap import AllMailHidden, Throttled
-from .marks import CantUndo, Choice, Marked
+from .marks import CantUndo, Choice, Marked, Reason
 from .previews import Preview, Window
 from .reader import OpenFailed, Paused, ReaderClosed
-from .runner import CantRun, Failure, Reason
+from .runner import CantRun, Failure
 
 COOKIE = "gac_session"
 KEEP_ALIVE = 25  # seconds between keep-alive comments on the event stream

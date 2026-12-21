@@ -27,7 +27,7 @@ from .database import Cleaned, Decision, Message, Run
 from .gmail import Gmail, Info, LimitReached, Refused
 from .google import NetworkError, SignInExpired
 from .imap import Outline, Section, Throttled
-from .marks import Marks
+from .marks import Marks, Reason
 from .reader import GmailReader, OpenFailed, Paused, Priority, ReaderClosed
 from .rebuild import MARKER, Built, CannotRebuild, sections, without_attachments
 from .scan import Cancelled, Turns
@@ -49,23 +49,12 @@ type State = Literal[
 ]
 IN_PROGRESS = ("adding", "added", "checked", "rejected", "undoing")
 
-type Reason = Literal[
-    "signed",  # or encrypted
-    "draft",
-    "nothing",  # no attachments to remove
-    "changed",  # Gmail describes it differently from the index
-    "date",  # its Date header isn't when Gmail says it arrived, so a copy would move
-    "unreadable",
-    "refused",  # Gmail wouldn't take the copy
-    "check",  # the copy didn't match
-    "unexpected",
-]
 # Failures that say something may be wrong with the app or Gmail, not with one email.
 SUSPICIOUS = {"unreadable", "refused", "check", "unexpected"}
 MOST_IN_A_ROW = 3  # of those, before a run stops
 
-type Kind = Literal["clean", "undo"]
-type Phase = Literal["working", "paused", "offline"]
+type RunKind = Literal["clean", "undo"]
+type RunPhase = Literal["working", "paused", "offline"]
 type End = Literal["finished", "stopped", "problem", "interrupted"]
 
 READ_AHEAD = 20  # emails whose text is read from Gmail in one request
@@ -82,11 +71,11 @@ HEADERS = ("From", "To", "Cc", "Bcc", "Reply-To", "Subject", "Date", "In-Reply-T
 
 @dataclass(frozen=True)
 class RunProgress:
-    kind: Kind
+    kind: RunKind
     done: int
     failed: int
     total: int
-    phase: Phase = "working"
+    phase: RunPhase = "working"
     stopping: bool = False
     seconds_left: int | None = None
     retry_at: datetime | None = None
@@ -96,7 +85,7 @@ class RunProgress:
 class RunEnded:
     """How the latest run or undo ended, until the person has seen it."""
 
-    kind: Kind
+    kind: RunKind
     ended: End
     done: int
     failed: int
@@ -252,7 +241,7 @@ class Runner:
             except Exception:
                 log.exception("Unexpected problem outside a run")
 
-    def _begin(self, kind: Kind, total: int) -> None:
+    def _begin(self, kind: RunKind, total: int) -> None:
         self._stop.clear()
         self.ended = None
         self.progress = RunProgress(kind, 0, 0, total, seconds_left=round(total * QUICKEST))
@@ -366,7 +355,7 @@ class Runner:
         if self._cancel.is_set():
             raise Cancelled()
 
-    def _wait_until(self, when: datetime, phase: Phase) -> None:
+    def _wait_until(self, when: datetime, phase: RunPhase) -> None:
         """Wait for a time on the clock. Stop cuts it short only if no email is half done."""
         if self.progress and phase != "working":
             self._show(phase=phase, retry_at=when)
