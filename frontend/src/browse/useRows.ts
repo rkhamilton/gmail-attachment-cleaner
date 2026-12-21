@@ -20,7 +20,6 @@ class RowStore {
   private generation = 0; // bumped when the index changes, so pages are fetched again
   private version = 0;
   private listeners = new Set<() => void>();
-  private stopped = false;
   private index: { known: boolean; version: unknown } = {
     known: false,
     version: null,
@@ -85,10 +84,6 @@ class RowStore {
     if (changed) this.changed();
   }
 
-  stop() {
-    this.stopped = true;
-  }
-
   private fetch(page: number) {
     if (this.loading.has(page) || this.pages.get(page) === this.generation)
       return;
@@ -102,7 +97,7 @@ class RowStore {
     })
       .then((result) => {
         this.loading.delete(page);
-        if (this.stopped || generation !== this.generation) return;
+        if (generation !== this.generation) return;
         this.total = result.total;
         this.totalSize = result.total_size;
         this.pages.set(page, generation);
@@ -136,11 +131,8 @@ export function useRows(filters: Filters, sort: Sort, refresh: unknown): Rows {
 
   useEffect(() => {
     store.load(0, 0);
-    const stopListening = onPreviews((previews) => store.preview(previews));
-    return () => {
-      stopListening();
-      store.stop();
-    };
+    // A list that is no longer shown just stops hearing about previews; its replies go nowhere.
+    return onPreviews((previews) => store.preview(previews));
   }, [store]);
 
   useEffect(() => store.indexIs(refresh), [refresh, store]);

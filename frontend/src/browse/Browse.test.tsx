@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "../App";
 import type {
@@ -285,7 +286,37 @@ describe("message list", () => {
   });
 });
 
+describe("development", () => {
+  it("shows the list under React's StrictMode, as the dev server runs it", async () => {
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    );
+    act(() => FakeEventSource.send(browsing));
+    expect(await screen.findByText("Subject 1")).toBeVisible();
+  });
+});
+
 describe("filters", () => {
+  it("clears the recipients chosen when Me is no longer the only choice", async () => {
+    await open();
+    const who = await screen.findByRole("region", { name: "Who sent it" });
+    await user.click(await within(who).findByRole("button", { name: /^Me/ }));
+    await waitFor(() => expect(server.lastFilters().who).toEqual(["me"]));
+    await user.click(await screen.findByRole("button", { name: /^Sender 1/ }));
+    await waitFor(() =>
+      expect(server.lastFilters().people).toEqual(["s1@example.com"]),
+    );
+    await user.click(within(who).getByRole("button", { name: /^Others/ }));
+    await waitFor(() =>
+      expect(server.lastFilters()).toMatchObject({
+        who: ["others"],
+        people: [],
+      }),
+    );
+  });
+
   it("narrows the list to a sender and shows it as a chip", async () => {
     await open();
     await user.click(await screen.findByRole("button", { name: /^Sender 2/ }));

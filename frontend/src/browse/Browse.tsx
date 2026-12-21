@@ -19,7 +19,7 @@ import {
 } from "../api/client";
 import { Header } from "../components/Header";
 import { count, size } from "../format";
-import { chips, noFilters } from "./filters";
+import { chips, noFilters, sentTo } from "./filters";
 import { MessageList } from "./MessageList";
 import { Preview } from "./Preview";
 import { PEOPLE_SHOWN, type PeopleOptions, Sidebar } from "./Sidebar";
@@ -91,22 +91,26 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
   const indexVersion = `${state.totals?.messages}:${state.totals?.last_checked}`;
   const rows = useRows(filters, sort, indexVersion);
 
+  const changeFilters = useCallback(
+    (next: Filters) => {
+      // People chosen with only "Me" chosen are recipients; otherwise senders. A switch clears them.
+      if (sentTo(next) !== sentTo(filters)) next = { ...next, people: [] };
+      setFilters(next);
+      setSearch(next.search ?? "");
+      if (!next.period) setYear(null);
+      firstRow.current = 0;
+      setStartRow(0);
+      scroller.current?.scrollTo({ top: 0 });
+    },
+    [filters],
+  );
+
   // The search box filters as the person types, after a short pause.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setFilters((f) => (f.search === search ? f : { ...f, search }));
-    }, 250);
+    if (search === (filters.search ?? "")) return;
+    const timer = setTimeout(() => changeFilters({ ...filters, search }), 250);
     return () => clearTimeout(timer);
-  }, [search]);
-
-  const changeFilters = useCallback((next: Filters) => {
-    setFilters(next);
-    setSearch(next.search ?? "");
-    if (!next.period) setYear(null);
-    firstRow.current = 0;
-    setStartRow(0);
-    scroller.current?.scrollTo({ top: 0 });
-  }, []);
+  }, [search, filters, changeFilters]);
 
   // What each filter value would give, counting the other filters.
   useEffect(() => {

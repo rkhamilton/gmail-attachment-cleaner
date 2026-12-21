@@ -9,23 +9,29 @@ import { shortDate, size } from "../format";
 import { personName, recipientsText, stripHeight } from "./display";
 import { Tile } from "./Tile";
 
+/** The whole message's text, shown in the row on request. */
+type WholeText =
+  | { state: "closed" }
+  | { state: "loading" }
+  | { state: "shown"; text: string }
+  | { state: "failed" };
+
 export function MessageRow({
   row,
   account,
   thumbnailSize,
+  position,
+  count,
   onOpen,
 }: {
   row: Row;
   account: string;
   thumbnailSize: ThumbnailSize;
+  position: number; // in the whole list, from 1, for screen readers
+  count: number;
   onOpen: (attachmentIndex: number) => void;
 }) {
-  const [whole, setWhole] = useState<
-    | { state: "closed" }
-    | { state: "loading" }
-    | { state: "shown"; text: string }
-    | { state: "failed" }
-  >({ state: "closed" });
+  const [whole, setWhole] = useState<WholeText>({ state: "closed" });
   const who = row.from_me
     ? `To: ${recipientsText(row)}`
     : personName(row.sender);
@@ -36,9 +42,12 @@ export function MessageRow({
       return;
     }
     setWhole({ state: "loading" });
+    // If the person hides it again before it arrives, it stays hidden.
+    const stillWanted = (next: WholeText) => (current: WholeText) =>
+      current.state === "loading" ? next : current;
     getMessageText(row.id).then(
-      (text) => setWhole({ state: "shown", text }),
-      () => setWhole({ state: "failed" }),
+      (text) => setWhole(stillWanted({ state: "shown", text })),
+      () => setWhole(stillWanted({ state: "failed" })),
     );
   };
   const open = whole.state !== "closed";
@@ -47,6 +56,8 @@ export function MessageRow({
     <article
       className="row"
       aria-label={`${who}: ${row.subject || "No subject"}`}
+      aria-posinset={position}
+      aria-setsize={count}
     >
       <div className="row-top">
         <span

@@ -115,14 +115,14 @@ export function MessageList({
             style={{
               transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)`,
             }}
-            aria-posinset={item.index + 1}
-            aria-setsize={rows.total ?? -1}
           >
             {row ? (
               <MessageRow
                 row={row}
                 account={account}
                 thumbnailSize={thumbnailSize}
+                position={item.index + 1}
+                count={rows.total ?? -1}
                 onOpen={(index) => onOpen(row, index)}
               />
             ) : (

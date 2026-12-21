@@ -33,6 +33,11 @@ export function choose(
   return { ...filters, [key]: next };
 }
 
+/** Whether people chosen are the recipients of the person's own emails: only "Me" is chosen. */
+export function sentTo(filters: Filters): boolean {
+  return filters.who?.length === 1 && filters.who[0] === "me";
+}
+
 export function isActive(filters: Filters): boolean {
   return chips(filters, {}).length > 0;
 }

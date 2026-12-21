@@ -22,6 +22,7 @@ type Load =
   | { state: "loading" }
   | { state: "ready"; url: string }
   | { state: "paused"; retryAt: string | null }
+  | { state: "unshowable" }
   | { state: "failed" };
 
 /** A picture, video or file from one email, over the list. ← and → step through the email's attachments. */
@@ -157,7 +158,10 @@ function useDownload(tile: Tile): Load {
   useEffect(() => {
     let url: string | null = null;
     let cancelled = false;
-    fetch(attachmentUrl(tile.id))
+    // Stepping on to the next attachment stops this download in the browser. (The app still finishes
+    // fetching it from Gmail once and keeps it, so coming back is quick.)
+    const controller = new AbortController();
+    fetch(attachmentUrl(tile.id), { signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) {
           const body = (await response.json().catch(() => ({}))) as {
@@ -175,12 +179,15 @@ function useDownload(tile: Tile): Load {
         if (cancelled) return;
         if (error instanceof RequestFailed && error.status === 503) {
           setLoad({ state: "paused", retryAt: error.retryAt });
+        } else if (error instanceof RequestFailed && error.status === 403) {
+          setLoad({ state: "unshowable" }); // the app won't show this kind of file in the page
         } else {
           setLoad({ state: "failed" });
         }
       });
     return () => {
       cancelled = true;
+      controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
   }, [tile.id]);
@@ -193,6 +200,8 @@ function Picture({ tile }: { tile: Tile }) {
     return (
       <img className="preview-picture" src={load.url} alt={tileName(tile)} />
     );
+  if (load.state === "unshowable")
+    return <File tile={tile} note="This picture can't be shown here." />;
   return <Waiting tile={tile} load={load} what="the full picture" />;
 }
 
@@ -232,6 +241,10 @@ function Player({
   onUnplayable: () => void;
 }) {
   const load = useDownload(tile);
+  // A video the app won't play in the page is offered in the computer's app instead.
+  useEffect(() => {
+    if (load.state === "unshowable") onUnplayable();
+  }, [load.state, onUnplayable]);
   if (load.state === "ready") {
     return (
       <video
