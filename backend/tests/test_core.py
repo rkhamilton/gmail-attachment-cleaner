@@ -3,6 +3,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from gmail_attachment_cleaner import reader
 from gmail_attachment_cleaner.core import Core
 from gmail_attachment_cleaner.google import KeyProblem
 from gmail_attachment_cleaner.storage import Storage
@@ -134,11 +135,14 @@ def test_signing_out_keeps_the_key_and_the_index(app):
     app.wait_for_scan()
 
 
-def test_withdrawn_sign_in_asks_to_sign_in_again(app):
+def test_withdrawn_sign_in_asks_to_sign_in_again(app, monkeypatch):
+    monkeypatch.setattr(reader, "IDLE_CLOSE", 0.01)
     app.core.add_key(KEY_FILE)
     app.sign_in()
     app.wait_for_scan()
 
+    # Google is asked for access again when the next connection opens, once the idle one has closed.
+    wait_for(lambda: app.core._reader._mailbox is None)
     app.google.sign_in_expired = True
     app.core.check_for_new_emails()
     wait_for(lambda: app.core.state().view == "sign_in_again")

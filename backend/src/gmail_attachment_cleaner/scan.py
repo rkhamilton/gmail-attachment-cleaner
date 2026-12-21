@@ -1,20 +1,11 @@
-"""Building and refreshing an account's index from Gmail.
-
-A first scan, a resumed scan and a re-scan are the same steps: search, refresh what the index already
-has, fetch what it doesn't, and drop what no longer matches. Each batch is saved as it arrives, so an
-interrupted scan carries on from where it stopped.
-"""
-
 import contextlib
 import imaplib
-import json
 import logging
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Literal
 
 from sqlalchemy import Engine, delete, func, select
@@ -22,8 +13,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import Attachment, Message, MessageLabel, Recipient, Scan, TextPart, kind_of
 from .google import NetworkError, SignInExpired
-from .imap import AllMailHidden, Mailbox, MessageDetails, Throttled, batches
-from .storage import write_private
+from .imap import AllMailHidden, MessageDetails, Throttled, batches
+from .reader import GmailReader, Paused, Priority, ReaderClosed
 
 log = logging.getLogger(__name__)
 
@@ -33,9 +24,6 @@ BATCH = 2000
 QUICK_RETRIES = 3  # network failures retried before telling the person
 QUICK_WAIT = 2.0  # seconds before the first quiet retry, doubling each time
 OFFLINE_WAIT = 60  # seconds between tries while Gmail can't be reached
-# After Gmail throttles the account, the app sends nothing to Gmail for this long, then tries once more.
-# Throttling is reported to last 1 to 24 hours, and to last longer if a client keeps going.
-PAUSE_HOURS = [1, 2, 4, 8, 12]  # then every 12 hours until a scan finishes
 CLOCK_CHECK = 60  # seconds between looks at the clock while paused, so sleep and wake don't matter
 
 type Phase = Literal["counting", "checking", "offline", "all_mail_hidden", "failed", "paused"]
@@ -48,39 +36,6 @@ class ScanProgress:
     total: int | None = None
     seconds_left: int | None = None
     retry_at: datetime | None = None  # when the app will try again, if offline or paused
-
-
-@dataclass(frozen=True)
-class Pause:
-    """Gmail throttled the account: no IMAP until `until`. Saved, so it survives restarts."""
-
-    count: int  # throttled scans in a row
-    until: datetime
-
-
-class PauseFile:
-    def __init__(self, path: Path):
-        self.path = path
-
-    def load(self) -> Pause | None:
-        if not self.path.exists():
-            return None
-        data = json.loads(self.path.read_text())
-        return Pause(data["count"], datetime.fromisoformat(data["until"]))
-
-    def save(self, pause: Pause) -> None:
-        write_private(
-            self.path, json.dumps({"count": pause.count, "until": pause.until.isoformat()}).encode()
-        )
-
-    def clear(self) -> None:
-        self.path.unlink(missing_ok=True)
-
-
-def next_pause(previous: Pause | None, now: datetime) -> Pause:
-    count = (previous.count if previous else 0) + 1
-    hours = PAUSE_HOURS[min(count, len(PAUSE_HOURS)) - 1]
-    return Pause(count, now + timedelta(hours=hours))
 
 
 @dataclass(frozen=True)
@@ -111,15 +66,15 @@ class Scanner:
     def __init__(
         self,
         engine: Engine,
-        open_mailbox: Callable[[], Mailbox],
+        reader: GmailReader,
         on_change: Callable[[], None],
         on_sign_in_expired: Callable[[], None],
-        pause_file: PauseFile,
+        on_finished: Callable[[], None] = lambda: None,
     ):
         self.engine = engine
-        self.open_mailbox = open_mailbox
-        self.pause_file = pause_file
+        self.reader = reader
         self.on_change = on_change
+        self.on_finished = on_finished
         self.on_sign_in_expired = on_sign_in_expired
         self.progress: ScanProgress | None = None  # None when no scan is running
         self._thread: threading.Thread | None = None
@@ -174,11 +129,10 @@ class Scanner:
         self._wake.clear()
 
     def _wait_out_pause(self) -> None:
-        pause = self.pause_file.load()
-        if pause and pause.until > datetime.now(UTC):
-            log.info("Paused after Gmail throttled the account; trying again at %s", pause.until.isoformat())
-            self._set(ScanProgress("paused", retry_at=pause.until))
-            self._sleep_until(pause.until)
+        if until := self.reader.paused_until:
+            log.info("Paused after Gmail throttled the account; trying again at %s", until.isoformat())
+            self._set(ScanProgress("paused", retry_at=until))
+            self._sleep_until(until)
             self._set(ScanProgress("counting"))
 
     def _run_until_done(self) -> None:
@@ -187,19 +141,14 @@ class Scanner:
             try:
                 self._wait_out_pause()
                 self._scan()
-                self.pause_file.clear()
+                self.reader.clear_pause()
                 self._set(None)
+                self.on_finished()
                 return
-            except Cancelled:
-                raise
-            except Throttled:
-                pause = next_pause(self.pause_file.load(), datetime.now(UTC))
-                log.warning(
-                    "Gmail throttled the account (%d in a row); pausing until %s",
-                    pause.count,
-                    pause.until.isoformat(),
-                )
-                self.pause_file.save(pause)
+            except Cancelled, ReaderClosed:
+                raise Cancelled() from None
+            except Throttled, Paused:
+                pass  # the reader has saved the pause, which the next turn waits out
             except SignInExpired:
                 log.info("Google no longer accepts the sign-in")
                 self._set(None)
@@ -230,37 +179,30 @@ class Scanner:
         if not quietly:
             self._set(ScanProgress("counting"))
 
-    def _scan(self) -> None:
-        mailbox = self.open_mailbox()
-        try:
-            self._scan_mailbox(mailbox)
-        finally:
-            mailbox.close()
+    def _gmail[T](self, request: Callable[..., T]) -> T:
+        """One request to Gmail, through the reader, after anything the person is waiting for."""
+        self._check_cancel()
+        return self.reader.call(Priority.SCAN, request)
 
-    def _scan_mailbox(self, mailbox: Mailbox) -> None:
-        began = time.monotonic()
+    def _scan(self) -> None:
+        began, received = time.monotonic(), self.reader.received
         self._set(ScanProgress("counting"))
+        uidvalidity, highest_modseq, found = self.reader.call(
+            Priority.SCAN, lambda m: (m.uidvalidity, m.highest_modseq, m.search(QUERY)), fresh=True
+        )
         with Session(self.engine) as session:
             previous = session.scalar(select(Scan.uidvalidity).order_by(Scan.id.desc()).limit(1))
-            if previous is not None and previous != mailbox.uidvalidity:
+            if previous is not None and previous != uidvalidity:
                 # Gmail renumbered the folder, so the saved UIDs mean nothing now.
-                log.info(
-                    "UIDVALIDITY changed from %s to %s; starting the index again",
-                    previous,
-                    mailbox.uidvalidity,
-                )
+                log.info("UIDVALIDITY changed from %s to %s; starting the index again", previous, uidvalidity)
                 session.execute(delete(Message))
-            baseline = _fresh_as_of(session, mailbox.uidvalidity)
-            scan = Scan(
-                started_at=datetime.now(UTC),
-                uidvalidity=mailbox.uidvalidity,
-                highest_modseq=mailbox.highest_modseq,
-            )
+            baseline = _fresh_as_of(session, uidvalidity)
+            scan = Scan(started_at=datetime.now(UTC), uidvalidity=uidvalidity, highest_modseq=highest_modseq)
             session.add(scan)
             session.commit()
             scan_id = scan.id
 
-            uids = set(mailbox.search(QUERY))
+            uids = set(found)
             known = set(session.scalars(select(Message.uid)))
             gone = sorted(known - uids)
             for batch in batches(gone, BATCH):
@@ -279,23 +221,20 @@ class Scanner:
         checked, started = 0, time.monotonic()
         self._set(ScanProgress("checking", 0, total))
 
-        if known_uids and baseline is not None and mailbox.highest_modseq is not None:
+        if known_uids and baseline is not None and highest_modseq is not None:
             # One request returns only the messages whose labels or read state changed since then.
-            self._check_cancel()
-            changed = mailbox.changed_since(baseline)
+            changed = self._gmail(lambda m: m.changed_since(baseline))
             self._refresh({uid: state for uid, state in changed.items() if uid in known})
             checked += len(known_uids)
             self._report(checked, total, started)
         else:
             for batch in batches(known_uids, BATCH):
-                self._check_cancel()
-                self._refresh(mailbox.label_states(batch))
+                self._refresh(self._gmail(lambda m, batch=batch: m.label_states(batch)))
                 checked += len(batch)
                 self._report(checked, total, started)
         # Newest first, so a long first scan has the recent messages early.
         for batch in reversed(list(batches(new_uids, BATCH))):
-            self._check_cancel()
-            self._add(mailbox.details(batch))
+            self._add(self._gmail(lambda m, batch=batch: m.details(batch)))
             checked += len(batch)
             self._report(checked, total, started)
 
@@ -303,7 +242,9 @@ class Scanner:
             session.get(Scan, scan_id).finished_at = datetime.now(UTC)
             session.commit()
         log.info(
-            "Scan finished in %.1f s, %.2f MB received", time.monotonic() - began, mailbox.received / 1e6
+            "Scan finished in %.1f s, %.2f MB received",
+            time.monotonic() - began,
+            (self.reader.received - received) / 1e6,
         )
 
     def _check_cancel(self) -> None:

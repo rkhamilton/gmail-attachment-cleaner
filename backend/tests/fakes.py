@@ -5,7 +5,14 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from gmail_attachment_cleaner.google import Key, PendingSignIn, SignInExpired, SignInProblem
-from gmail_attachment_cleaner.imap import Attachment, LabelState, MessageDetails, Recipient, TextPart
+from gmail_attachment_cleaner.imap import (
+    Attachment,
+    LabelState,
+    MessageDetails,
+    Recipient,
+    Section,
+    TextPart,
+)
 
 ADDRESS = "person@example.com"
 KEY_FILE = json.dumps(
@@ -82,9 +89,15 @@ class FakeGmail:
         self.requests = 0  # every request, including opening a connection
         self.highest_modseq = 100
         self.modseqs: dict[int, int] = {}  # UID to the modification sequence of its last change
+        # The stored (encoded) bytes of each message's parts, by UID and part number.
+        self.contents: dict[int, dict[str, bytes]] = {}
+        self.part_requests: list[tuple[list[int], list[Section]]] = []
+        self.opened = 0  # connections opened
+        self.closed = 0  # connections closed
 
     def open(self, address: str = ADDRESS, access_token: str = "access-token") -> FakeMailbox:
         self._maybe_fail()
+        self.opened += 1
         return FakeMailbox(self)
 
     def relabel(self, uid: int, labels: list[str], read: bool) -> None:
@@ -101,9 +114,33 @@ class FakeGmail:
 class FakeMailbox:
     def __init__(self, gmail: FakeGmail):
         self.gmail = gmail
-        self.uidvalidity = gmail.uidvalidity
-        self.highest_modseq = gmail.highest_modseq if gmail.condstore else None
         self.received = 0
+        self.closed = False
+        self._select()
+
+    def _select(self) -> None:
+        self.uidvalidity = self.gmail.uidvalidity
+        self.highest_modseq = self.gmail.highest_modseq if self.gmail.condstore else None
+
+    def reselect(self) -> None:
+        self.gmail._maybe_fail()
+        self._select()
+
+    def parts(self, uids: list[int], sections: list[Section]) -> dict[int, dict[Section, bytes]]:
+        self.gmail._maybe_fail()
+        self.gmail.part_requests.append((sorted(uids), sections))
+        found = {}
+        for uid in uids:
+            stored = self.gmail.contents.get(uid, {})
+            answer = {
+                section: stored[section.part][: section.length] if section.length else stored[section.part]
+                for section in sections
+                if section.part in stored
+            }
+            if uid in self.gmail.messages:
+                found[uid] = answer
+                self.received += sum(map(len, answer.values()))
+        return found
 
     def changed_since(self, modseq: int) -> dict[int, LabelState]:
         self.gmail._maybe_fail()
@@ -130,4 +167,5 @@ class FakeMailbox:
         return {uid: LabelState(m.labels, m.read) for uid in uids if (m := self.gmail.messages.get(uid))}
 
     def close(self) -> None:
-        pass
+        self.closed = True
+        self.gmail.closed += 1

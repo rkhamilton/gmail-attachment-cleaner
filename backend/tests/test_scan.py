@@ -7,11 +7,12 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from gmail_attachment_cleaner import scan
+from gmail_attachment_cleaner import reader, scan
 from gmail_attachment_cleaner.database import Message
 from gmail_attachment_cleaner.google import SignInExpired
 from gmail_attachment_cleaner.imap import AllMailHidden, Throttled
-from gmail_attachment_cleaner.scan import PauseFile, Scanner, totals
+from gmail_attachment_cleaner.reader import GmailReader, PauseFile
+from gmail_attachment_cleaner.scan import Scanner, totals
 
 from .conftest import wait_for
 from .fakes import FakeGmail, message
@@ -25,7 +26,8 @@ class Run:
         self.phases: list[str] = []
         self.expired = False
         self.pause_file = PauseFile(Path(engine.url.database).parent / "gmail-pause.json")
-        self.scanner = Scanner(engine, gmail.open, self._changed, self._expired, self.pause_file)
+        self.reader = GmailReader(gmail.open, self.pause_file)
+        self.scanner = Scanner(engine, self.reader, self._changed, self._expired)
 
     def _changed(self):
         if self.scanner.progress:
@@ -143,7 +145,7 @@ def test_interrupted_scan_carries_on_where_it_stopped(engine, batch_of_500):
 @pytest.fixture
 def short_pauses(monkeypatch):
     """Pauses of a fraction of a second instead of hours."""
-    monkeypatch.setattr(scan, "PAUSE_HOURS", [0.3 / 3600] * 5)
+    monkeypatch.setattr(reader, "PAUSE_HOURS", [0.3 / 3600] * 5)
     monkeypatch.setattr(scan, "CLOCK_CHECK", 0.01)
 
 
@@ -176,14 +178,14 @@ def test_pauses_grow_to_every_12_hours():
     start, pause = datetime(2026, 1, 1, tzinfo=UTC), None
     hours = []
     for _ in range(7):
-        pause = scan.next_pause(pause, start)
+        pause = reader.next_pause(pause, start)
         hours.append((pause.until - start) / timedelta(hours=1))
     assert hours == [1, 2, 4, 8, 12, 12, 12]
 
 
 def test_a_saved_pause_is_kept_after_restarting_and_try_now_does_not_cut_it_short(engine, tmp_path):
-    pause_file = scan.PauseFile(tmp_path / "gmail-pause.json")
-    pause_file.save(scan.Pause(1, datetime.now(UTC) + timedelta(hours=1)))
+    pause_file = PauseFile(Path(engine.url.database).parent / "gmail-pause.json")
+    pause_file.save(reader.Pause(1, datetime.now(UTC) + timedelta(hours=1)))
     gmail = FakeGmail([message(1)])
     run = Run(engine, gmail)
     run.scanner.start()  # as at app start

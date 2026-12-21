@@ -10,6 +10,7 @@ import pytest
 
 from gmail_attachment_cleaner import scan
 from gmail_attachment_cleaner.database import open_database
+from gmail_attachment_cleaner.reader import GmailReader, PauseFile
 from gmail_attachment_cleaner.scan import Scanner
 
 from . import mailbox
@@ -24,14 +25,26 @@ def gmail():
     return mailbox.Gmail()
 
 
+def pause_file(gmail) -> PauseFile:
+    """The app's own pause file, so throttling during a test pauses the app too, and the reverse."""
+    return PauseFile(gmail.storage.account_dir(gmail.address) / "gmail-pause.json")
+
+
 def run_scan(database, gmail, on_change=lambda scanner: None):
+    reader = GmailReader(gmail.open_imap, pause_file(gmail))
+    if until := reader.paused_until:
+        pytest.fail(f"Gmail throttled the test account; the app is paused until {until}")
     engine = open_database(database)
-    scanner = Scanner(
-        engine, gmail.open_imap, lambda: on_change(scanner), lambda: pytest.fail("sign-in expired")
-    )
+    scanner = Scanner(engine, reader, lambda: on_change(scanner), lambda: pytest.fail("sign-in expired"))
     scanner.start()
-    scanner._thread.join(timeout=600)
+    # A throttled reply pauses the scan for hours: stop at once instead and report it.
+    while scanner.running and not (scanner.progress and scanner.progress.phase == "paused"):
+        scanner._thread.join(timeout=1)
+    scanner.stop()
+    reader.close()
     engine.dispose()
+    if reader.paused_until:
+        pytest.fail("Gmail throttled the test account: stop, and raise it with the owner")
     return scanner
 
 

@@ -22,7 +22,8 @@ from .google import (
     new_pkce,
 )
 from .imap import Mailbox
-from .scan import PauseFile, Scanner, ScanProgress, Totals, totals
+from .reader import GmailReader, PauseFile
+from .scan import Scanner, ScanProgress, Totals, totals
 from .storage import Storage, write_private
 
 log = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ class Core:
         self._signed_in: str | None = None
         self._engine: Engine | None = None
         self._scanner: Scanner | None = None
+        self._reader: GmailReader | None = None
         self._lock = threading.RLock()
 
     # Starting and stopping
@@ -84,20 +86,26 @@ class Core:
         self._close_account()
         self._signed_in = address
         self._engine = open_database(self.storage.database_file(address))
+        self._reader = GmailReader(
+            lambda: self._mailbox(address),
+            PauseFile(self.storage.account_dir(address) / "gmail-pause.json"),
+            on_change=self.notify,
+        )
         self._scanner = Scanner(
             self._engine,
-            open_mailbox=lambda: self._mailbox(address),
+            self._reader,
             on_change=self.notify,
             on_sign_in_expired=lambda: self._sign_in_expired(address),
-            pause_file=PauseFile(self.storage.account_dir(address) / "gmail-pause.json"),
         )
 
     def _close_account(self) -> None:
+        if self._reader:
+            self._reader.close()
         if self._scanner:
             self._scanner.stop()
         if self._engine:
             self._engine.dispose()
-        self._signed_in, self._engine, self._scanner = None, None, None
+        self._signed_in, self._engine, self._scanner, self._reader = None, None, None, None
 
     def _mailbox(self, address: str) -> Mailbox:
         refresh_token = self.storage.refresh_token(address)
@@ -210,7 +218,9 @@ class Core:
 
     def _sign_in_expired(self, address: str) -> None:
         # Called from the scan thread, which is finishing; closing the account must not wait for it.
-        self._signed_in, self._scanner = None, None
+        if self._reader:
+            self._reader.close()
+        self._signed_in, self._scanner, self._reader = None, None, None
         if self._engine:
             self._engine.dispose()
             self._engine = None

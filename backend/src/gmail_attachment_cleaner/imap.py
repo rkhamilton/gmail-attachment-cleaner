@@ -81,6 +81,21 @@ class LabelState:
     read: bool
 
 
+@dataclass(frozen=True)
+class Section:
+    """A part of a message to download: its IMAP part number, and how many bytes, or all of it."""
+
+    part: str
+    length: int | None = None
+
+    def request(self) -> str:
+        return f"BODY.PEEK[{self.part}]" + (f"<0.{self.length}>" if self.length else "")
+
+    def answer(self) -> bytes:
+        """How Gmail names it in the reply."""
+        return f"BODY[{self.part}]".encode() + (b"<0>" if self.length else b"")
+
+
 class Mailbox(Protocol):
     """Gmail's All Mail folder, read-only. Replaced by a fake in tests."""
 
@@ -100,6 +115,17 @@ class Mailbox(Protocol):
 
     def changed_since(self, modseq: int) -> dict[int, LabelState]:
         """Labels and read state of every message changed after the given modification sequence."""
+        ...
+
+    def parts(self, uids: list[int], sections: list[Section]) -> dict[int, dict[Section, bytes]]:
+        """The same parts of several messages, as stored (still encoded), in one request.
+
+        A message that lacks a part is left out of its answer.
+        """
+        ...
+
+    def reselect(self) -> None:
+        """Open All Mail again, so uidvalidity and highest_modseq are current."""
         ...
 
     def close(self) -> None: ...
@@ -127,8 +153,9 @@ class ImapMailbox:
         try:
             auth = f"user={address}\x01auth=Bearer {access_token}\x01\x01".encode()
             self.imap.authenticate("XOAUTH2", lambda _: auth)
-            condstore = self._enable_condstore()
-            self.uidvalidity, self.highest_modseq = self._select_all_mail(condstore)
+            self.condstore = self._enable_condstore()
+            self.folder = self._find_all_mail()
+            self.reselect()
         except BaseException:
             self.close()
             raise
@@ -141,7 +168,7 @@ class ImapMailbox:
             return False
         return status == "OK"
 
-    def _select_all_mail(self, condstore: bool) -> tuple[int, int | None]:
+    def _find_all_mail(self) -> str:
         # The folder's name depends on the account's language, so find it by its flag.
         _, folders = self.imap.list()
         for line in folders:
@@ -150,14 +177,17 @@ class ImapMailbox:
             flags, _, name = parse(line)
             if any(flag.lower() == rb"\all" for flag in flags):
                 quoted = name.replace(b"\\", b"\\\\").replace(b'"', b'\\"')
-                status, detail = self.imap.select(f'"{quoted.decode()}"', readonly=True)
-                if status != "OK":
-                    raise imaplib.IMAP4.error(f"could not open All Mail: {detail}")
-                _, uidvalidity = self.imap.response("UIDVALIDITY")
-                _, modseq = self.imap.response("HIGHESTMODSEQ")
-                highest = int(modseq[0]) if condstore and modseq and modseq[0] else None
-                return int(uidvalidity[0]), highest
+                return f'"{quoted.decode()}"'
         raise AllMailHidden()
+
+    def reselect(self) -> None:
+        status, detail = self.imap.select(self.folder, readonly=True)
+        if status != "OK":
+            raise imaplib.IMAP4.error(f"could not open All Mail: {detail}")
+        _, uidvalidity = self.imap.response("UIDVALIDITY")
+        _, modseq = self.imap.response("HIGHESTMODSEQ")
+        self.uidvalidity = int(uidvalidity[0])
+        self.highest_modseq = int(modseq[0]) if self.condstore and modseq and modseq[0] else None
 
     def search(self, query: str) -> list[int]:
         quoted = query.replace("\\", "\\\\").replace('"', '\\"')
@@ -173,6 +203,17 @@ class ImapMailbox:
 
     def changed_since(self, modseq: int) -> dict[int, LabelState]:
         return _label_states(self._fetch("1:*", LABELS, f"(CHANGEDSINCE {modseq})"))
+
+    def parts(self, uids: list[int], sections: list[Section]) -> dict[int, dict[Section, bytes]]:
+        fields = "(UID " + " ".join(section.request() for section in sections) + ")"
+        return {
+            int(values[b"UID"]): {
+                section: values[section.answer()]
+                for section in sections
+                if values.get(section.answer()) is not None
+            }
+            for values in map(_values, self._fetch(uid_set(uids), fields))
+        }
 
     def _fetch(self, uids: str, fields: str, *modifiers: str) -> list[bytes]:
         if not uids:
