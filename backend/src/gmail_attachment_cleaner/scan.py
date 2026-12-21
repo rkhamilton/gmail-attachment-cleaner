@@ -41,7 +41,7 @@ class ScanProgress:
 @dataclass(frozen=True)
 class Totals:
     messages: int  # messages with at least one attachment
-    attachment_bytes: int
+    attachment_bytes: int  # the space they take in Gmail
     last_checked: datetime | None
 
 
@@ -49,7 +49,8 @@ def totals(engine: Engine) -> Totals:
     with Session(engine) as session:
         messages, size = session.execute(
             select(
-                func.count(func.distinct(Attachment.message_id)), func.coalesce(func.sum(Attachment.size), 0)
+                func.count(func.distinct(Attachment.message_id)),
+                func.coalesce(func.sum(Attachment.stored), 0),
             )
         ).one()
         last = session.scalar(select(func.max(Scan.finished_at)))

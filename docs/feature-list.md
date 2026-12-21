@@ -75,6 +75,7 @@ Each panel lists its values together with a message count and total size. The co
   - images at full size
   - video in a player (the full file is downloaded only when it plays)
   - next/previous navigation through the message's attachments
+- The email can be marked from the lightbox, by button or with the same keys as in the list.
 - Clicking a PDF, Office or other file tile opens the file in the system's default app.
 
 ### 7. Review status and the queue

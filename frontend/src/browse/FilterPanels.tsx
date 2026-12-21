@@ -26,8 +26,8 @@ export interface PeopleOptions {
 
 export const PEOPLE_SHOWN = 10;
 
-/** The filter panels. Each value shows what choosing it would give, counting the other filters. */
-export function Sidebar({
+/** The filter panels, for Review only. Each value shows what choosing it would give, counting the other filters. */
+export function FilterPanels({
   facets,
   filters,
   people,
@@ -56,10 +56,16 @@ export function Sidebar({
     onFilters(choose(filters, key, value, several));
 
   return (
-    <aside className="sidebar" aria-label="Filters">
-      <p className="panel-hint sidebar-hint">
-        Ctrl or ⌘-click to choose more than one.
-      </p>
+    <section className="filters" aria-label="Filters">
+      <p className="panel-hint">Ctrl or ⌘-click to choose more than one.</p>
+      <FacetList
+        title="Status"
+        values={facets?.status ?? []}
+        chosen={[filters.status]}
+        onPick={(status) =>
+          onFilters({ ...filters, status: status as Filters["status"] })
+        }
+      />
       <FacetList
         title="Who sent it"
         values={facets?.who ?? []}
@@ -112,7 +118,7 @@ export function Sidebar({
         onRename={onRenameView}
         onDelete={onDeleteView}
       />
-    </aside>
+    </section>
   );
 }
 
@@ -158,7 +164,7 @@ function FacetButton({
   return (
     <button
       type="button"
-      className={value.messages === 0 && !chosen ? "facet empty" : "facet"}
+      className={value.messages === 0 && !chosen ? "facet no-emails" : "facet"}
       aria-pressed={chosen}
       title={value.label === value.value ? undefined : value.value}
       onClick={(event) => onPick(value.value, event.metaKey || event.ctrlKey)}

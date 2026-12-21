@@ -112,15 +112,36 @@ def test_browsing_needs_a_signed_in_account(client):
     assert client.post("/api/list", json={}, headers={"origin": ORIGIN}).status_code == 409
 
 
+def first_row(client) -> dict:
+    listed = client.post("/api/list", json={}, headers={"origin": ORIGIN}).json()
+    return client.post("/api/rows", json={"ids": listed["ids"]}, headers={"origin": ORIGIN}).json()[0]
+
+
 def test_list_comes_from_the_index(signed_in):
-    page = signed_in.post("/api/list", json={"sort": "newest"}, headers={"origin": ORIGIN}).json()
-    assert page["total"] == 1
-    assert [a["name"] for a in page["rows"][0]["attachments"]] == ["photo.jpg", "page.html", "drawing.svg"]
+    listed = signed_in.post("/api/list", json={"sort": "newest"}, headers={"origin": ORIGIN}).json()
+    assert listed == {"ids": ["10"], "sizes": [1000]}
+    assert [a["name"] for a in first_row(signed_in)["attachments"]] == [
+        "photo.jpg",
+        "page.html",
+        "drawing.svg",
+    ]
+
+
+def test_marking_shows_in_the_state_and_can_be_undone_once(signed_in):
+    def post(path, **body):
+        return signed_in.post(path, json=body, headers={"origin": ORIGIN})
+
+    marked = post("/api/marks", ids=["10"], status="remove").json()
+    assert marked["marked"] == 1
+    review = signed_in.get("/api/state").json()["review"]
+    assert (review["reviewed"], review["unreviewed"], review["queue"]) == (1, 0, marked["queue"])
+    assert post(f"/api/marks/{marked['undo']}/undo").status_code == 204
+    assert signed_in.get("/api/state").json()["review"]["reviewed"] == 0
+    assert post(f"/api/marks/{marked['undo']}/undo").status_code == 410
 
 
 def test_pictures_are_shown_but_files_that_could_run_code_are_not(signed_in):
-    page = signed_in.post("/api/list", json={}, headers={"origin": ORIGIN}).json()
-    photo, html, svg = (a["id"] for a in page["rows"][0]["attachments"])
+    photo, html, svg = (a["id"] for a in first_row(signed_in)["attachments"])
     response = signed_in.get(f"/api/attachments/{photo}")
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/jpeg"
@@ -131,8 +152,7 @@ def test_pictures_are_shown_but_files_that_could_run_code_are_not(signed_in):
 
 
 def test_thumbnails_are_cached_by_the_browser(signed_in):
-    page = signed_in.post("/api/list", json={}, headers={"origin": ORIGIN}).json()
-    photo = page["rows"][0]["attachments"][0]["id"]
+    photo = first_row(signed_in)["attachments"][0]["id"]
     assert signed_in.get(f"/api/thumbnails/{photo}").status_code == 404  # not made yet
     signed_in.get(f"/api/attachments/{photo}")  # opening it makes one
     response = signed_in.get(f"/api/thumbnails/{photo}")
@@ -141,6 +161,6 @@ def test_thumbnails_are_cached_by_the_browser(signed_in):
 
 
 def test_remembered_place_round_trips(signed_in):
-    place = {"sort": "oldest", "thumbnail_size": "large", "first_row": 12}
+    place = {"sort": "oldest", "thumbnail_size": "large", "first_email": "12"}
     assert signed_in.put("/api/place", json=place, headers={"origin": ORIGIN}).status_code == 204
-    assert signed_in.get("/api/place").json()["first_row"] == 12
+    assert signed_in.get("/api/place").json()["first_email"] == "12"

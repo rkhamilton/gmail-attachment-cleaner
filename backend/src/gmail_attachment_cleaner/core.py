@@ -23,6 +23,7 @@ from .google import (
     new_pkce,
 )
 from .imap import Mailbox
+from .marks import Marks, Review, review
 from .previews import Preview, Previews
 from .reader import GmailReader, PauseFile
 from .scan import Scanner, ScanProgress, Totals, totals
@@ -42,6 +43,7 @@ class AppState:
     sign_in_problem: SignInProblemCode | None
     scan: ScanProgress | None
     totals: Totals | None
+    review: Review | None = None
     # Gmail throttled the account recently: nothing is read from it until then.
     paused_until: datetime | None = None
 
@@ -74,10 +76,10 @@ class Account:
         self.engine = open_database(storage.database_file(address))
         self.reader = GmailReader(open_mailbox, PauseFile(folder / "gmail-pause.json"), on_change=notify)
         self.index = Index(self.engine, address)
+        self.marks = Marks(self.engine, on_change=notify)
         self.files = Files(self.engine, self.reader, folder, on_preview=publish)
         self.previews = Previews(
             self.engine,
-            self.index,
             self.reader,
             folder / "thumbnails",
             publish,
@@ -181,7 +183,16 @@ class Core:
             index = totals(account.engine)
             view: View = "browse" if index.last_checked else "scanning"
             progress, paused_until = account.scanner.progress, account.reader.paused_until
-            return AppState(view, key_added, account.address, None, progress, index, paused_until)
+            return AppState(
+                view,
+                key_added,
+                account.address,
+                None,
+                progress,
+                index,
+                review(account.engine),
+                paused_until,
+            )
         view = "sign_in_again" if address and settings.sign_in_expired else "setup"
         return AppState(view, key_added, address, self.sign_in_problem, None, None)
 

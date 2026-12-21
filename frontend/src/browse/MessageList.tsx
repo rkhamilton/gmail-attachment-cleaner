@@ -1,11 +1,18 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
-import type { Filters, Row, Sort, ThumbnailSize } from "../api/client";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import type { Row, Status, ThumbnailSize } from "../api/client";
 import { showWindow } from "../api/client";
 import { rowHeight } from "./display";
+import { type EmailListStore, previewWindow } from "./list";
 import { LoadingRow, MessageRow } from "./MessageRow";
-import { PAGE, type Rows } from "./useRows";
 
+const NONE: string[] = []; // while the list loads
 const WINDOW_EVERY = 150; // ms between telling the app what's on screen while scrolling
 
 /**
@@ -13,68 +20,69 @@ const WINDOW_EVERY = 150; // ms between telling the app what's on screen while s
  * row has its height from the start. As it scrolls, it tells the app which rows are on screen.
  */
 export function MessageList({
-  rows,
-  filters,
-  sort,
+  store,
   account,
   thumbnailSize,
   scroller,
-  firstRow,
-  onFirstRow,
+  startAt,
+  onScrolled,
   onOpen,
+  onMark,
 }: {
-  rows: Rows;
-  filters: Filters;
-  sort: Sort;
+  store: EmailListStore;
   account: string;
   thumbnailSize: ThumbnailSize;
   scroller: RefObject<HTMLElement | null>;
-  firstRow: number; // where to start, when the list is first shown
-  onFirstRow: (index: number) => void;
-  onOpen: (row: Row, attachmentIndex: number) => void;
+  startAt: string | null; // the email to start from, when the list is first shown
+  onScrolled: () => void;
+  onOpen: (id: string, attachment: number) => void;
+  onMark: (row: Row, status: Status) => void;
 }) {
   const height = rowHeight(thumbnailSize);
-  const listTop = useRef<HTMLDivElement>(null);
+  const order = store.order ?? NONE;
   const virtualizer = useVirtualizer({
-    count: rows.total ?? 0,
+    count: order.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => height,
     overscan: 6,
     // A first guess at the pane's size, until it is measured: enough to show a screen of rows at once.
     initialRect: { width: 1000, height: 900 },
-    scrollMargin: listTop.current?.offsetTop ?? 0,
-    getItemKey: (index) => rows.row(index)?.id ?? `loading-${index}`,
+    getItemKey: useCallback((index: number) => order[index], [order]),
   });
+
+  // A mark key acts only on a row whose top line is on screen.
+  useEffect(() => {
+    store.isShown = (place) => {
+      const row = virtualizer.measurementsCache[place];
+      const pane = virtualizer.scrollRect?.height ?? 0;
+      const top = (row?.start ?? 0) - (virtualizer.scrollOffset ?? 0);
+      return row !== undefined && top + 12 >= 0 && top + 42 <= pane;
+    };
+  }, [store, virtualizer]);
 
   // A new thumbnail size changes every row's height.
   useEffect(() => virtualizer.measure(), [height, virtualizer]);
 
   const items = virtualizer.getVirtualItems();
-  const range = virtualizer.range;
-  const first = range?.startIndex ?? 0;
-  const last = range?.endIndex ?? 0;
+  const first = virtualizer.range?.startIndex ?? 0;
+  const last = virtualizer.range?.endIndex ?? 0;
 
-  // Load the rows on screen, a page either side.
-  useEffect(() => {
-    if (rows.total) rows.load(first - PAGE / 2, last + PAGE / 2);
-  }, [first, last, rows]);
-
-  // Tell the app what's on screen, at most every WINDOW_EVERY ms, with the direction of scrolling.
+  // Load the rows on screen, and tell the app what they are, at most every WINDOW_EVERY ms.
   const previous = useRef({
     first: -1,
     sent: 0,
     timer: 0 as ReturnType<typeof setTimeout> | 0,
   });
-  const query = JSON.stringify([filters, sort]);
   useEffect(() => {
-    if (!rows.total) return;
+    if (!order.length) return;
+    store.show(first, last);
     const state = previous.current;
     const direction = first < state.first ? "up" : "down";
     state.first = first;
     const send = () => {
       state.sent = Date.now();
       state.timer = 0;
-      void showWindow({ filters, sort, first, last, direction }).catch(
+      void showWindow(previewWindow(order, first, last, direction)).catch(
         () => {},
       );
     };
@@ -82,48 +90,61 @@ export function MessageList({
     const wait = WINDOW_EVERY - (Date.now() - state.sent);
     if (wait <= 0) send();
     else state.timer = setTimeout(send, wait);
-    onFirstRow(first);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `query` stands for filters and sort
-  }, [first, last, query, rows.total, onFirstRow]);
+    onScrolled();
+  }, [first, last, order, store, onScrolled]);
 
-  // Go back to where the person was, once the list knows its length.
-  const restored = useRef(false);
+  // Start where the person was, once the list is known, or else at the top.
+  const started = useRef(false);
   useLayoutEffect(() => {
-    if (restored.current || !rows.total) return;
-    restored.current = true;
-    if (firstRow > 0 && firstRow < rows.total)
-      virtualizer.scrollToIndex(firstRow, { align: "start" });
-  }, [rows.total, firstRow, virtualizer]);
+    if (started.current || !store.order) return;
+    started.current = true;
+    const place = startAt === null ? undefined : store.indexOf(startAt);
+    if (place) virtualizer.scrollToIndex(place, { align: "start" });
+    else scroller.current?.scrollTo({ top: 0 });
+  }, [store.order, store, startAt, virtualizer, scroller]);
+
+  // When rows are added or taken out above the screen, keep the same emails in view.
+  const { shift, reveal } = store;
+  useLayoutEffect(() => {
+    if (shift && scroller.current)
+      scroller.current.scrollTop += shift.rows * height;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only for a new shift, not a new height
+  }, [shift, scroller]);
+
+  // The keyboard moved to a row.
+  useLayoutEffect(() => {
+    const place = reveal && store.indexOf(reveal.id);
+    if (place != null) virtualizer.scrollToIndex(place, { align: "auto" });
+  }, [reveal, store, virtualizer]);
 
   return (
     <div
-      ref={listTop}
       className="list"
       style={{ height: virtualizer.getTotalSize() }}
-      aria-label="Emails with attachments"
+      aria-label={store.view === "queue" ? "Queued emails" : "Emails"}
       role="feed"
-      aria-busy={rows.total === null}
+      aria-busy={store.order === null}
     >
       {items.map((item) => {
-        const row = rows.row(item.index);
+        const row = store.row(order[item.index]);
         return (
           <div
             key={item.key}
             data-index={item.index}
             ref={virtualizer.measureElement}
             className="list-item"
-            style={{
-              transform: `translateY(${item.start - virtualizer.options.scrollMargin}px)`,
-            }}
+            style={{ transform: `translateY(${item.start}px)` }}
           >
             {row ? (
               <MessageRow
                 row={row}
+                store={store}
                 account={account}
                 thumbnailSize={thumbnailSize}
                 position={item.index + 1}
-                count={rows.total ?? -1}
-                onOpen={(index) => onOpen(row, index)}
+                count={order.length}
+                onOpen={(index) => onOpen(row.id, index)}
+                onMark={(status) => onMark(row, status)}
               />
             ) : (
               <div style={{ height }}>

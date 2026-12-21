@@ -23,12 +23,23 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, TypeAdapter
 
 from . import APP_NAME
-from .browse import Facets, FacetsRequest, Filters, ListRequest, NamedView, Page, Place
+from .browse import (
+    EmailList,
+    Facets,
+    FacetsRequest,
+    Filters,
+    ListRequest,
+    NamedView,
+    Place,
+    Row,
+    RowsRequest,
+)
 from .content import BROWSER_PICTURES
 from .core import AppState, Core, NotSignedIn
 from .files import NotFound
 from .google import KeyProblem, KeyProblemCode, NetworkError, SignInExpired
 from .imap import AllMailHidden, Throttled
+from .marks import CantUndo, Marked, Status
 from .previews import Preview, Window
 from .reader import OpenFailed, Paused, ReaderClosed
 
@@ -134,6 +145,11 @@ class NewView(BaseModel):
 
 class ViewName(BaseModel):
     name: str = Field(min_length=1, max_length=200)
+
+
+class NewMark(BaseModel):
+    ids: list[str]
+    status: Status
 
 
 class MessageText(BaseModel):
@@ -248,8 +264,18 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
     # Browsing: answered from the index
 
     @app.post("/api/list")
-    def list_messages(request: ListRequest) -> Page:
-        return core.account().index.page(request)
+    def list_emails(request: ListRequest) -> EmailList:
+        """Every email in the list, in order, by ID."""
+        return core.account().index.list(request)
+
+    @app.post("/api/rows")
+    def rows(request: RowsRequest) -> list[Row]:
+        """What the list shows for some emails."""
+        return core.account().index.rows(request.ids)
+
+    @app.get("/api/conversations/{thread_id}")
+    def conversation(thread_id: str) -> EmailList:
+        return core.account().index.conversation(thread_id)
 
     @app.post("/api/facets")
     def facets(request: FacetsRequest) -> Facets:
@@ -283,6 +309,16 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
     @app.put("/api/place", status_code=204)
     def save_place(place: Place) -> None:
         core.account().index.save_place(place)
+
+    # Marking: recorded on this computer only
+
+    @app.post("/api/marks")
+    def mark(mark: NewMark) -> Marked:
+        return core.account().marks.mark(mark.ids, mark.status)
+
+    @app.post("/api/marks/{mark_id}/undo", status_code=204)
+    def undo(mark_id: int) -> None:
+        core.account().marks.undo(mark_id)
 
     # Thumbnails, files and whole messages
 
@@ -324,6 +360,10 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
     @app.exception_handler(NotFound)
     def not_found(_request, _error) -> JSONResponse:
         return JSONResponse({"detail": "Not found"}, status_code=404)
+
+    @app.exception_handler(CantUndo)
+    def cant_undo(_request, _error) -> JSONResponse:
+        return JSONResponse({"detail": "This can't be undone any more"}, status_code=410)
 
     @app.exception_handler(Paused)
     def paused(_request, error: Paused) -> JSONResponse:

@@ -16,7 +16,14 @@ export type SizeRange = Schemas["SizeRange"];
 export type Who = Schemas["Who"];
 export type Row = Schemas["Row"];
 export type Tile = Schemas["Tile"];
-export type Page = Schemas["Page"];
+export type EmailList = Schemas["EmailList"];
+export type ListRequest = Schemas["ListRequest"];
+export type View = ListRequest["view"];
+export type Mark = Schemas["Mark"];
+export type Status = Schemas["Status"];
+export type Marked = Schemas["Marked"];
+export type Queue = Schemas["Queue"];
+export type Review = Schemas["Review"];
 export type Count = Schemas["Count"];
 export type Facets = Schemas["Facets"];
 export type FacetsRequest = Schemas["FacetsRequest"];
@@ -148,10 +155,24 @@ async function post(path: string): Promise<void> {
 
 // Browsing: answered from the index on this computer.
 
-export const listMessages = (
-  request: Schemas["ListRequest"],
-  signal?: AbortSignal,
-) => send<Page>("POST", "/api/list", request, signal);
+/** Every email in a list, in order, by ID. */
+export const listEmails = (request: ListRequest) =>
+  send<EmailList>("POST", "/api/list", request);
+
+/** What the list shows for some emails, without any no longer there. */
+export const getRows = (ids: string[]) =>
+  send<Row[]>("POST", "/api/rows", { ids });
+
+/** Every email with attachments in a conversation, oldest first. */
+export const getConversation = (threadId: string) =>
+  send<EmailList>("GET", `/api/conversations/${threadId}`);
+
+// Marking: recorded on this computer only.
+
+export const markEmails = (ids: string[], status: Status) =>
+  send<Marked>("POST", "/api/marks", { ids, status });
+export const undoMark = (mark: number) =>
+  send<void>("POST", `/api/marks/${mark}/undo`);
 
 export const getFacets = (request: FacetsRequest, signal?: AbortSignal) =>
   send<Facets>("POST", "/api/facets", request, signal);

@@ -84,7 +84,7 @@ def mailbox(count: int) -> FakeGmail:
         details = message(
             uid,
             files=files,
-            size=sum(size for _, _, size in files) + 20_000,
+            size=sum(size * 78 // 57 for _, _, size in files) + 20_000,
             labels=labels,
             sender=ME if sent else rng.choice(PEOPLE),
             to=to,

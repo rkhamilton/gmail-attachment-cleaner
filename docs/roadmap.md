@@ -37,7 +37,7 @@ Each stage ends with something usable and gets a short spec before work starts. 
 2. **Browsing:** message list, filters, search, previews and thumbnails. Spec: [plans/stage-2-browsing/spec.md](plans/stage-2-browsing/spec.md).
    **Status:** built and tested with fakes, including a fake mailbox of 3,000 emails. Next: the checks with the real test account, listed in the spec under "Remaining", once a check shows Gmail isn't throttling it.
 3. **Marking:** review statuses, selection, keyboard controls and the queue. Spec: [plans/stage-3-marking/spec.md](plans/stage-3-marking/spec.md).
-   **Status:** spec written, not built.
+   **Status:** built and tested with fakes.
 4. **Removing attachments:** run the queue, with dry run, history, undo, and optional saving of attachments.
 5. **Downsizing:** images first, then videos.
 6. **Permanent delete and multiple accounts.**

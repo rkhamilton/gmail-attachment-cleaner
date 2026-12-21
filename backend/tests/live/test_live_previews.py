@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from gmail_attachment_cleaner.browse import Index
+from gmail_attachment_cleaner.browse import Index, ListRequest
 from gmail_attachment_cleaner.database import Attachment, Message, open_database
 from gmail_attachment_cleaner.previews import Previews, Window
 from gmail_attachment_cleaner.reader import GmailReader, Priority
@@ -38,8 +38,9 @@ def test_first_screen_gets_its_text_and_thumbnails(gmail, tmp_path):
     run_scan(database, gmail)
     engine = open_database(database)
     reader = GmailReader(gmail.open_imap, pause_file(gmail))
-    previews = Previews(engine, Index(engine, gmail.address), reader, tmp_path / "thumbnails", lambda p: None)
-    previews.show(Window(first=0, last=SCREEN - 1))
+    previews = Previews(engine, reader, tmp_path / "thumbnails", lambda p: None)
+    listed = Index(engine, gmail.address).list(ListRequest()).ids
+    previews.show(Window(screen=listed[:SCREEN], ahead=listed[SCREEN : 3 * SCREEN]))
 
     began, requests = time.monotonic(), 0
     while (work := previews._next()) and work[0] == Priority.WINDOW:
@@ -53,7 +54,7 @@ def test_first_screen_gets_its_text_and_thumbnails(gmail, tmp_path):
         f"\nWindow of {SCREEN} rows and the next two screens: {requests} batches, "
         f"{previews.received / 1e6:.2f} MB in {time.monotonic() - began:.1f} s"
     )
-    ids = Index(engine, gmail.address).ids(Window().filters, "biggest", 0, SCREEN)
+    ids = listed[:SCREEN]
     with Session(engine) as session:
         messages = session.scalars(select(Message).where(Message.id.in_(ids))).all()
         assert all(m.text_start is not None for m in messages)

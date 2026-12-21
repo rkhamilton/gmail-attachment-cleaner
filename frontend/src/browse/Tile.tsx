@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import {
   type Kind,
   type ThumbnailSize,
@@ -14,17 +15,27 @@ import { TILE_SIZES, extension, tileName } from "./display";
 export function Tile({
   tile,
   thumbnailSize,
+  current,
   onOpen,
 }: {
   tile: TileData;
   thumbnailSize: ThumbnailSize;
+  current: boolean; // the arrow keys are on it
   onOpen: () => void;
 }) {
   const { width, height } = TILE_SIZES[thumbnailSize];
   const name = tileName(tile);
+  const button = useRef<HTMLButtonElement>(null);
+  // The strip scrolls to follow the arrow keys.
+  useEffect(() => {
+    if (current)
+      button.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [current]);
   return (
     <button
+      ref={button}
       type="button"
+      data-current={current || undefined}
       className={`tile tile-${tile.kind} tile-${thumbnailSize}`}
       style={{ width, height }}
       onClick={onOpen}

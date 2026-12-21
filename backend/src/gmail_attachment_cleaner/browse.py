@@ -1,5 +1,6 @@
 """Answering the message list, its filters and search from the local index, with no Gmail request."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal
 
@@ -20,10 +21,24 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session, aliased, selectinload
 
-from .database import Attachment, Kind, Message, MessageLabel, Recipient, Remembered, SavedView
+from .database import (
+    DRAFT,
+    SENT,
+    Attachment,
+    Decision,
+    Kind,
+    Message,
+    MessageLabel,
+    Recipient,
+    Remembered,
+    SavedView,
+    among,
+)
+from .marks import QUEUED, Mark, Status, frees, possible_marks
 
 type Who = Literal["others", "me"]
 type SizeRange = Literal["over_25", "10_25", "5_10", "1_5", "under_1"]
+type StatusFilter = Literal["unreviewed", "keep", "all"]
 type Sort = Literal["biggest", "newest", "oldest", "sender"]
 type ThumbnailSize = Literal["small", "medium", "large"]
 
@@ -35,7 +50,6 @@ SIZE_RANGES: dict[str, tuple[int, int | None]] = {
     "1_5": (1 * MB, 5 * MB),
     "under_1": (0, 1 * MB),
 }
-SENT, DRAFT = "\\Sent", "\\Draft"
 # Gmail's own labels, as IMAP names them, as Gmail shows them, in the order of Gmail's sidebar.
 SYSTEM_LABELS = {
     "\\Inbox": "Inbox",
@@ -46,6 +60,7 @@ SYSTEM_LABELS = {
 }
 _SYSTEM_ORDER = {label: n for n, label in enumerate(SYSTEM_LABELS)}
 PEOPLE_SHOWN = 10
+MOST_ROWS = 200  # in one request
 
 
 class Period(BaseModel):
@@ -56,6 +71,7 @@ class Period(BaseModel):
 
 
 class Filters(BaseModel):
+    status: StatusFilter = "unreviewed"
     who: list[Who] = []
     # Senders' addresses, or "@example.com" for everyone at a domain. With only "me" chosen in `who`,
     # these are the people the emails were sent to.
@@ -95,20 +111,28 @@ class Row(BaseModel):
     size: int
     text_start: str | None  # None until fetched from Gmail
     attachments: list[Tile]
+    conversation: int  # how many other emails with attachments its conversation has
+    status: Status
+    marks: list[Mark]  # the marks that can apply to it
+    frees: int | None  # bytes that running the queue would free, if it is queued
 
 
 class ListRequest(BaseModel):
+    view: Literal["review", "queue"] = "review"  # the queue is never filtered
     filters: Filters = Filters()
     sort: Sort = "biggest"
-    offset: int = Field(0, ge=0)
-    limit: int = Field(50, ge=0, le=500)
+    keep: list[str] = []  # emails to list whatever their status or the filters: those marked in this list
 
 
-class Page(BaseModel):
-    total: int
-    total_size: int
-    offset: int
-    rows: list[Row]
+class EmailList(BaseModel):
+    """Every email in a list, in order. The interface keeps it, so rows stay put while it is worked on."""
+
+    ids: list[str]
+    sizes: list[int]  # of each, in the same order
+
+
+class RowsRequest(BaseModel):
+    ids: list[str] = Field(max_length=MOST_ROWS)
 
 
 class Count(BaseModel):
@@ -129,6 +153,7 @@ class FacetsRequest(BaseModel):
 class Facets(BaseModel):
     """What choosing each value in each filter panel would show, counting the other active filters."""
 
+    status: list[Count]
     who: list[Count]
     people: list[Count]
     more_people: bool
@@ -152,7 +177,7 @@ class Place(BaseModel):
     filters: Filters = Filters()
     sort: Sort = "biggest"
     thumbnail_size: ThumbnailSize = "medium"
-    first_row: int = 0  # the first email on screen, by position in the list
+    first_email: str | None = None  # the first email on screen that is still in the list
     year: str | None = None  # the year whose months the timeline shows
 
 
@@ -175,6 +200,8 @@ class Index:
     def _conditions(self, filters: Filters, leave_out: str | None = None) -> list[ColumnElement[bool]]:
         """SQL conditions for the filters, without the one named in `leave_out`."""
         conditions = [_has(Attachment)]
+        if leave_out != "status" and filters.status != "all":
+            conditions.append(filters.status == _STATUS)
         if leave_out != "who" and len(set(filters.who)) == 1:
             from_me = self._from_me()
             conditions.append(from_me if filters.who[0] == "me" else ~from_me)
@@ -210,53 +237,79 @@ class Index:
 
     # The list
 
-    def page(self, request: ListRequest) -> Page:
-        conditions = self._conditions(request.filters)
+    def list(self, request: ListRequest) -> EmailList:
+        if request.view == "queue":
+            conditions = [_has(Attachment), _STATUS.in_(QUEUED)]
+        else:
+            conditions = self._conditions(request.filters)
+            if request.keep:
+                conditions = [
+                    _has(Attachment),
+                    or_(and_(*conditions), among(Message.id, request.keep)),
+                ]
+        return self._emails(conditions, _order(request.sort))
+
+    def conversation(self, thread_id: str) -> EmailList:
+        """Every email with attachments in a conversation, oldest first."""
+        return self._emails([_has(Attachment), Message.thread_id == thread_id], _order("oldest"))
+
+    def _emails(self, conditions, order) -> EmailList:
         with Session(self.engine) as session:
-            total, total_size = session.execute(
-                select(func.count(), func.coalesce(func.sum(Message.size), 0)).where(*conditions)
-            ).one()
-            messages = session.scalars(
-                select(Message)
-                .where(*conditions)
-                .order_by(*_order(request.sort))
-                .offset(request.offset)
-                .limit(request.limit)
-                .options(
-                    selectinload(Message.attachments),
-                    selectinload(Message.recipients),
-                    selectinload(Message.labels),
-                )
+            found = session.execute(
+                select(Message.id, Message.size).where(*conditions).order_by(*order)
             ).all()
-            repeats = _repeats(session, [m.id for m in messages])
-            rows = [self._row(m, repeats) for m in messages]
-        return Page(total=total, total_size=total_size, offset=request.offset, rows=rows)
+        return EmailList(ids=[message_id for message_id, _ in found], sizes=[size for _, size in found])
 
-    def ids(self, filters: Filters, sort: Sort, offset: int, limit: int) -> list[str]:
-        """The IDs of a stretch of the list, for fetching what it shows from Gmail."""
-        if limit <= 0 or offset < 0:
-            # SQLite reads a negative LIMIT as "no limit": never let a stretch become the whole list.
-            raise ValueError(f"not a stretch of the list: offset {offset}, limit {limit}")
+    def rows(self, ids: Sequence[str]) -> Sequence[Row]:
+        """What the list shows for these emails, in the order asked for, without any no longer there."""
         with Session(self.engine) as session:
-            return list(
-                session.scalars(
-                    select(Message.id)
-                    .where(*self._conditions(filters))
-                    .order_by(*_order(sort))
-                    .offset(offset)
-                    .limit(limit)
+            messages = {
+                m.id: m
+                for m in session.scalars(
+                    select(Message)
+                    .where(Message.id.in_(ids))
+                    .options(
+                        selectinload(Message.attachments),
+                        selectinload(Message.recipients),
+                        selectinload(Message.labels),
+                    )
                 )
+            }
+            repeats = _repeats(session, ids)
+            threads = {m.thread_id for m in messages.values()}
+            conversations = dict(
+                session.execute(
+                    select(Message.thread_id, func.count())
+                    .where(Message.thread_id.in_(threads), _has(Attachment))
+                    .group_by(Message.thread_id)
+                ).all()
             )
+            statuses = dict(
+                session.execute(
+                    select(Decision.message_id, Decision.status).where(Decision.message_id.in_(ids))
+                ).all()
+            )
+            return [
+                self._row(
+                    m,
+                    repeats,
+                    max(0, conversations.get(m.thread_id, 0) - 1),
+                    statuses.get(m.id, "unreviewed"),
+                )
+                for message_id in ids
+                if (m := messages.get(message_id))
+            ]
 
-    def _row(self, message: Message, repeats: set[int]) -> Row:
+    def _row(self, message: Message, repeats: set[int], conversation: int, status: Status) -> Row:
         labels = {label.label for label in message.labels}
+        draft = DRAFT in labels
         return Row(
             id=message.id,
             thread_id=message.thread_id,
             date=message.date,
             sender=Person(name=message.sender_name, address=message.sender_address),
             from_me=message.sender_address.lower() == self.account or bool(labels & {SENT, DRAFT}),
-            draft=DRAFT in labels,
+            draft=draft,
             recipients=[Person(name=r.name, address=r.address) for r in message.recipients[:3]],
             recipient_count=len(message.recipients),
             subject=message.subject,
@@ -274,6 +327,10 @@ class Index:
                 )
                 for a in message.attachments
             ],
+            conversation=conversation,
+            status=status,
+            marks=possible_marks(draft, {a.kind for a in message.attachments}),
+            frees=frees(status, message.attachments),
         )
 
     # The filter panels
@@ -298,6 +355,8 @@ class Index:
                     )
                 ]
 
+            statuses = {value: (n, size) for value, n, size in counts(_STATUS, "status")}
+            statuses["all"] = tuple(map(sum, zip((0, 0), *statuses.values(), strict=True)))
             who = {value: self._who_count(session, filters, value) for value in ("others", "me")}
 
             people, more = self._people_counts(session, request)
@@ -329,6 +388,10 @@ class Index:
             )
 
         return Facets(
+            status=[
+                _count(value, label, statuses)
+                for value, label in (("unreviewed", "Unreviewed"), ("keep", "Keep"), ("all", "All"))
+            ],
             who=[_count(value, label, who) for value, label in (("others", "Others"), ("me", "Me"))],
             people=people,
             more_people=more,
@@ -467,6 +530,12 @@ def _has(model, *conditions) -> ColumnElement[bool]:
     )
 
 
+_STATUS = func.coalesce(
+    select(Decision.status).where(Decision.message_id == Message.id).correlate(Message).scalar_subquery(),
+    "unreviewed",
+)
+
+
 def _has_label(label: str) -> ColumnElement[bool]:
     return _has(MessageLabel, MessageLabel.label == label)
 
@@ -530,7 +599,7 @@ def _order(sort: Sort) -> list:
             return [Message.size.desc(), Message.id]
 
 
-def _repeats(session: Session, message_ids: list[str]) -> set[int]:
+def _repeats(session: Session, message_ids: Sequence[str]) -> set[int]:
     """Attachments that an earlier email in the same conversation also carries (same name and size)."""
     if not message_ids:
         return set()

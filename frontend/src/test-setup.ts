@@ -62,8 +62,16 @@ Object.defineProperty(HTMLElement.prototype, "clientWidth", {
   configurable: true,
   value: 1000,
 });
+// Every row measures 0 too, which would put them all at the top of the list.
+Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+  configurable: true,
+  get(this: HTMLElement) {
+    return this.classList.contains("list-scroll") ? 900 : 208;
+  },
+});
 // jsdom has no scrolling either.
 Element.prototype.scrollTo ??= () => {};
+Element.prototype.scrollIntoView ??= () => {};
 
 export const fetchMock = vi.fn<typeof fetch>();
 vi.stubGlobal("fetch", fetchMock);

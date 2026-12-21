@@ -1,6 +1,8 @@
 import type { Filters, Kind, Period, SizeRange, Who } from "../api/client";
 
+/** What the list shows to begin with, and after Clear all: every email still to review. */
 export const noFilters: Filters = {
+  status: "unreviewed",
   who: [],
   people: [],
   period: null,
@@ -74,6 +76,12 @@ export function chips(filters: Filters, names: Record<string, string>): Chip[] {
       [key]: ((f[key] ?? []) as string[]).filter((v) => v !== value),
     });
   const result: Chip[] = [];
+  if (filters.status !== "unreviewed")
+    result.push({
+      key: "status",
+      label: filters.status === "keep" ? "Marked Keep" : "Any status",
+      remove: (f) => ({ ...f, status: "unreviewed" }),
+    });
   for (const who of filters.who ?? [])
     result.push({
       key: `who:${who}`,

@@ -114,8 +114,9 @@
     },
     "/api/list": {
       "post": {
-        "summary": "List Messages",
-        "operationId": "list_messages_api_list_post",
+        "summary": "List Emails",
+        "description": "Every email in the list, in order, by ID.",
+        "operationId": "list_emails_api_list_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -132,7 +133,89 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page"
+                  "$ref": "#/components/schemas/EmailList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rows": {
+      "post": {
+        "summary": "Rows",
+        "description": "What the list shows for some emails.",
+        "operationId": "rows_api_rows_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RowsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Row"
+                  },
+                  "type": "array",
+                  "title": "Response Rows Api Rows Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{thread_id}": {
+      "get": {
+        "summary": "Conversation",
+        "operationId": "conversation_api_conversations__thread_id__get",
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Thread Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailList"
                 }
               }
             }
@@ -397,6 +480,76 @@
         }
       }
     },
+    "/api/marks": {
+      "post": {
+        "summary": "Mark",
+        "operationId": "mark_api_marks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMark"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Marked"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/marks/{mark_id}/undo": {
+      "post": {
+        "summary": "Undo",
+        "operationId": "undo_api_marks__mark_id__undo_post",
+        "parameters": [
+          {
+            "name": "mark_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Mark Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/thumbnails/{attachment_id}": {
       "get": {
         "summary": "Thumbnail",
@@ -626,6 +779,16 @@
               }
             ]
           },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Review"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "paused_until": {
             "anyOf": [
               {
@@ -686,8 +849,37 @@
         "required": ["value", "label", "messages", "size"],
         "title": "Count"
       },
+      "EmailList": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ids"
+          },
+          "sizes": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Sizes"
+          }
+        },
+        "type": "object",
+        "required": ["ids", "sizes"],
+        "title": "EmailList",
+        "description": "Every email in a list, in order. The interface keeps it, so rows stay put while it is worked on."
+      },
       "Facets": {
         "properties": {
+          "status": {
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            },
+            "type": "array",
+            "title": "Status"
+          },
           "who": {
             "items": {
               "$ref": "#/components/schemas/Count"
@@ -748,6 +940,7 @@
         },
         "type": "object",
         "required": [
+          "status",
           "who",
           "people",
           "more_people",
@@ -766,6 +959,7 @@
           "filters": {
             "$ref": "#/components/schemas/Filters",
             "default": {
+              "status": "unreviewed",
               "who": [],
               "people": [],
               "kinds": [],
@@ -810,6 +1004,10 @@
       },
       "Filters": {
         "properties": {
+          "status": {
+            "$ref": "#/components/schemas/StatusFilter",
+            "default": "unreviewed"
+          },
           "who": {
             "items": {
               "$ref": "#/components/schemas/Who"
@@ -923,9 +1121,16 @@
       },
       "ListRequest": {
         "properties": {
+          "view": {
+            "type": "string",
+            "enum": ["review", "queue"],
+            "title": "View",
+            "default": "review"
+          },
           "filters": {
             "$ref": "#/components/schemas/Filters",
             "default": {
+              "status": "unreviewed",
               "who": [],
               "people": [],
               "kinds": [],
@@ -938,22 +1143,61 @@
             "$ref": "#/components/schemas/Sort",
             "default": "biggest"
           },
-          "offset": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Offset",
-            "default": 0
-          },
-          "limit": {
-            "type": "integer",
-            "maximum": 500.0,
-            "minimum": 0.0,
-            "title": "Limit",
-            "default": 50
+          "keep": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keep",
+            "default": []
           }
         },
         "type": "object",
         "title": "ListRequest"
+      },
+      "Mark": {
+        "type": "string",
+        "enum": ["keep", "remove", "downsize"]
+      },
+      "Marked": {
+        "properties": {
+          "marked": {
+            "type": "integer",
+            "title": "Marked"
+          },
+          "drafts": {
+            "type": "integer",
+            "title": "Drafts"
+          },
+          "nothing_to_downsize": {
+            "type": "integer",
+            "title": "Nothing To Downsize"
+          },
+          "undo": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo"
+          },
+          "queue": {
+            "$ref": "#/components/schemas/Queue"
+          }
+        },
+        "type": "object",
+        "required": [
+          "marked",
+          "drafts",
+          "nothing_to_downsize",
+          "undo",
+          "queue"
+        ],
+        "title": "Marked",
+        "description": "What a mark did. Skipped emails keep the status they had."
       },
       "MessageText": {
         "properties": {
@@ -984,6 +1228,23 @@
         "required": ["id", "name", "filters"],
         "title": "NamedView"
       },
+      "NewMark": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ids"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          }
+        },
+        "type": "object",
+        "required": ["ids", "status"],
+        "title": "NewMark"
+      },
       "NewView": {
         "properties": {
           "name": {
@@ -999,32 +1260,6 @@
         "type": "object",
         "required": ["name", "filters"],
         "title": "NewView"
-      },
-      "Page": {
-        "properties": {
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          },
-          "total_size": {
-            "type": "integer",
-            "title": "Total Size"
-          },
-          "offset": {
-            "type": "integer",
-            "title": "Offset"
-          },
-          "rows": {
-            "items": {
-              "$ref": "#/components/schemas/Row"
-            },
-            "type": "array",
-            "title": "Rows"
-          }
-        },
-        "type": "object",
-        "required": ["total", "total_size", "offset", "rows"],
-        "title": "Page"
       },
       "Period": {
         "properties": {
@@ -1075,6 +1310,7 @@
           "filters": {
             "$ref": "#/components/schemas/Filters",
             "default": {
+              "status": "unreviewed",
               "who": [],
               "people": [],
               "kinds": [],
@@ -1091,10 +1327,16 @@
             "$ref": "#/components/schemas/ThumbnailSize",
             "default": "medium"
           },
-          "first_row": {
-            "type": "integer",
-            "title": "First Row",
-            "default": 0
+          "first_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Email"
           },
           "year": {
             "anyOf": [
@@ -1134,6 +1376,47 @@
         "type": "object",
         "required": ["detail"],
         "title": "Problem"
+      },
+      "Queue": {
+        "properties": {
+          "remove": {
+            "type": "integer",
+            "title": "Remove",
+            "default": 0
+          },
+          "downsize": {
+            "type": "integer",
+            "title": "Downsize",
+            "default": 0
+          },
+          "frees": {
+            "type": "integer",
+            "title": "Frees",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "Queue",
+        "description": "The work that running the queue would do."
+      },
+      "Review": {
+        "properties": {
+          "reviewed": {
+            "type": "integer",
+            "title": "Reviewed"
+          },
+          "unreviewed": {
+            "type": "integer",
+            "title": "Unreviewed"
+          },
+          "queue": {
+            "$ref": "#/components/schemas/Queue"
+          }
+        },
+        "type": "object",
+        "required": ["reviewed", "unreviewed", "queue"],
+        "title": "Review",
+        "description": "How far the person has got."
       },
       "Row": {
         "properties": {
@@ -1197,6 +1480,31 @@
             },
             "type": "array",
             "title": "Attachments"
+          },
+          "conversation": {
+            "type": "integer",
+            "title": "Conversation"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/Mark"
+            },
+            "type": "array",
+            "title": "Marks"
+          },
+          "frees": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frees"
           }
         },
         "type": "object",
@@ -1212,9 +1520,28 @@
           "subject",
           "size",
           "text_start",
-          "attachments"
+          "attachments",
+          "conversation",
+          "status",
+          "marks",
+          "frees"
         ],
         "title": "Row"
+      },
+      "RowsRequest": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Ids"
+          }
+        },
+        "type": "object",
+        "required": ["ids"],
+        "title": "RowsRequest"
       },
       "ScanProgress": {
         "properties": {
@@ -1276,6 +1603,14 @@
       "Sort": {
         "type": "string",
         "enum": ["biggest", "newest", "oldest", "sender"]
+      },
+      "Status": {
+        "type": "string",
+        "enum": ["unreviewed", "keep", "remove", "downsize"]
+      },
+      "StatusFilter": {
+        "type": "string",
+        "enum": ["unreviewed", "keep", "all"]
       },
       "ThumbnailSize": {
         "type": "string",
@@ -1417,41 +1752,46 @@
       },
       "Window": {
         "properties": {
-          "filters": {
-            "$ref": "#/components/schemas/Filters",
-            "default": {
-              "who": [],
-              "people": [],
-              "kinds": [],
-              "sizes": [],
-              "labels": [],
-              "search": ""
-            }
+          "screen": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Screen",
+            "default": []
           },
-          "sort": {
-            "$ref": "#/components/schemas/Sort",
-            "default": "biggest"
+          "ahead": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Ahead",
+            "default": []
           },
-          "first": {
-            "type": "integer",
-            "title": "First",
-            "default": 0
+          "behind": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Behind",
+            "default": []
           },
-          "last": {
-            "type": "integer",
-            "title": "Last",
-            "default": 0
-          },
-          "direction": {
-            "type": "string",
-            "enum": ["down", "up"],
-            "title": "Direction",
-            "default": "down"
+          "later": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Later",
+            "default": []
           }
         },
         "type": "object",
         "title": "Window",
-        "description": "What the person is looking at: a list, and the rows on screen."
+        "description": "The emails to fetch for, most wanted first in each group.\n\nThe limits keep any request from the interface to a few screens, never a whole mailbox."
       },
       "Preview": {
         "description": "What a row gained from Gmail.",

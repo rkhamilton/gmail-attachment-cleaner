@@ -14,12 +14,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, selectinload
 
 from . import content
-from .browse import Filters, Index, Sort
 from .database import Message
 from .google import NetworkError, SignInExpired
 from .imap import Section, Throttled
@@ -28,7 +27,7 @@ from .reader import GmailReader, OpenFailed, Paused, Priority, ReaderClosed
 log = logging.getLogger(__name__)
 
 BATCH = 10  # messages per request: small, so the rows on screen arrive first
-WARM_UP_ROWS = 200  # how far past the window the app fills in while the person isn't scrolling
+WARM_UP_ROWS = 200  # the most rows past the window filled in while the person isn't scrolling
 WARM_UP_AFTER = 3.0  # seconds without scrolling before warming up
 WARM_UP_GAP = 2.0  # seconds between warm-up batches, to read Gmail gently
 WINDOW_GAP = 0.5  # seconds between batches for rows ahead of or behind the screen (none for rows on it)
@@ -38,13 +37,15 @@ CLOCK_CHECK = 60.0  # seconds between looks at the clock while paused
 
 
 class Window(BaseModel):
-    """What the person is looking at: a list, and the rows on screen."""
+    """The emails to fetch for, most wanted first in each group.
 
-    filters: Filters = Filters()
-    sort: Sort = "biggest"
-    first: int = 0  # first row on screen, by position in the list
-    last: int = 0
-    direction: Literal["down", "up"] = "down"
+    The limits keep any request from the interface to a few screens, never a whole mailbox.
+    """
+
+    screen: list[str] = Field([], max_length=100)  # on screen
+    ahead: list[str] = Field([], max_length=200)  # the next two screens in the direction of scrolling
+    behind: list[str] = Field([], max_length=100)  # the screen behind
+    later: list[str] = Field([], max_length=WARM_UP_ROWS)  # what comes next, for when scrolling stops
 
 
 class Preview(BaseModel):
@@ -94,21 +95,18 @@ class Previews:
     def __init__(
         self,
         engine: Engine,
-        index: Index,
         reader: GmailReader,
         thumbnails: Path,
         on_ready: Callable[[list[Preview]], None],
         on_sign_in_expired: Callable[[], None] = lambda: None,
     ):
         self.engine = engine
-        self.index = index
         self.reader = reader
         self.thumbnails = thumbnails
         self.on_ready = on_ready
         self.on_sign_in_expired = on_sign_in_expired
         self._window: Window | None = None
         self._moved_at = 0.0  # when the window last changed
-        self._warmed = 0  # rows past the window already looked at while warming up
         self._changed = threading.Event()
         self._stop = threading.Event()
         self._whole: set[int] = set()  # pictures whose start had no preview, to fetch whole
@@ -134,66 +132,21 @@ class Previews:
         with self._lock:
             self._window = window
             self._moved_at = time.monotonic()
-            self._warmed = 0
         self._changed.set()
 
     # Choosing what to fetch next
 
-    def _window_order(self, window: Window) -> list[str]:
-        """The window's rows in the order they're wanted: on screen, two screens ahead, one behind."""
-        first, last = min(window.first, window.last), max(window.first, window.last)
-        screen = last - first + 1
-        if window.direction == "down":
-            ahead, behind = (last + 1, last + 2 * screen), (first - screen, first - 1)
-        else:
-            ahead, behind = (first - 2 * screen, first - 1), (last + 1, last + screen)
-        start = max(0, min(ahead[0], behind[0]))
-        end = max(ahead[1], behind[1], last)
-        ids = self.index.ids(window.filters, window.sort, start, end - start + 1)
-
-        def stretch(low: int, high: int, nearest_first_from_top: bool) -> list[str]:
-            rows = ids[max(0, low - start) : max(0, high - start + 1)]
-            return rows if nearest_first_from_top else rows[::-1]
-
-        down = window.direction == "down"
-        self._on_screen = set(stretch(first, last, True))
-        return [
-            *stretch(first, last, True),
-            *stretch(*ahead, down),
-            *stretch(*behind, not down),
-        ]
-
     def _next(self) -> tuple[Priority, list[_Need]] | None:
         with self._lock:
-            window, moved_at, warmed = self._window, self._moved_at, self._warmed
+            window, moved_at = self._window, self._moved_at
         if window is None:
             return None
-        needs = self._needs(self._window_order(window))
-        if needs:
+        if needs := self._needs([*window.screen, *window.ahead, *window.behind]):
+            self._on_screen = set(window.screen)
             return Priority.WINDOW, needs[:BATCH]
         # The window is filled in. Warm up once the person has stopped scrolling.
-        if time.monotonic() - moved_at < WARM_UP_AFTER or warmed >= WARM_UP_ROWS:
-            return None
-        first, last = min(window.first, window.last), max(window.first, window.last)
-        screen = last - first + 1
-        while warmed < WARM_UP_ROWS:
-            if window.direction == "down":
-                start = last + 2 * screen + 1 + warmed
-                ids = self.index.ids(window.filters, window.sort, start, BATCH)
-            else:
-                end = first - 2 * screen - warmed
-                if end <= 0:
-                    break  # reached the top of the list
-                start = max(0, end - BATCH)
-                ids = self.index.ids(window.filters, window.sort, start, end - start)[::-1]
-            warmed += BATCH
-            with self._lock:
-                if self._window is window:
-                    self._warmed = warmed
-            if not ids:
-                break
-            if needs := self._needs(ids):
-                return Priority.WARM_UP, needs[:BATCH]
+        if time.monotonic() - moved_at >= WARM_UP_AFTER and (needs := self._needs(window.later)):
+            return Priority.WARM_UP, needs[:BATCH]
         return None
 
     def _needs(self, ids: list[str]) -> list[_Need]:

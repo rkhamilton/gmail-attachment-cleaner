@@ -1,15 +1,32 @@
 """Each account's local index: one SQLite database per account."""
 
+import json
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import BigInteger, DateTime, Engine, ForeignKey, String, TypeDecorator, create_engine, event
+from sqlalchemy import (
+    BigInteger,
+    ColumnElement,
+    DateTime,
+    Engine,
+    ForeignKey,
+    String,
+    TypeDecorator,
+    case,
+    create_engine,
+    event,
+    func,
+    select,
+)
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 MIGRATIONS = Path(__file__).parent / "migrations"
+SENT, DRAFT = "\\Sent", "\\Draft"  # Gmail's own labels, as IMAP names them
 
 
 class UtcDateTime(TypeDecorator):
@@ -94,13 +111,23 @@ class Attachment(Base):
     name: Mapped[str]
     content_type: Mapped[str]
     kind: Mapped[str]  # see kind_of
-    size: Mapped[int]
+    size: Mapped[int]  # of the file itself
     inline: Mapped[bool]
     encoding: Mapped[str]  # Content-Transfer-Encoding, needed to unpack a download
     # "ready" once a thumbnail is saved, "none" if one can't be made without the whole file, None until tried.
     thumbnail: Mapped[str | None]
 
     message: Mapped[Message] = relationship(back_populates="attachments")
+
+    @hybrid_property
+    def stored(self) -> int:
+        """The space it takes in Gmail. Base64 stores 57 bytes as a line of 78."""
+        return self.size * 78 // 57 if self.encoding == "base64" else self.size
+
+    @stored.inplace.expression
+    @classmethod
+    def _stored(cls) -> ColumnElement[int]:
+        return case((cls.encoding == "base64", cls.size * 78 // 57), else_=cls.size)
 
 
 class Recipient(Base):
@@ -136,6 +163,20 @@ class MessageLabel(Base):
     label: Mapped[str] = mapped_column(primary_key=True, index=True)
 
 
+class Decision(Base):
+    """What the person decided about an email. An email with no row here is Unreviewed.
+
+    Kept by Gmail's message ID and not linked to the messages table, because scans delete and add those
+    rows and the decision must outlive that.
+    """
+
+    __tablename__ = "decisions"
+
+    message_id: Mapped[str] = mapped_column(primary_key=True)
+    status: Mapped[str] = mapped_column(index=True)  # "keep", "remove" or "downsize"
+    marked_at: Mapped[datetime]
+
+
 class SavedView(Base):
     """A named set of filters the person saved."""
 
@@ -164,6 +205,12 @@ class Scan(Base):
     uidvalidity: Mapped[int]
     # All Mail's HIGHESTMODSEQ when the scan started, so the next scan can ask only for what changed since.
     highest_modseq: Mapped[int | None] = mapped_column(BigInteger)
+
+
+def among(column, ids: Iterable[str]) -> ColumnElement[bool]:
+    """The column is one of these IDs, however many: as one JSON value, past SQLite's limit on values."""
+    values = func.json_each(json.dumps(list(ids))).table_valued("value")
+    return column.in_(select(values.c.value))
 
 
 def open_database(path: Path) -> Engine:

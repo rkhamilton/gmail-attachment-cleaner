@@ -73,7 +73,7 @@ def test_first_scan_indexes_every_message_with_its_details(engine):
     assert [(t.part, t.subtype, t.charset) for t in saved[1].text_parts] == [("1", "plain", "utf-8")]
     assert [(r.field, r.address) for r in saved[1].recipients] == [("to", "person@example.com")]
     result = totals(engine)
-    assert (result.messages, result.attachment_bytes) == (2, 500 + 4000)
+    assert (result.messages, result.attachment_bytes) == (2, 684 + 2 * 2736)  # as Gmail stores them
     assert result.last_checked is not None
 
 

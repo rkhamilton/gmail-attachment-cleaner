@@ -8,8 +8,10 @@ import type {
   Count,
   Facets,
   Filters,
+  ListRequest,
   Place,
   Row,
+  Status,
   Tile,
 } from "../api/client";
 import { FakeEventSource, fetchMock } from "../test-setup";
@@ -55,6 +57,10 @@ function row(n: number, overrides: Partial<Row> = {}): Row {
     size: 30_000_000 - n,
     text_start: null,
     attachments: [tile(n * 10), tile(n * 10 + 1)],
+    conversation: 0,
+    status: "unreviewed",
+    marks: ["keep", "remove", "downsize"],
+    frees: null,
     ...overrides,
   };
 }
@@ -72,6 +78,7 @@ const count = (
 });
 
 const facets: Facets = {
+  status: [],
   who: [count("others", "Others", 2), count("me", "Me", 1)],
   people: [
     count("s1@example.com", "Sender 1"),
@@ -113,9 +120,11 @@ class FakeServer {
     filters: noFilters(),
     sort: "biggest",
     thumbnail_size: "medium",
-    first_row: 0,
+    first_email: null,
     year: null,
   };
+  others: Row[] = []; // in conversations, but not matching any list
+  private before: Row[] = [];
   asked: { path: string; method: string; body: unknown }[] = [];
 
   constructor() {
@@ -130,10 +139,10 @@ class FakeServer {
     });
   }
 
-  lists(): { filters: Filters; sort: string }[] {
+  lists(): ListRequest[] {
     return this.asked
       .filter((a) => a.path === "/api/list")
-      .map((a) => a.body as { filters: Filters; sort: string });
+      .map((a) => a.body as ListRequest);
   }
 
   lastFilters(): Filters {
@@ -148,20 +157,62 @@ class FakeServer {
       });
     if (path === "/api/place" && method === "GET") return json(this.place);
     if (path === "/api/views") return json([]);
-    if (path === "/api/facets") return json(facets);
-    if (path === "/api/list") {
-      const request = body as {
-        filters: Filters;
-        offset: number;
-        limit: number;
-      };
-      const shown = this.matching(request.filters);
-      return json({
-        total: shown.length,
-        total_size: shown.reduce((sum, r) => sum + r.size, 0),
-        offset: request.offset,
-        rows: shown.slice(request.offset, request.offset + request.limit),
+    if (path === "/api/facets") {
+      const { filters } = body as { filters: Filters };
+      const status = (["unreviewed", "keep", "all"] as const).map((value) => {
+        const shown = this.matching({ ...filters, status: value });
+        return count(value, value, shown.length, total(shown));
       });
+      return json({ ...facets, status });
+    }
+    if (path === "/api/list") {
+      const request = body as ListRequest;
+      const shown =
+        request.view === "queue"
+          ? this.rows.filter((r) => isQueued(r.status))
+          : this.rows.filter(
+              (r) =>
+                this.matching(request.filters).includes(r) ||
+                request.keep.includes(r.id),
+            );
+      return json(asList(shown));
+    }
+    if (path === "/api/rows") {
+      const { ids } = body as { ids: string[] };
+      return json(
+        [...this.rows, ...this.others].filter((r) => ids.includes(r.id)),
+      );
+    }
+    if (path.startsWith("/api/conversations/")) {
+      const thread = path.split("/").at(-1);
+      return json(
+        asList(
+          [...this.others, ...this.rows].filter((r) => r.thread_id === thread),
+        ),
+      );
+    }
+    if (path === "/api/marks") {
+      const { ids, status } = body as { ids: string[]; status: Status };
+      this.before = structuredClone(this.rows);
+      let marked = 0;
+      for (const r of [...this.rows, ...this.others]) {
+        if (!ids.includes(r.id)) continue;
+        if (status !== "unreviewed" && !r.marks.includes(status)) continue;
+        r.status = status;
+        r.frees = isQueued(status) ? 1_000_000 : null;
+        marked += 1;
+      }
+      return json({
+        marked,
+        drafts: 0,
+        nothing_to_downsize: ids.length - marked,
+        undo: marked ? 7 : null,
+        queue: this.queue(),
+      });
+    }
+    if (path === "/api/marks/7/undo") {
+      this.rows = this.before;
+      return new Response(null, { status: 204 });
     }
     if (path.startsWith("/api/attachments/") && path.endsWith("/open"))
       return new Response(null, { status: 204 });
@@ -172,18 +223,62 @@ class FakeServer {
     return new Response(null, { status: 204 });
   }
 
+  /** The emails sent to be marked, by each mark. */
+  marks(): { ids: string[]; status: Status }[] {
+    return this.asked
+      .filter((a) => a.path === "/api/marks")
+      .map((a) => a.body as { ids: string[]; status: Status });
+  }
+
+  /** The state the app would send now. */
+  state(): AppState {
+    const all = this.rows.length;
+    const unreviewed = this.rows.filter(
+      (r) => r.status === "unreviewed",
+    ).length;
+    return {
+      ...browsing,
+      review: {
+        unreviewed,
+        reviewed: all - unreviewed,
+        queue: this.queue(),
+      },
+    };
+  }
+
+  private queue() {
+    const n = (status: Status) =>
+      this.rows.filter((r) => r.status === status).length;
+    return {
+      remove: n("remove"),
+      downsize: n("downsize"),
+      frees: (n("remove") + n("downsize")) * 1_000_000,
+    };
+  }
+
   private matching(filters: Filters): Row[] {
     if (filters.search === "nothing") return [];
-    if (filters.people?.length)
-      return this.rows.filter((r) =>
-        filters.people!.includes(r.sender.address),
-      );
-    return this.rows;
+    return this.rows.filter(
+      (r) =>
+        (filters.status === "all" || r.status === filters.status) &&
+        (!filters.people.length || filters.people.includes(r.sender.address)),
+    );
   }
 }
 
+const isQueued = (status: Status) =>
+  status === "remove" || status === "downsize";
+
+const total = (rows: Row[]) => rows.reduce((sum, r) => sum + r.size, 0);
+
+const asList = (rows: Row[]) => ({
+  ids: rows.map((r) => r.id),
+  sizes: rows.map((r) => r.size),
+});
+
 function noFilters(): Filters {
   return {
+    status: "unreviewed",
     who: [],
     people: [],
     period: null,
@@ -270,10 +365,9 @@ describe("message list", () => {
       expect(server.asked.some((a) => a.path === "/api/window")).toBe(true),
     );
     const window = server.asked.find((a) => a.path === "/api/window")!.body as {
-      first: number;
-      direction: string;
+      screen: string[];
     };
-    expect(window).toMatchObject({ first: 0, direction: "down" });
+    expect(window.screen).toEqual(["m1", "m2", "m3"]);
   });
 
   it("sorts another way", async () => {
@@ -555,9 +649,316 @@ describe("status line", () => {
     const retry = new Date();
     retry.setHours(23, 15, 0, 0);
     await open({ paused_until: retry.toISOString() });
-    expect(screen.getByRole("status")).toHaveTextContent(
-      /pause.*fill in again today at 11:15/,
-    );
+    expect(
+      screen.getByText(/pause.*fill in again/, { selector: "[role=status]" }),
+    ).toHaveTextContent(/today at 11:15/);
     expect(screen.queryByRole("button", { name: /Check|Try/ })).toBeNull();
+  });
+});
+
+const article = (n: number) =>
+  screen.getByRole("article", { name: new RegExp(`Subject ${n}`) });
+const check = (n: number) =>
+  screen.getByRole("checkbox", { name: `Select “Subject ${n}”` });
+const markOf = (n: number, name: string) =>
+  within(article(n)).getByRole("button", { name });
+
+/** Rows for a list where each sender is different and row 3 isn't special. */
+function plainRows(n: number): Row[] {
+  return Array.from({ length: n }, (_, i) => row(i + 1));
+}
+
+describe("marking", () => {
+  it("marks one email, which stays in place with its status, and undoes it", async () => {
+    await open();
+    await user.click(markOf(2, "Keep"));
+    expect(await screen.findByText("Marked Keep.")).toBeVisible();
+    expect(server.marks()).toEqual([{ ids: ["m2"], status: "keep" }]);
+    await waitFor(() =>
+      expect(markOf(2, "Keep")).toHaveAttribute("aria-pressed", "true"),
+    );
+    expect(article(2)).toHaveClass("leaving");
+    expect(screen.getAllByRole("article")).toHaveLength(3);
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Undone.")).toBeVisible();
+    await waitFor(() => expect(article(2)).not.toHaveClass("leaving"));
+  });
+
+  it("puts an email back to Unreviewed by pressing its mark again", async () => {
+    await open();
+    await user.click(markOf(1, "Keep"));
+    await waitFor(() => expect(article(1)).toHaveClass("leaving"));
+    await user.click(markOf(1, "Keep"));
+    await waitFor(() =>
+      expect(server.marks().at(-1)!.status).toBe("unreviewed"),
+    );
+  });
+
+  it("names the queue and its new total", async () => {
+    await open();
+    await user.click(markOf(1, "Downsize"));
+    expect(
+      await screen.findByText(
+        "Added to the queue: Downsize. The queue has 1 email, about 1 MB to free.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "View queue" })).toBeVisible();
+  });
+
+  it("says why a mark can't apply, and marks nothing", async () => {
+    server.rows[0].marks = ["keep", "remove"];
+    await open();
+    const downsize = markOf(1, "Downsize");
+    expect(downsize).toHaveAttribute("aria-disabled", "true");
+    await user.click(downsize);
+    expect(
+      screen.getByText("This email has no pictures or videos to downsize."),
+    ).toBeVisible();
+    expect(server.marks()).toEqual([]);
+  });
+
+  it("says how many of a selection were skipped", async () => {
+    server.rows[0].marks = ["keep", "remove"];
+    await open();
+    await user.click(screen.getByRole("button", { name: "Select all" }));
+    await user.click(
+      within(screen.getByRole("region", { name: "Selection" })).getByRole(
+        "button",
+        { name: "Downsize" },
+      ),
+    );
+    expect(
+      await screen.findByText(
+        /Added 2 emails to the queue.*1 has no pictures or videos and was left as it was\./,
+      ),
+    ).toBeVisible();
+  });
+
+  it("says so when a mark couldn't be saved", async () => {
+    await open();
+    fetchMock.mockRejectedValue(new Error("stopped"));
+    await user.click(markOf(1, "Keep"));
+    expect(await screen.findByText(/couldn't be saved/)).toBeVisible();
+  });
+});
+
+describe("selecting", () => {
+  it("selects a range with Shift-click, and marks and clears it", async () => {
+    server.rows = plainRows(5);
+    await open();
+    await user.click(check(2));
+    await user.keyboard("{Shift>}");
+    await user.click(check(4));
+    await user.keyboard("{/Shift}");
+    const bar = screen.getByRole("region", { name: "Selection" });
+    expect(within(bar).getByText("3 selected, 90 MB")).toBeVisible();
+    await user.click(within(bar).getByRole("button", { name: "Keep" }));
+    await waitFor(() =>
+      expect(server.marks()).toEqual([
+        { ids: ["m2", "m3", "m4"], status: "keep" },
+      ]),
+    );
+    expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
+  });
+
+  it("selects from the row last clicked, not only the last checkbox", async () => {
+    server.rows = plainRows(5);
+    await open();
+    await user.click(screen.getByText("Subject 1"));
+    await user.keyboard("{Shift>}");
+    await user.click(check(3));
+    await user.keyboard("{/Shift}");
+    expect(screen.getByText(/^3 selected/)).toBeVisible();
+  });
+
+  it("clears the selection when the filters change", async () => {
+    await open();
+    await user.click(check(1));
+    await user.click(await screen.findByRole("button", { name: /^Pictures/ }));
+    await waitFor(() => expect(check(1)).not.toBeChecked());
+    expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
+  });
+});
+
+describe("messages after a mark", () => {
+  it("still offer Undo for the last mark after one that can't apply", async () => {
+    server.rows[1].marks = ["keep", "remove"];
+    await open();
+    await user.click(markOf(1, "Keep"));
+    await screen.findByText("Marked Keep.");
+    await user.click(markOf(2, "Downsize"));
+    await user.click(
+      screen.getByRole("button", { name: "Undo the last mark" }),
+    );
+    expect(await screen.findByText("Undone.")).toBeVisible();
+  });
+
+  it("can be reached while a preview is open", async () => {
+    await open();
+    await user.click(screen.getByRole("button", { name: /photo10.jpg/ }));
+    const dialog = await screen.findByRole("dialog");
+    await user.keyboard("k");
+    expect(await within(dialog).findByText("Marked Keep.")).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "Undo" })).toBeVisible();
+  });
+
+  it("say when a mark can no longer be undone", async () => {
+    await open();
+    await user.click(markOf(1, "Keep"));
+    await screen.findByText("Marked Keep.");
+    fetchMock.mockResolvedValue(new Response("{}", { status: 410 }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(
+      await screen.findByText("That can't be undone any more."),
+    ).toBeVisible();
+  });
+});
+
+describe("conversations", () => {
+  it("opens the rest of a conversation under its row, where it can be marked", async () => {
+    server.rows = plainRows(3);
+    server.rows[0].conversation = 1;
+    server.others = [
+      row(9, { thread_id: "t1", status: "keep", conversation: 1 }),
+    ];
+    await open();
+    await user.click(check(2));
+    await user.click(
+      screen.getByRole("button", { name: "1 more in this conversation" }),
+    );
+    await screen.findByText("Subject 9");
+    const names = screen
+      .getAllByRole("article")
+      .map((a) => a.querySelector(".row-subject")!.textContent);
+    expect(names).toEqual(["Subject 1", "Subject 9", "Subject 2", "Subject 3"]);
+    expect(check(2)).toBeChecked();
+
+    await user.click(check(9));
+    expect(screen.getByText(/2 selected/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Hide conversation" }));
+    // What is hidden is no longer selected.
+    expect(screen.getByText(/1 selected/)).toBeVisible();
+  });
+});
+
+describe("the queue", () => {
+  it("shows only queued emails, without filters, and drops one marked Keep at once", async () => {
+    server.rows = plainRows(3);
+    server.rows[0].status = "remove";
+    server.rows[1].status = "remove";
+    render(<App />);
+    act(() => FakeEventSource.send(server.state()));
+    await screen.findByText("Subject 3");
+    expect(screen.queryByText("Subject 1")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /^Queue/ }));
+    await screen.findByText("Subject 1");
+    expect(screen.getByText("2 emails, 2 MB to free")).toBeVisible();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Filters" })).toBeNull();
+    expect(server.lists().at(-1)!.view).toBe("queue");
+
+    await user.click(markOf(1, "Keep"));
+    await waitFor(() => expect(screen.queryByText("Subject 1")).toBeNull());
+    expect(screen.getByText("Subject 2")).toBeVisible();
+  });
+
+  it("says what to do when it's empty", async () => {
+    await open(server.state());
+    await user.click(screen.getByRole("button", { name: /^Queue/ }));
+    expect(await screen.findByText("Nothing is queued.")).toBeVisible();
+  });
+
+  it("shows how far the person has got", async () => {
+    server.rows[0].status = "keep";
+    render(<App />);
+    act(() => FakeEventSource.send(server.state()));
+    expect(await screen.findByText("1 of 3 reviewed")).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Review/ })).toHaveTextContent(
+      "2 left",
+    );
+  });
+});
+
+describe("keyboard", () => {
+  it("moves, marks the current row and goes on to the next", async () => {
+    await open();
+    await user.keyboard("{ArrowDown}");
+    expect(article(1)).toHaveFocus();
+    await user.keyboard("k");
+    await waitFor(() =>
+      expect(server.marks()).toEqual([{ ids: ["m1"], status: "keep" }]),
+    );
+    expect(article(2)).toHaveFocus();
+    await user.keyboard("r");
+    await waitFor(() =>
+      expect(server.marks().at(-1)).toEqual({ ids: ["m2"], status: "remove" }),
+    );
+  });
+
+  it("marks nothing until a row is current", async () => {
+    await open();
+    await user.keyboard("k");
+    expect(server.marks()).toEqual([]);
+    expect(article(1)).toHaveClass("current");
+  });
+
+  it("selects with Space and Shift + arrows, shrinks the range, marks it, and Esc clears", async () => {
+    server.rows = plainRows(5);
+    await open();
+    await user.keyboard("{ArrowDown}{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+    expect(screen.getByText(/3 selected/)).toBeVisible();
+    await user.keyboard("{Shift>}{ArrowUp}{/Shift}");
+    expect(screen.getByText(/2 selected/)).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByText(/selected/)).toBeNull();
+    await user.keyboard(" ");
+    expect(check(2)).toBeChecked();
+    await user.keyboard("d");
+    await waitFor(() =>
+      expect(server.marks()).toEqual([{ ids: ["m2"], status: "downsize" }]),
+    );
+  });
+
+  it("steps through attachments and previews one, where the marks work too", async () => {
+    await open();
+    await user.keyboard("{ArrowDown}{ArrowRight}{ArrowRight}{Enter}");
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("photo11.jpg")).toBeVisible();
+    await user.keyboard("k");
+    await waitFor(() =>
+      expect(server.marks()).toEqual([{ ids: ["m1"], status: "keep" }]),
+    );
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "Keep" }),
+      ).toHaveAttribute("aria-pressed", "true"),
+    );
+  });
+
+  it("types in the search box instead of marking", async () => {
+    await open();
+    await user.keyboard("{ArrowDown}/");
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+    await user.keyboard("kurd");
+    expect(screen.getByRole("searchbox")).toHaveValue("kurd");
+    expect(server.marks()).toEqual([]);
+  });
+
+  it("does nothing with Ctrl or Cmd, which belong to the browser", async () => {
+    await open();
+    await user.keyboard("{ArrowDown}{Meta>}r{/Meta}{Control>}d{/Control}");
+    expect(server.marks()).toEqual([]);
+  });
+
+  it("shows the shortcuts with ?", async () => {
+    await open();
+    await user.keyboard("?");
+    expect(
+      await screen.findByRole("heading", { name: "Keyboard shortcuts" }),
+    ).toBeVisible();
+    await user.keyboard("k");
+    expect(server.marks()).toEqual([]);
   });
 });

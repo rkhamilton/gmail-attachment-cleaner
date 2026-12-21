@@ -115,8 +115,48 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** List Messages */
-    post: operations["list_messages_api_list_post"];
+    /**
+     * List Emails
+     * @description Every email in the list, in order, by ID.
+     */
+    post: operations["list_emails_api_list_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/rows": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Rows
+     * @description What the list shows for some emails.
+     */
+    post: operations["rows_api_rows_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/conversations/{thread_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Conversation */
+    get: operations["conversation_api_conversations__thread_id__get"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -214,6 +254,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/marks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Mark */
+    post: operations["mark_api_marks_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/marks/{mark_id}/undo": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Undo */
+    post: operations["undo_api_marks__mark_id__undo_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/thumbnails/{attachment_id}": {
     parameters: {
       query?: never;
@@ -299,6 +373,7 @@ export interface components {
       sign_in_problem: components["schemas"]["SignInProblemCode"] | null;
       scan: components["schemas"]["ScanProgress"] | null;
       totals: components["schemas"]["Totals"] | null;
+      review?: components["schemas"]["Review"] | null;
       /** Paused Until */
       paused_until?: string | null;
     };
@@ -322,10 +397,22 @@ export interface components {
       size: number;
     };
     /**
+     * EmailList
+     * @description Every email in a list, in order. The interface keeps it, so rows stay put while it is worked on.
+     */
+    EmailList: {
+      /** Ids */
+      ids: string[];
+      /** Sizes */
+      sizes: number[];
+    };
+    /**
      * Facets
      * @description What choosing each value in each filter panel would show, counting the other active filters.
      */
     Facets: {
+      /** Status */
+      status: components["schemas"]["Count"][];
       /** Who */
       who: components["schemas"]["Count"][];
       /** People */
@@ -349,6 +436,7 @@ export interface components {
     FacetsRequest: {
       /**
        * @default {
+       *       "status": "unreviewed",
        *       "who": [],
        *       "people": [],
        *       "kinds": [],
@@ -379,6 +467,8 @@ export interface components {
     };
     /** Filters */
     Filters: {
+      /** @default unreviewed */
+      status: components["schemas"]["StatusFilter"];
       /**
        * Who
        * @default []
@@ -434,7 +524,14 @@ export interface components {
     /** ListRequest */
     ListRequest: {
       /**
+       * View
+       * @default review
+       * @enum {string}
+       */
+      view: "review" | "queue";
+      /**
        * @default {
+       *       "status": "unreviewed",
        *       "who": [],
        *       "people": [],
        *       "kinds": [],
@@ -447,15 +544,27 @@ export interface components {
       /** @default biggest */
       sort: components["schemas"]["Sort"];
       /**
-       * Offset
-       * @default 0
+       * Keep
+       * @default []
        */
-      offset: number;
-      /**
-       * Limit
-       * @default 50
-       */
-      limit: number;
+      keep: string[];
+    };
+    /** @enum {string} */
+    Mark: "keep" | "remove" | "downsize";
+    /**
+     * Marked
+     * @description What a mark did. Skipped emails keep the status they had.
+     */
+    Marked: {
+      /** Marked */
+      marked: number;
+      /** Drafts */
+      drafts: number;
+      /** Nothing To Downsize */
+      nothing_to_downsize: number;
+      /** Undo */
+      undo: number | null;
+      queue: components["schemas"]["Queue"];
     };
     /** MessageText */
     MessageText: {
@@ -470,22 +579,17 @@ export interface components {
       name: string;
       filters: components["schemas"]["Filters"];
     };
+    /** NewMark */
+    NewMark: {
+      /** Ids */
+      ids: string[];
+      status: components["schemas"]["Status"];
+    };
     /** NewView */
     NewView: {
       /** Name */
       name: string;
       filters: components["schemas"]["Filters"];
-    };
-    /** Page */
-    Page: {
-      /** Total */
-      total: number;
-      /** Total Size */
-      total_size: number;
-      /** Offset */
-      offset: number;
-      /** Rows */
-      rows: components["schemas"]["Row"][];
     };
     /**
      * Period
@@ -519,6 +623,7 @@ export interface components {
     Place: {
       /**
        * @default {
+       *       "status": "unreviewed",
        *       "who": [],
        *       "people": [],
        *       "kinds": [],
@@ -532,11 +637,8 @@ export interface components {
       sort: components["schemas"]["Sort"];
       /** @default medium */
       thumbnail_size: components["schemas"]["ThumbnailSize"];
-      /**
-       * First Row
-       * @default 0
-       */
-      first_row: number;
+      /** First Email */
+      first_email?: string | null;
       /** Year */
       year?: string | null;
     };
@@ -546,6 +648,38 @@ export interface components {
       detail: string;
       /** Retry At */
       retry_at?: string | null;
+    };
+    /**
+     * Queue
+     * @description The work that running the queue would do.
+     */
+    Queue: {
+      /**
+       * Remove
+       * @default 0
+       */
+      remove: number;
+      /**
+       * Downsize
+       * @default 0
+       */
+      downsize: number;
+      /**
+       * Frees
+       * @default 0
+       */
+      frees: number;
+    };
+    /**
+     * Review
+     * @description How far the person has got.
+     */
+    Review: {
+      /** Reviewed */
+      reviewed: number;
+      /** Unreviewed */
+      unreviewed: number;
+      queue: components["schemas"]["Queue"];
     };
     /** Row */
     Row: {
@@ -575,6 +709,18 @@ export interface components {
       text_start: string | null;
       /** Attachments */
       attachments: components["schemas"]["Tile"][];
+      /** Conversation */
+      conversation: number;
+      status: components["schemas"]["Status"];
+      /** Marks */
+      marks: components["schemas"]["Mark"][];
+      /** Frees */
+      frees: number | null;
+    };
+    /** RowsRequest */
+    RowsRequest: {
+      /** Ids */
+      ids: string[];
     };
     /** ScanProgress */
     ScanProgress: {
@@ -597,6 +743,10 @@ export interface components {
     SizeRange: "over_25" | "10_25" | "5_10" | "1_5" | "under_1";
     /** @enum {string} */
     Sort: "biggest" | "newest" | "oldest" | "sender";
+    /** @enum {string} */
+    Status: "unreviewed" | "keep" | "remove" | "downsize";
+    /** @enum {string} */
+    StatusFilter: "unreviewed" | "keep" | "all";
     /** @enum {string} */
     ThumbnailSize: "small" | "medium" | "large";
     /** Tile */
@@ -648,38 +798,31 @@ export interface components {
     Who: "others" | "me";
     /**
      * Window
-     * @description What the person is looking at: a list, and the rows on screen.
+     * @description The emails to fetch for, most wanted first in each group.
+     *
+     *     The limits keep any request from the interface to a few screens, never a whole mailbox.
      */
     Window: {
       /**
-       * @default {
-       *       "who": [],
-       *       "people": [],
-       *       "kinds": [],
-       *       "sizes": [],
-       *       "labels": [],
-       *       "search": ""
-       *     }
+       * Screen
+       * @default []
        */
-      filters: components["schemas"]["Filters"];
-      /** @default biggest */
-      sort: components["schemas"]["Sort"];
+      screen: string[];
       /**
-       * First
-       * @default 0
+       * Ahead
+       * @default []
        */
-      first: number;
+      ahead: string[];
       /**
-       * Last
-       * @default 0
+       * Behind
+       * @default []
        */
-      last: number;
+      behind: string[];
       /**
-       * Direction
-       * @default down
-       * @enum {string}
+       * Later
+       * @default []
        */
-      direction: "down" | "up";
+      later: string[];
     };
     /**
      * Preview
@@ -831,7 +974,7 @@ export interface operations {
       };
     };
   };
-  list_messages_api_list_post: {
+  list_emails_api_list_post: {
     parameters: {
       query?: never;
       header?: never;
@@ -850,7 +993,71 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Page"];
+          "application/json": components["schemas"]["EmailList"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  rows_api_rows_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RowsRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Row"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  conversation_api_conversations__thread_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        thread_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EmailList"];
         };
       };
       /** @description Validation Error */
@@ -1075,6 +1282,68 @@ export interface operations {
         "application/json": components["schemas"]["Place"];
       };
     };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  mark_api_marks_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewMark"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Marked"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  undo_api_marks__mark_id__undo_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mark_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
     responses: {
       /** @description Successful Response */
       204: {

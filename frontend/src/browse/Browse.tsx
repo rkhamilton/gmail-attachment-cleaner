@@ -1,30 +1,50 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Input, SearchField } from "react-aria-components";
 import {
   type AppState,
+  RequestFailed,
   type Facets,
   type Filters,
   type NamedView,
   type Place,
   type Row,
   type Sort,
+  type Status,
   type ThumbnailSize,
+  type View,
   deleteView,
   getFacets,
   getPlace,
   getViews,
+  gmailLink,
+  onPreviews,
   renameView,
   savePlace,
   saveView,
+  undoMark,
 } from "../api/client";
 import { Header } from "../components/Header";
 import { count, size } from "../format";
-import { chips, noFilters, sentTo } from "./filters";
+import { FilterPanels, PEOPLE_SHOWN, type PeopleOptions } from "./FilterPanels";
+import { chips, isActive, noFilters, sentTo } from "./filters";
+import { EmailListStore, saveInTurn } from "./list";
+import { emails, markedText, whyNot } from "./marks";
 import { MessageList } from "./MessageList";
+import { Navigation } from "./Navigation";
+import { Notice, type NoticeData } from "./Notice";
 import { Preview } from "./Preview";
-import { PEOPLE_SHOWN, type PeopleOptions, Sidebar } from "./Sidebar";
+import { QueueBanner } from "./QueueBanner";
+import { SelectionBar } from "./SelectionBar";
+import { Shortcuts } from "./Shortcuts";
 import { StatusLine } from "./StatusLine";
-import { useRows } from "./useRows";
+import { useShortcuts } from "./useShortcuts";
 
 const SORTS: { value: Sort; label: string }[] = [
   { value: "biggest", label: "Biggest first" },
@@ -39,7 +59,7 @@ const THUMBNAILS: { value: ThumbnailSize; label: string; name: string }[] = [
   { value: "large", label: "L", name: "Large thumbnails" },
 ];
 
-/** The main screen: the message list, the filters that narrow it, and the preview. */
+/** The main screen: Review and the Queue, the filters that narrow Review, and the preview. */
 export function Browse({ state }: { state: AppState }) {
   const [place, setPlace] = useState<Place | null>(null);
 
@@ -50,7 +70,7 @@ export function Browse({ state }: { state: AppState }) {
         filters: noFilters,
         sort: "biggest",
         thumbnail_size: "medium",
-        first_row: 0,
+        first_email: null,
         year: null,
       }),
     );
@@ -60,13 +80,39 @@ export function Browse({ state }: { state: AppState }) {
   return <Browsing state={state} saved={place} />;
 }
 
+/** The list for a view and its filters. Other filters, or the other view, make a new one. */
+function useList(
+  view: View,
+  filters: Filters,
+  sort: Sort,
+  index: string,
+): EmailListStore {
+  const query = JSON.stringify([view, filters]);
+  const store = useMemo(
+    () => new EmailListStore(view, filters, sort),
+    // `query` stands for the view and filters. Another sort order keeps the list, with its selection.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [query],
+  );
+  useSyncExternalStore(store.subscribe, store.getVersion);
+  // At first, and when a scan finds or drops emails, or the queue changes.
+  useEffect(() => void store.relist(), [store, index]);
+  useEffect(() => onPreviews((previews) => store.preview(previews)), [store]);
+  return store;
+}
+
 function Browsing({ state, saved }: { state: AppState; saved: Place }) {
   const account = state.account ?? "";
+  const [view, setView] = useState<View>("review");
   const [filters, setFilters] = useState<Filters>({
     ...noFilters,
     ...saved.filters,
   });
-  const [sort, setSort] = useState<Sort>(saved.sort ?? "biggest");
+  const [sorts, setSorts] = useState<Record<View, Sort>>({
+    review: saved.sort ?? "biggest",
+    queue: "biggest",
+  });
+  const sort = sorts[view];
   const [thumbnailSize, setThumbnailSize] = useState<ThumbnailSize>(
     saved.thumbnail_size ?? "medium",
   );
@@ -77,19 +123,34 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     find: "",
     limit: PEOPLE_SHOWN,
   });
-  const [facets, setFacets] = useState<Facets | null>(null);
+  const [counted, setCounted] = useState<{
+    filters: Filters;
+    facets: Facets;
+  } | null>(null);
+  const facets = counted?.facets ?? null;
   const [views, setViews] = useState<NamedView[]>([]);
   const [preview, setPreview] = useState<{ row: Row; index: number } | null>(
     null,
   );
-  // Where a list starts when shown: last time's place at first, the top after a change.
-  const [startRow, setStartRow] = useState(saved.first_row ?? 0);
-  const firstRow = useRef(startRow); // the first row on screen now
-  const scroller = useRef<HTMLElement>(null);
+  const [notice, setNotice] = useState<NoticeData | null>(null);
+  const [help, setHelp] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const searchBox = useRef<HTMLInputElement>(null);
 
-  // The list changes when a scan finds or drops emails.
+  // Where Review starts when shown: last time's place, or the top after its filters change.
+  const [startAt, setStartAt] = useState(saved.first_email ?? null);
+  const reviewPlace = useRef(startAt);
+
   const indexVersion = `${state.totals?.messages}:${state.totals?.last_checked}`;
-  const rows = useRows(filters, sort, indexVersion);
+  // The Queue always lists exactly what is queued, wherever it was marked.
+  const store = useList(
+    view,
+    filters,
+    sort,
+    view === "queue"
+      ? `${indexVersion}:${JSON.stringify(state.review?.queue)}`
+      : indexVersion,
+  );
 
   const changeFilters = useCallback(
     (next: Filters) => {
@@ -98,12 +159,17 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
       setFilters(next);
       setSearch(next.search ?? "");
       if (!next.period) setYear(null);
-      firstRow.current = 0;
-      setStartRow(0);
-      scroller.current?.scrollTo({ top: 0 });
+      setStartAt(null);
     },
     [filters],
   );
+
+  const changeView = (next: View) => {
+    if (next === view) return;
+    setStartAt(next === "review" ? reviewPlace.current : null);
+    setView(next);
+    setPreview(null);
+  };
 
   // The search box filters as the person types, after a short pause.
   useEffect(() => {
@@ -112,50 +178,143 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     return () => clearTimeout(timer);
   }, [search, filters, changeFilters]);
 
-  // What each filter value would give, counting the other filters.
+  // What each filter value would give, counting the other filters. Marking changes it too.
+  const reviewVersion = JSON.stringify(state.review);
   useEffect(() => {
+    if (view !== "review") return;
     const controller = new AbortController();
-    getFacets(
-      {
-        filters,
-        people_by: people.by,
-        people_find: people.find,
-        people_limit: people.limit,
-        year,
-      },
-      controller.signal,
-    ).then(setFacets, () => {});
-    return () => controller.abort();
-  }, [filters, people, year, indexVersion]);
+    // A moment later, so marking quickly doesn't count everything again for each email.
+    const timer = setTimeout(() => {
+      getFacets(
+        {
+          filters,
+          people_by: people.by,
+          people_find: people.find,
+          people_limit: people.limit,
+          year,
+        },
+        controller.signal,
+      ).then(
+        (found) => setCounted({ filters, facets: found }),
+        () => {},
+      );
+    }, 100);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [view, filters, people, year, indexVersion, reviewVersion]);
 
   useEffect(() => {
     getViews().then(setViews, () => {});
   }, []);
 
-  // Remember where the person is, a moment after it changes.
+  // Remember where the person is in Review, a moment after it changes.
   const remember = useCallback(() => {
     void savePlace({
       filters,
-      sort,
+      sort: sorts.review,
       thumbnail_size: thumbnailSize,
-      first_row: firstRow.current,
+      first_email: reviewPlace.current,
       year,
     }).catch(() => {});
-  }, [filters, sort, thumbnailSize, year]);
+  }, [filters, sorts.review, thumbnailSize, year]);
   const rememberSoon = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scheduleRemember = useCallback(() => {
     if (rememberSoon.current) clearTimeout(rememberSoon.current);
     rememberSoon.current = setTimeout(remember, 500);
   }, [remember]);
   useEffect(scheduleRemember, [scheduleRemember]);
-  const onFirstRow = useCallback(
-    (index: number) => {
-      if (firstRow.current === index) return;
-      firstRow.current = index;
-      scheduleRemember();
+  const onScrolled = useCallback(() => {
+    if (store.view !== "review") return;
+    reviewPlace.current = store.place();
+    scheduleRemember();
+  }, [store, scheduleRemember]);
+
+  /** Say something other than what a mark did. The latest mark can still be undone. */
+  const say = (text: string) =>
+    setNotice((before) => ({
+      text,
+      undo: before?.undo ?? null,
+      earlier: true,
+      queued: false,
+    }));
+  /** If what had the focus has gone, put it on the list, so Tab goes on from there. */
+  const keepFocus = () =>
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body)
+        scroller.current?.focus({ preventScroll: true });
+    });
+
+  const mark = async (ids: string[], status: Status) => {
+    try {
+      const result = await store.mark(ids, status);
+      const text = markedText(status, result);
+      if (result.undo == null) say(text);
+      else
+        setNotice({
+          text,
+          undo: result.undo,
+          earlier: false,
+          queued: status === "remove" || status === "downsize",
+        });
+    } catch {
+      say(
+        "That couldn't be saved. Check that the app is still running, then try again.",
+      );
+    }
+    keepFocus();
+  };
+  /** Mark one email, if the mark can apply to it. Returns whether it can. */
+  const markRow = (row: Row, status: Status): boolean => {
+    const reason = whyNot(row, status);
+    if (reason) say(reason);
+    else void mark([row.id], status);
+    return reason === null;
+  };
+  const markSelected = (status: Status) => {
+    void mark([...store.selected], status);
+    store.clearSelection();
+    keepFocus();
+  };
+  const undo = async (id: number) => {
+    try {
+      await saveInTurn(() => undoMark(id));
+      setNotice({ text: "Undone.", undo: null, earlier: false, queued: false });
+      await store.relist();
+    } catch (error) {
+      if (error instanceof RequestFailed && error.status === 410)
+        setNotice({
+          text: "That can't be undone any more.",
+          undo: null,
+          earlier: false,
+          queued: false,
+        });
+      else say("That couldn't be undone. Check that the app is still running.");
+    }
+    keepFocus();
+  };
+
+  const openPreview = (id: string, index: number) => {
+    const row = store.row(id);
+    if (row?.attachments[index]) setPreview({ row, index });
+  };
+
+  useShortcuts(store, {
+    mark: (status) => {
+      if (store.selected.size > 0) return markSelected(status);
+      const row = store.row(store.current!);
+      if (row && markRow(row, status)) store.move(1);
     },
-    [scheduleRemember],
-  );
+    preview: openPreview,
+    openInGmail: (id) => {
+      const row = store.row(id);
+      if (row)
+        window.open(gmailLink(account, row.thread_id), "_blank", "noopener");
+    },
+    search: () => searchBox.current?.focus(),
+    help: () => setHelp(true),
+  });
 
   // Names to show in chips: people's and labels' names from the panels.
   const names = useMemo(() => {
@@ -164,92 +323,174 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
       found[c.value] = c.label;
     return found;
   }, [facets]);
-  const active = chips(filters, names);
+  const inQueue = view === "queue";
+  const active = inQueue ? [] : chips(filters, names);
+  const total = store.order?.length ?? null;
+
+  // How many emails match. In Review the list may also show marked rows that no longer do, and the rest
+  // of open conversations, so the count comes from the Status panel, which counts exactly those that match.
+  const matching =
+    !inQueue && counted?.filters === filters
+      ? counted.facets.status.find((c) => c.value === filters.status)
+      : null;
+  const summary = inQueue
+    ? "" // the banner says it
+    : matching
+      ? `${emails(matching.messages)}, ${size(matching.size)}`
+      : total === null
+        ? ""
+        : `${emails(total)}, ${size(store.totalSize())}`;
+
+  const said = (
+    <Notice
+      notice={notice}
+      onUndo={(id) => void undo(id)}
+      onViewQueue={
+        inQueue
+          ? null
+          : () => {
+              changeView("queue");
+            }
+      }
+      onDismiss={() => {
+        setNotice(null);
+        keepFocus();
+      }}
+    />
+  );
 
   return (
     <div className="browse">
       <Header account={account}>
-        <SearchField
-          className="search"
-          aria-label="Search people, subjects and file names"
-          value={search}
-          onChange={setSearch}
-        >
-          <Input placeholder="Search people, subjects and file names" />
-        </SearchField>
+        {!inQueue && (
+          <SearchField
+            className="search"
+            aria-label="Search people, subjects and file names"
+            value={search}
+            onChange={setSearch}
+          >
+            <Input
+              ref={searchBox}
+              placeholder="Search people, subjects and file names"
+            />
+          </SearchField>
+        )}
         <div className="stat">
           <span className="stat-label">Attachment storage</span>
           <span className="stat-value">
             {size(state.totals?.attachment_bytes ?? 0)}
           </span>
         </div>
-        <div
-          className="switch thumbnails"
-          role="group"
-          aria-label="Thumbnail size"
-        >
-          {THUMBNAILS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={thumbnailSize === option.value}
-              aria-label={option.name}
-              title={option.name}
-              onClick={() => setThumbnailSize(option.value)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        {state.review && (
+          <div className="stat">
+            <span className="stat-label">Progress</span>
+            <span className="stat-value">
+              {count(state.review.reviewed)} of{" "}
+              {count(state.review.reviewed + state.review.unreviewed)} reviewed
+            </span>
+          </div>
+        )}
+        <Shortcuts open={help} onOpen={setHelp} />
       </Header>
       <StatusLine state={state} />
       <div className="workspace">
-        <Sidebar
-          facets={facets}
-          filters={filters}
-          people={people}
-          year={year}
-          views={views}
-          onFilters={changeFilters}
-          onPeople={setPeople}
-          onYear={setYear}
-          onSaveView={(name) =>
-            void saveView(name, filters).then(() => getViews().then(setViews))
-          }
-          onRenameView={(view, name) =>
-            void renameView(view.id, name).then(() => getViews().then(setViews))
-          }
-          onDeleteView={(view) =>
-            void deleteView(view.id).then(() => getViews().then(setViews))
-          }
-        />
-        <main className="list-pane" ref={scroller} tabIndex={-1}>
-          <div className="list-head">
-            <h1>Emails with attachments</h1>
-            <span className="list-summary" aria-live="polite">
-              {rows.total === null
-                ? ""
-                : `${count(rows.total)} ${rows.total === 1 ? "email" : "emails"}, ${size(rows.totalSize)}`}
-            </span>
-            <label className="sort">
-              Sort
-              <select
-                value={sort}
-                onChange={(event) => {
-                  setSort(event.target.value as Sort);
-                  firstRow.current = 0;
-                  setStartRow(0);
-                  scroller.current?.scrollTo({ top: 0 });
-                }}
-              >
-                {SORTS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+        <aside className="sidebar">
+          <Navigation
+            view={view}
+            review={state.review ?? null}
+            onView={changeView}
+          />
+          {!inQueue && (
+            <FilterPanels
+              facets={facets}
+              filters={filters}
+              people={people}
+              year={year}
+              views={views}
+              onFilters={changeFilters}
+              onPeople={setPeople}
+              onYear={setYear}
+              onSaveView={(name) =>
+                void saveView(name, filters).then(() =>
+                  getViews().then(setViews),
+                )
+              }
+              onRenameView={(saved, name) =>
+                void renameView(saved.id, name).then(() =>
+                  getViews().then(setViews),
+                )
+              }
+              onDeleteView={(saved) =>
+                void deleteView(saved.id).then(() => getViews().then(setViews))
+              }
+            />
+          )}
+        </aside>
+        <main className="list-pane">
+          {store.selected.size > 0 ? (
+            <SelectionBar
+              count={store.selected.size}
+              size={store.selectedSize()}
+              onMark={markSelected}
+              onClear={() => {
+                store.clearSelection();
+                keepFocus();
+              }}
+            />
+          ) : (
+            <div className="list-head">
+              <h1>{inQueue ? "Queue" : "Emails with attachments"}</h1>
+              <span className="list-summary" aria-live="polite">
+                {summary}
+              </span>
+              <span className="list-tools">
+                {!!total && (
+                  <button type="button" onClick={() => store.selectAll()}>
+                    Select all
+                  </button>
+                )}
+                <label className="sort">
+                  Sort
+                  <select
+                    value={sort}
+                    onChange={(event) => {
+                      const next = event.target.value as Sort;
+                      setSorts({ ...sorts, [view]: next });
+                      store.sortBy(next);
+                      scroller.current?.scrollTo({ top: 0 });
+                    }}
+                  >
+                    {SORTS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div
+                  className="switch thumbnails"
+                  role="group"
+                  aria-label="Thumbnail size"
+                >
+                  {THUMBNAILS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={thumbnailSize === option.value}
+                      aria-label={option.name}
+                      title={option.name}
+                      onClick={() => setThumbnailSize(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </span>
+            </div>
+          )}
+          {inQueue && !!total && state.review && (
+            <QueueBanner queue={state.review.queue} />
+          )}
           {active.length > 0 && (
             <div className="chips" role="group" aria-label="Active filters">
               {active.map((chip) => (
@@ -273,43 +514,75 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
               </button>
             </div>
           )}
-          {rows.total === 0 ? (
-            <div className="empty">
-              <p className="big">No emails match these filters.</p>
-              {active.length > 0 && (
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => changeFilters(noFilters)}
-                >
-                  Clear all filters
-                </button>
-              )}
-            </div>
-          ) : (
-            <MessageList
-              key={JSON.stringify([filters, sort])}
-              rows={rows}
-              filters={filters}
-              sort={sort}
-              account={account}
-              thumbnailSize={thumbnailSize}
-              scroller={scroller}
-              firstRow={startRow}
-              onFirstRow={onFirstRow}
-              onOpen={(row, index) => setPreview({ row, index })}
+          {total === 0 ? (
+            <Empty
+              view={view}
+              filtered={isActive(filters)}
+              onClear={() => changeFilters(noFilters)}
             />
+          ) : (
+            <div className="list-scroll" ref={scroller} tabIndex={-1}>
+              <MessageList
+                key={JSON.stringify([view, filters])}
+                store={store}
+                account={account}
+                thumbnailSize={thumbnailSize}
+                scroller={scroller}
+                startAt={startAt}
+                onScrolled={onScrolled}
+                onOpen={openPreview}
+                onMark={markRow}
+              />
+            </div>
           )}
         </main>
       </div>
+      {!preview && said}
       {preview && (
         <Preview
-          row={preview.row}
+          row={store.row(preview.row.id) ?? preview.row}
           index={preview.index}
           account={account}
           onIndex={(index) => setPreview({ ...preview, index })}
+          onMark={(status) =>
+            markRow(store.row(preview.row.id) ?? preview.row, status)
+          }
           onClose={() => setPreview(null)}
+          notice={said}
         />
+      )}
+    </div>
+  );
+}
+
+function Empty({
+  view,
+  filtered,
+  onClear,
+}: {
+  view: View;
+  filtered: boolean;
+  onClear: () => void;
+}) {
+  return (
+    <div className="empty">
+      {view === "queue" ? (
+        <>
+          <p className="big">Nothing is queued.</p>
+          <p>
+            Mark emails Remove attachments or Downsize in Review, and they will
+            wait here.
+          </p>
+        </>
+      ) : filtered ? (
+        <>
+          <p className="big">No emails match these filters.</p>
+          <button type="button" className="primary" onClick={onClear}>
+            Clear all filters
+          </button>
+        </>
+      ) : (
+        <p className="big">There are no emails left to review.</p>
       )}
     </div>
   );

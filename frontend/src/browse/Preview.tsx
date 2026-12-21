@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   Button,
   Dialog,
@@ -9,6 +9,7 @@ import {
 import {
   RequestFailed,
   type Row,
+  type Status,
   type Tile,
   attachmentUrl,
   gmailLink,
@@ -16,7 +17,9 @@ import {
 } from "../api/client";
 import { clockTime, shortDate, size } from "../format";
 import { extension, personName, tileName } from "./display";
+import { MarkButtons } from "./MarkButtons";
 import { KindIcon } from "./Tile";
+import { MARK_KEYS } from "./useShortcuts";
 
 type Load =
   | { state: "loading" }
@@ -25,35 +28,46 @@ type Load =
   | { state: "unshowable" }
   | { state: "failed" };
 
-/** A picture, video or file from one email, over the list. ← and → step through the email's attachments. */
+/**
+ * A picture, video or file from one email, over the list. ← and → step through the email's attachments,
+ * and K, R, D and U mark the email, as in the list.
+ */
 export function Preview({
   row,
   index,
   account,
   onIndex,
+  onMark,
   onClose,
+  notice,
 }: {
   row: Row;
   index: number;
   account: string;
   onIndex: (index: number) => void;
+  onMark: (status: Status) => void;
   onClose: () => void;
+  notice: ReactNode; // what the latest mark did: here, because nothing under the preview can be reached
 }) {
   const tile = row.attachments[index];
   const count = row.attachments.length;
   const step = (by: number) => onIndex((index + by + count) % count);
 
-  // ← and → anywhere in the preview step through the attachments, except in the video player.
+  // These keys work anywhere in the preview, except in the video player.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLVideoElement || count < 2) return;
+      if (event.target instanceof HTMLVideoElement) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const status = MARK_KEYS[event.key.toLowerCase()];
+      if (status && !event.repeat) onMark(status);
+      if (count < 2) return;
       const by =
         event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
       if (by) onIndex((index + by + count) % count);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, count, onIndex]);
+  }, [index, count, onIndex, onMark]);
 
   return (
     <ModalOverlay
@@ -107,11 +121,13 @@ export function Preview({
                 </>
               )}
             </div>
-            {count > 1 && (
-              <p className="preview-hint">
-                ← and → step through this email's attachments.
-              </p>
-            )}
+            <div className="preview-foot">
+              <MarkButtons row={row} onMark={onMark} />
+              {count > 1 && (
+                <p>← and → step through this email's attachments.</p>
+              )}
+            </div>
+            {notice}
           </div>
         </Dialog>
       </Modal>

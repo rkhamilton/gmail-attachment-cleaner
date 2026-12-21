@@ -21,7 +21,7 @@ test("scrolling fast through the whole list keeps every row in place and never s
 }) => {
   await openApp(page);
   await expect(page.locator(".list-summary")).toContainText("3,000 emails");
-  const pane = page.locator(".list-pane");
+  const pane = page.locator(".list-scroll");
 
   // Thumbnails and the start of the text fill in for the first screen.
   await expect(
@@ -110,7 +110,7 @@ test("coming back to the app restores the filters, sort and place in the list", 
     1,
   );
   await page
-    .locator(".list-pane")
+    .locator(".list-scroll")
     .evaluate((element) => element.scrollTo({ top: 208 * 20 }));
   await page.waitForTimeout(1200); // the place is saved a moment after it changes
   const firstSubject = await page.locator(".list-item").evaluateAll((items) => {
@@ -133,7 +133,7 @@ test("coming back to the app restores the filters, sort and place in the list", 
     page.locator(".list-item[data-index='20'] .row-subject"),
   ).toHaveText(firstSubject!);
   const top = await page
-    .locator(".list-pane")
+    .locator(".list-scroll")
     .evaluate((element) => element.scrollTop);
   expect(top).toBeGreaterThan(208 * 15);
 });

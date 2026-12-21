@@ -64,19 +64,21 @@ def index(engine):
 
 
 def ids(index, sort="biggest", **filters) -> list[str]:
-    return [row.subject for row in index.page(ListRequest(filters=Filters(**filters), sort=sort)).rows]
+    return subjects(index, index.list(ListRequest(filters=Filters(**filters), sort=sort)).ids)
 
 
-def test_list_is_biggest_first_with_totals(index):
-    page = index.page(ListRequest())
-    assert [row.subject for row in page.rows] == [
-        "Message 1",
-        "Message 3",
-        "Message 4",
-        "Message 2",
-        "Message 5",
-    ]
-    assert (page.total, page.total_size) == (5, 30 * MB + 12 * MB + 6 * MB + 2 * MB + 500_000)
+def subjects(index, message_ids) -> list[str]:
+    return [row.subject for row in index.rows(message_ids)]
+
+
+def all_rows(index) -> dict:
+    return {row.subject: row for row in index.rows(index.list(ListRequest()).ids)}
+
+
+def test_list_is_biggest_first_with_sizes(index):
+    found = index.list(ListRequest())
+    assert subjects(index, found.ids) == ["Message 1", "Message 3", "Message 4", "Message 2", "Message 5"]
+    assert found.sizes == [30 * MB, 12 * MB, 6 * MB, 2 * MB, 500_000]
 
 
 def test_list_can_be_sorted_by_date_or_sender(index):
@@ -86,10 +88,8 @@ def test_list_can_be_sorted_by_date_or_sender(index):
     assert ids(index, "sender") == ["Message 5", "Message 4", "Message 2", "Message 1", "Message 3"]
 
 
-def test_list_pages_through_the_rows(index):
-    page = index.page(ListRequest(offset=2, limit=2))
-    assert [row.subject for row in page.rows] == ["Message 4", "Message 2"]
-    assert page.total == 5
+def test_rows_come_in_the_order_asked_for_without_emails_no_longer_there(index):
+    assert subjects(index, ["20", "gone", "10"]) == ["Message 2", "Message 1"]
 
 
 @pytest.mark.parametrize(
@@ -146,7 +146,7 @@ def test_search_matches_people_subjects_and_attachment_names(index, search, expe
 
 
 def test_rows_show_what_the_list_needs(index):
-    rows = {row.subject: row for row in index.page(ListRequest()).rows}
+    rows = all_rows(index)
     sent = rows["Message 4"]
     assert sent.from_me and not sent.draft
     assert [p.name for p in sent.recipients] == ["Sam Roe", "Ann Lee"]
@@ -169,7 +169,7 @@ def test_attachment_already_in_an_earlier_email_of_the_conversation_is_a_repeat(
             message(3, files=photo[:1], thread=8, date=local(2020, 3)),  # another conversation
         ],
     )
-    rows = {row.subject: row for row in Index(engine, ADDRESS).page(ListRequest()).rows}
+    rows = all_rows(Index(engine, ADDRESS))
     assert [a.repeat for a in rows["Message 1"].attachments] == [False]
     assert [a.repeat for a in rows["Message 2"].attachments] == [True, False]
     assert [a.repeat for a in rows["Message 3"].attachments] == [False]
@@ -213,6 +213,27 @@ def test_people_are_biggest_first_by_person_or_domain_with_more_to_show(index):
     assert [c.label for c in found.people] == ["Sam Roe"]
 
 
+def test_a_view_saved_before_statuses_shows_unreviewed(index):
+    assert Filters.model_validate_json('{"kinds": ["video"]}').status == "unreviewed"
+
+
+def test_a_row_says_how_many_other_emails_its_conversation_has(engine):
+    add_messages(
+        engine,
+        [
+            message(1, thread=9, date=local(2020, 3)),
+            message(2, thread=9, date=local(2020, 1)),
+            message(3, thread=9, attachments=0),  # nothing attached: not counted
+            message(4),
+        ],
+    )
+    index = Index(engine, ADDRESS)
+    rows = all_rows(index)
+    assert [rows[f"Message {n}"].conversation for n in (1, 2, 4)] == [1, 1, 0]
+    # Oldest first.
+    assert subjects(index, index.conversation("90").ids) == ["Message 2", "Message 1"]
+
+
 def test_saved_views_can_be_named_renamed_and_deleted(index):
     view = index.save_view(" Big videos ", Filters(kinds=["video"], sizes=["over_25"]))
     assert [(v.name, v.filters.kinds) for v in index.views()] == [("Big videos", ["video"])]
@@ -224,6 +245,6 @@ def test_saved_views_can_be_named_renamed_and_deleted(index):
 
 def test_the_place_in_the_app_is_remembered(index):
     assert index.place() == Place()
-    place = Place(filters=Filters(search="beach"), sort="newest", thumbnail_size="large", first_row=40)
+    place = Place(filters=Filters(search="beach"), sort="newest", thumbnail_size="large", first_email="40")
     index.save_place(place)
     assert index.place() == place
