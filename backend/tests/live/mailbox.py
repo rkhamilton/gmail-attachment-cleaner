@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import zlib
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
@@ -35,6 +36,8 @@ from gmail_attachment_cleaner.database import Message, open_database
 from gmail_attachment_cleaner.google import Key, RealGoogle
 from gmail_attachment_cleaner.imap import HOST, TIMEOUT, ImapMailbox, Throttled, _Imap
 from gmail_attachment_cleaner.storage import Storage, default_data_dir
+
+from ..pictures import exif_with_preview
 
 PRIVATE = Path(__file__).resolve().parents[3] / "scratch" / "test-mailbox"
 CONFIG = PRIVATE / "config.json"
@@ -217,7 +220,16 @@ class Maker:
         ImageDraw.Draw(image).text((40, 40), name, fill="white", font_size=max(24, width // 30))
         out = io.BytesIO()
         image.save(out, "JPEG", quality=90)
-        return name, "image/jpeg", out.getvalue()
+        data = out.getvalue()
+        # Phone cameras put a small preview in the EXIF data at the start. One photo in five has none,
+        # so both ways of making a thumbnail are tested. Decided by name, so the random sequence is kept.
+        if zlib.crc32(name.encode()) % 5:
+            small = image.copy()
+            small.thumbnail((160, 120))
+            preview = io.BytesIO()
+            small.save(preview, "JPEG", quality=80)
+            data = data[:2] + exif_with_preview(preview.getvalue()) + data[2:]
+        return name, "image/jpeg", data
 
     def png(self, name: str) -> tuple[str, str, bytes]:
         from PIL import Image, ImageDraw
