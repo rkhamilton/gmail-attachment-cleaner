@@ -443,7 +443,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Place"
+                  "$ref": "#/components/schemas/Place-Output"
                 }
               }
             }
@@ -457,7 +457,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Place"
+                "$ref": "#/components/schemas/Place-Input"
               }
             }
           },
@@ -536,6 +536,242 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/messages/{message_id}/result": {
+      "get": {
+        "summary": "Result",
+        "operationId": "result_api_messages__message_id__result_get",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Message Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "summary": "Past Runs",
+        "operationId": "past_runs_api_runs_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PastRun"
+                  },
+                  "type": "array",
+                  "title": "Response Past Runs Api Runs Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Run Queue",
+        "operationId": "run_queue_api_runs_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/stop": {
+      "post": {
+        "summary": "Stop Run",
+        "operationId": "stop_run_api_runs_stop_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/api/runs/seen": {
+      "post": {
+        "summary": "Run Seen",
+        "description": "The person has read how the latest run ended.",
+        "operationId": "run_seen_api_runs_seen_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/emails": {
+      "get": {
+        "summary": "Past Emails",
+        "operationId": "past_emails_api_runs__run_id__emails_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PastEmails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/{run_id}/undo": {
+      "post": {
+        "summary": "Undo Run",
+        "operationId": "undo_run_api_runs__run_id__undo_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cleaned/{cleaned_id}/undo": {
+      "post": {
+        "summary": "Undo Email",
+        "operationId": "undo_email_api_cleaned__cleaned_id__undo_post",
+        "parameters": [
+          {
+            "name": "cleaned_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Cleaned Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "description": "Validation Error",
@@ -800,6 +1036,41 @@
               }
             ],
             "title": "Paused Until"
+          },
+          "runs_allowed": {
+            "type": "boolean",
+            "title": "Runs Allowed",
+            "default": false
+          },
+          "run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_ended": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunEnded"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "savings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Savings"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -825,6 +1096,10 @@
         "type": "object",
         "required": ["file"],
         "title": "Body_add_key_api_key_post"
+      },
+      "Choice": {
+        "type": "string",
+        "enum": ["unreviewed", "keep", "remove", "downsize"]
       },
       "Count": {
         "properties": {
@@ -870,6 +1145,10 @@
         "required": ["ids", "sizes"],
         "title": "EmailList",
         "description": "Every email in a list, in order. The interface keeps it, so rows stay put while it is worked on."
+      },
+      "End": {
+        "type": "string",
+        "enum": ["finished", "stopped", "problem", "interrupted"]
       },
       "Facets": {
         "properties": {
@@ -957,7 +1236,7 @@
       "FacetsRequest": {
         "properties": {
           "filters": {
-            "$ref": "#/components/schemas/Filters",
+            "$ref": "#/components/schemas/Filters-Input",
             "default": {
               "status": "unreviewed",
               "who": [],
@@ -1002,7 +1281,22 @@
         "type": "object",
         "title": "FacetsRequest"
       },
-      "Filters": {
+      "File": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": ["name", "size"],
+        "title": "File"
+      },
+      "Filters-Input": {
         "properties": {
           "status": {
             "$ref": "#/components/schemas/StatusFilter",
@@ -1036,7 +1330,72 @@
           },
           "kinds": {
             "items": {
-              "$ref": "#/components/schemas/Kind"
+              "$ref": "#/components/schemas/Kind-Input"
+            },
+            "type": "array",
+            "title": "Kinds",
+            "default": []
+          },
+          "sizes": {
+            "items": {
+              "$ref": "#/components/schemas/SizeRange"
+            },
+            "type": "array",
+            "title": "Sizes",
+            "default": []
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Labels",
+            "default": []
+          },
+          "search": {
+            "type": "string",
+            "title": "Search",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "Filters"
+      },
+      "Filters-Output": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/StatusFilter",
+            "default": "unreviewed"
+          },
+          "who": {
+            "items": {
+              "$ref": "#/components/schemas/Who"
+            },
+            "type": "array",
+            "title": "Who",
+            "default": []
+          },
+          "people": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "People",
+            "default": []
+          },
+          "period": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Period"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/gmail_attachment_cleaner__database__Kind"
             },
             "type": "array",
             "title": "Kinds",
@@ -1115,7 +1474,7 @@
         "type": "object",
         "title": "KeyResult"
       },
-      "Kind": {
+      "Kind-Input": {
         "type": "string",
         "enum": ["picture", "video", "document", "other"]
       },
@@ -1128,7 +1487,7 @@
             "default": "review"
           },
           "filters": {
-            "$ref": "#/components/schemas/Filters",
+            "$ref": "#/components/schemas/Filters-Input",
             "default": {
               "status": "unreviewed",
               "who": [],
@@ -1169,6 +1528,14 @@
             "type": "integer",
             "title": "Drafts"
           },
+          "signed": {
+            "type": "integer",
+            "title": "Signed"
+          },
+          "running": {
+            "type": "integer",
+            "title": "Running"
+          },
           "nothing_to_downsize": {
             "type": "integer",
             "title": "Nothing To Downsize"
@@ -1192,6 +1559,8 @@
         "required": [
           "marked",
           "drafts",
+          "signed",
+          "running",
           "nothing_to_downsize",
           "undo",
           "queue"
@@ -1221,7 +1590,7 @@
             "title": "Name"
           },
           "filters": {
-            "$ref": "#/components/schemas/Filters"
+            "$ref": "#/components/schemas/Filters-Output"
           }
         },
         "type": "object",
@@ -1238,7 +1607,7 @@
             "title": "Ids"
           },
           "status": {
-            "$ref": "#/components/schemas/Status"
+            "$ref": "#/components/schemas/Choice"
           }
         },
         "type": "object",
@@ -1254,12 +1623,165 @@
             "title": "Name"
           },
           "filters": {
-            "$ref": "#/components/schemas/Filters"
+            "$ref": "#/components/schemas/Filters-Input"
           }
         },
         "type": "object",
         "required": ["name", "filters"],
         "title": "NewView"
+      },
+      "PastEmail": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Reason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "thread_id": {
+            "type": "string",
+            "title": "Thread Id"
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Date"
+          },
+          "sender_name": {
+            "type": "string",
+            "title": "Sender Name"
+          },
+          "sender_address": {
+            "type": "string",
+            "title": "Sender Address"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/File"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          },
+          "undo_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Until"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "reason",
+          "thread_id",
+          "date",
+          "sender_name",
+          "sender_address",
+          "subject",
+          "files",
+          "size",
+          "undo_until"
+        ],
+        "title": "PastEmail"
+      },
+      "PastEmails": {
+        "properties": {
+          "emails": {
+            "items": {
+              "$ref": "#/components/schemas/PastEmail"
+            },
+            "type": "array",
+            "title": "Emails"
+          },
+          "more": {
+            "type": "boolean",
+            "title": "More"
+          }
+        },
+        "type": "object",
+        "required": ["emails", "more"],
+        "title": "PastEmails"
+      },
+      "PastRun": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/End"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cleaned": {
+            "type": "integer",
+            "title": "Cleaned"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "in_trash": {
+            "type": "integer",
+            "title": "In Trash"
+          },
+          "undone": {
+            "type": "integer",
+            "title": "Undone"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "started_at",
+          "ended",
+          "cleaned",
+          "failed",
+          "in_trash",
+          "undone",
+          "size"
+        ],
+        "title": "PastRun"
       },
       "Period": {
         "properties": {
@@ -1294,21 +1816,59 @@
         "required": ["name", "address"],
         "title": "Person"
       },
-      "Phase": {
-        "type": "string",
-        "enum": [
-          "counting",
-          "checking",
-          "offline",
-          "all_mail_hidden",
-          "failed",
-          "paused"
-        ]
-      },
-      "Place": {
+      "Place-Input": {
         "properties": {
           "filters": {
-            "$ref": "#/components/schemas/Filters",
+            "$ref": "#/components/schemas/Filters-Input",
+            "default": {
+              "status": "unreviewed",
+              "who": [],
+              "people": [],
+              "kinds": [],
+              "sizes": [],
+              "labels": [],
+              "search": ""
+            }
+          },
+          "sort": {
+            "$ref": "#/components/schemas/Sort",
+            "default": "biggest"
+          },
+          "thumbnail_size": {
+            "$ref": "#/components/schemas/ThumbnailSize",
+            "default": "medium"
+          },
+          "first_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Email"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "type": "object",
+        "title": "Place",
+        "description": "Where the person was, restored when the app opens."
+      },
+      "Place-Output": {
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/Filters-Output",
             "default": {
               "status": "unreviewed",
               "who": [],
@@ -1399,6 +1959,48 @@
         "title": "Queue",
         "description": "The work that running the queue would do."
       },
+      "Reason": {
+        "type": "string",
+        "enum": [
+          "signed",
+          "draft",
+          "nothing",
+          "changed",
+          "date",
+          "unreadable",
+          "refused",
+          "check",
+          "unexpected"
+        ]
+      },
+      "Result": {
+        "properties": {
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Reason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "Result",
+        "description": "What an email will say once cleaned, or why it can't be."
+      },
       "Review": {
         "properties": {
           "reviewed": {
@@ -1488,6 +2090,29 @@
           "status": {
             "$ref": "#/components/schemas/Status"
           },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "cannot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["draft", "signed", "running"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cannot"
+          },
           "marks": {
             "items": {
               "$ref": "#/components/schemas/Mark"
@@ -1523,6 +2148,8 @@
           "attachments",
           "conversation",
           "status",
+          "problem",
+          "cannot",
           "marks",
           "frees"
         ],
@@ -1543,10 +2170,117 @@
         "required": ["ids"],
         "title": "RowsRequest"
       },
+      "RunEnded": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/gmail_attachment_cleaner__runner__Kind"
+          },
+          "ended": {
+            "$ref": "#/components/schemas/End"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "left": {
+            "type": "integer",
+            "title": "Left"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": ["kind", "ended", "done", "failed", "left", "size"],
+        "title": "RunEnded",
+        "description": "How the latest run or undo ended, until the person has seen it."
+      },
+      "RunProgress": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/gmail_attachment_cleaner__runner__Kind"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/gmail_attachment_cleaner__runner__Phase",
+            "default": "working"
+          },
+          "stopping": {
+            "type": "boolean",
+            "title": "Stopping",
+            "default": false
+          },
+          "seconds_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds Left"
+          },
+          "retry_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry At"
+          }
+        },
+        "type": "object",
+        "required": ["kind", "done", "failed", "total"],
+        "title": "RunProgress"
+      },
+      "Savings": {
+        "properties": {
+          "freed": {
+            "type": "integer",
+            "title": "Freed"
+          },
+          "in_trash": {
+            "type": "integer",
+            "title": "In Trash"
+          },
+          "emails": {
+            "type": "integer",
+            "title": "Emails"
+          },
+          "runs": {
+            "type": "integer",
+            "title": "Runs"
+          }
+        },
+        "type": "object",
+        "required": ["freed", "in_trash", "emails", "runs"],
+        "title": "Savings"
+      },
       "ScanProgress": {
         "properties": {
           "phase": {
-            "$ref": "#/components/schemas/Phase"
+            "$ref": "#/components/schemas/gmail_attachment_cleaner__scan__Phase"
           },
           "checked": {
             "type": "integer",
@@ -1604,13 +2338,28 @@
         "type": "string",
         "enum": ["biggest", "newest", "oldest", "sender"]
       },
+      "State": {
+        "type": "string",
+        "enum": [
+          "adding",
+          "added",
+          "checked",
+          "rejected",
+          "undoing",
+          "cleaned",
+          "failed",
+          "freed",
+          "undone",
+          "restored"
+        ]
+      },
       "Status": {
         "type": "string",
-        "enum": ["unreviewed", "keep", "remove", "downsize"]
+        "enum": ["unreviewed", "keep", "remove", "downsize", "failed"]
       },
       "StatusFilter": {
         "type": "string",
-        "enum": ["unreviewed", "keep", "all"]
+        "enum": ["unreviewed", "keep", "failed", "all"]
       },
       "ThumbnailSize": {
         "type": "string",
@@ -1631,7 +2380,7 @@
             "title": "Content Type"
           },
           "kind": {
-            "$ref": "#/components/schemas/Kind"
+            "$ref": "#/components/schemas/gmail_attachment_cleaner__database__Kind"
           },
           "size": {
             "type": "integer",
@@ -1792,6 +2541,29 @@
         "type": "object",
         "title": "Window",
         "description": "The emails to fetch for, most wanted first in each group.\n\nThe limits keep any request from the interface to a few screens, never a whole mailbox."
+      },
+      "gmail_attachment_cleaner__database__Kind": {
+        "type": "string",
+        "enum": ["picture", "video", "document", "other"]
+      },
+      "gmail_attachment_cleaner__runner__Kind": {
+        "type": "string",
+        "enum": ["clean", "undo"]
+      },
+      "gmail_attachment_cleaner__runner__Phase": {
+        "type": "string",
+        "enum": ["working", "paused", "offline"]
+      },
+      "gmail_attachment_cleaner__scan__Phase": {
+        "type": "string",
+        "enum": [
+          "counting",
+          "checking",
+          "offline",
+          "all_mail_hidden",
+          "failed",
+          "paused"
+        ]
       },
       "Preview": {
         "description": "What a row gained from Gmail.",

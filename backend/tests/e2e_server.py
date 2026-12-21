@@ -135,6 +135,8 @@ def main() -> None:
         storage,
         SignInAtOnce(),
         gmail.open,
+        gmail.send,
+        runs_allowed=True,
         notify=broadcaster.notify,
         publish=broadcaster.publish,
     )

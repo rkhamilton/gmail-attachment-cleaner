@@ -2,6 +2,7 @@ import time
 
 import pytest
 
+from gmail_attachment_cleaner import marks as marks_module
 from gmail_attachment_cleaner import scan
 from gmail_attachment_cleaner.database import open_database
 
@@ -9,6 +10,11 @@ from gmail_attachment_cleaner.database import open_database
 @pytest.fixture(autouse=True)
 def quick_retries(monkeypatch):
     monkeypatch.setattr(scan, "QUICK_WAIT", 0)
+
+
+@pytest.fixture
+def downsize_ready(monkeypatch):
+    monkeypatch.setattr(marks_module, "DOWNSIZE_READY", True)
 
 
 @pytest.fixture

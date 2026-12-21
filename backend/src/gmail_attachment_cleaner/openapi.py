@@ -12,7 +12,7 @@ from .storage import Storage
 
 
 def schema() -> dict:
-    core = Core(Storage(Path()), google=None, open_mailbox=None)
+    core = Core(Storage(Path()), google=None, open_mailbox=None, send=None)
     return create_app(core, ServerConfig(port=0, token=""), Broadcaster()).openapi()
 
 

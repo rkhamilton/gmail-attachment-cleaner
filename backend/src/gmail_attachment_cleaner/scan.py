@@ -61,6 +61,42 @@ class Cancelled(Exception):
     pass
 
 
+class Turns:
+    """Scans and the emails a run is cleaning take turns, so neither sees the other's half-finished work.
+
+    A scan that is waiting goes next, between two emails.
+    """
+
+    def __init__(self):
+        self._condition = threading.Condition()
+        self._busy = False
+        self._scans_waiting = 0
+
+    @contextlib.contextmanager
+    def scan(self):
+        with self._condition:
+            self._scans_waiting += 1
+            self._condition.wait_for(lambda: not self._busy)
+            self._scans_waiting -= 1
+            self._busy = True
+        yield from self._until_done()
+
+    @contextlib.contextmanager
+    def email(self):
+        with self._condition:
+            self._condition.wait_for(lambda: not self._busy and not self._scans_waiting)
+            self._busy = True
+        yield from self._until_done()
+
+    def _until_done(self):
+        try:
+            yield
+        finally:
+            with self._condition:
+                self._busy = False
+                self._condition.notify_all()
+
+
 class Scanner:
     """Runs one scan at a time for one account, in a background thread."""
 
@@ -71,11 +107,13 @@ class Scanner:
         on_change: Callable[[], None],
         on_sign_in_expired: Callable[[], None],
         on_finished: Callable[[], None] = lambda: None,
+        turns: Turns | None = None,
     ):
         self.engine = engine
         self.reader = reader
         self.on_change = on_change
         self.on_finished = on_finished
+        self.turns = turns or Turns()
         self.on_sign_in_expired = on_sign_in_expired
         self.progress: ScanProgress | None = None  # None when no scan is running
         self._thread: threading.Thread | None = None
@@ -142,7 +180,8 @@ class Scanner:
         while True:
             try:
                 self._wait_out_pause()
-                self._scan()
+                with self.turns.scan():
+                    self._scan()
                 self.reader.clear_pause()
                 self._set(None)
                 break

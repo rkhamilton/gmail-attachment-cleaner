@@ -25,6 +25,7 @@ import uvicorn
 
 from . import APP_NAME
 from .core import Core
+from .gmail import send_to_google
 from .google import RealGoogle
 from .imap import ImapMailbox
 from .server import Broadcaster, ServerConfig, create_app
@@ -76,7 +77,14 @@ def main() -> None:
         extra_origins=VITE_ORIGINS if args.dev else [],
     )
     broadcaster = Broadcaster()
-    core = Core(storage, RealGoogle(), ImapMailbox, notify=broadcaster.notify, publish=broadcaster.publish)
+    core = Core(
+        storage,
+        RealGoogle(),
+        ImapMailbox,
+        send_to_google,
+        notify=broadcaster.notify,
+        publish=broadcaster.publish,
+    )
     # An open page keeps its event stream open forever, so stopping must not wait for it to close.
     server = uvicorn.Server(
         uvicorn.Config(

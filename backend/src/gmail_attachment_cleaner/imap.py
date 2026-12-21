@@ -81,9 +81,23 @@ class LabelState:
     read: bool
 
 
+@dataclass
+class Outline:
+    """How a message is put together, without its contents: enough to rebuild it from the parts kept."""
+
+    id: str  # the Gmail API message ID
+    attachments: list[Attachment]
+    text_parts: list[TextPart]
+    groups: dict[str, str]  # multipart parts: number to subtype ("mixed"). "" is the whole message.
+    content_ids: dict[str, str]  # part number to Content-ID, by which the text shows a picture
+
+
 @dataclass(frozen=True)
 class Section:
-    """A part of a message to download: its IMAP part number, and how many bytes, or all of it."""
+    """A part of a message to download: its IMAP part number, and how many bytes, or all of it.
+
+    "HEADER" is the message's own header, and "2.MIME" the header of part 2.
+    """
 
     part: str
     length: int | None = None
@@ -116,6 +130,8 @@ class Mailbox(Protocol):
     def changed_since(self, modseq: int) -> dict[int, LabelState]:
         """Labels and read state of every message changed after the given modification sequence."""
         ...
+
+    def outlines(self, uids: list[int]) -> dict[int, Outline]: ...
 
     def parts(self, uids: list[int], sections: list[Section]) -> dict[int, dict[Section, bytes]]:
         """The same parts of several messages, as stored (still encoded), in one request.
@@ -203,6 +219,10 @@ class ImapMailbox:
 
     def changed_since(self, modseq: int) -> dict[int, LabelState]:
         return _label_states(self._fetch("1:*", LABELS, f"(CHANGEDSINCE {modseq})"))
+
+    def outlines(self, uids: list[int]) -> dict[int, Outline]:
+        found = map(_values, self._fetch(uid_set(uids), "(UID X-GM-MSGID BODYSTRUCTURE)"))
+        return {int(values[b"UID"]): parse_outline(values) for values in found}
 
     def parts(self, uids: list[int], sections: list[Section]) -> dict[int, dict[Section, bytes]]:
         fields = "(UID " + " ".join(section.request() for section in sections) + ")"
@@ -367,6 +387,31 @@ def parse_details(response: bytes) -> MessageDetails:
             # Group syntax ("Team: a, b;") brackets its members with entries that have no host.
             if address[3] is not None
         ],
+    )
+
+
+def parse_outline(values: dict) -> Outline:
+    structure = values[b"BODYSTRUCTURE"]
+    parts = list(_parts(structure, ""))
+    groups: dict[str, str] = {}
+    content_ids: dict[str, str] = {}
+
+    def look(body: list, section: str) -> None:
+        if isinstance(body[0], list):
+            end = next((i for i, part in enumerate(body) if not isinstance(part, list)), len(body))
+            groups[section] = body[end].decode().lower()
+            for number, child in enumerate(body[:end], 1):
+                look(child, f"{section}.{number}" if section else str(number))
+        elif body[3]:
+            content_ids[section or "1"] = body[3].decode("utf-8", "replace").strip().strip("<>")
+
+    look(structure, "")
+    return Outline(
+        id=f"{int(values[b'X-GM-MSGID']):x}",
+        attachments=[part for part in parts if isinstance(part, Attachment)],
+        text_parts=[part for part in parts if isinstance(part, TextPart)],
+        groups=groups,
+        content_ids=content_ids,
     )
 
 

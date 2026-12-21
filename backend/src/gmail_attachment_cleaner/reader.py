@@ -33,8 +33,9 @@ class Priority(IntEnum):
 
     ASKED = 0  # the person opened a file or asked for a whole message
     WINDOW = 1  # what is on screen or about to be
-    SCAN = 2
-    WARM_UP = 3  # filling in ahead while the person isn't scrolling
+    RUN = 2  # cleaning the queue
+    SCAN = 3
+    WARM_UP = 4  # filling in ahead while the person isn't scrolling
 
 
 class Paused(Exception):
@@ -80,10 +81,12 @@ class PauseFile:
         self.path.unlink(missing_ok=True)
 
 
-def next_pause(previous: Pause | None, now: datetime) -> Pause:
+def next_pause(previous: Pause | None, now: datetime, at_least: datetime | None = None) -> Pause:
+    """A pause longer than the one before it, or until the time Gmail gave (`at_least`) if that is later."""
     count = (previous.count if previous else 0) + 1
     hours = PAUSE_HOURS[min(count, len(PAUSE_HOURS)) - 1]
-    return Pause(count, now + timedelta(hours=hours))
+    until = now + timedelta(hours=hours)
+    return Pause(count, max(until, at_least) if at_least else until)
 
 
 class GmailReader:

@@ -173,8 +173,48 @@ class Decision(Base):
     __tablename__ = "decisions"
 
     message_id: Mapped[str] = mapped_column(primary_key=True)
-    status: Mapped[str] = mapped_column(index=True)  # "keep", "remove" or "downsize"
+    status: Mapped[str] = mapped_column(index=True)  # "keep", "remove" or "downsize", or "failed" by a run
     marked_at: Mapped[datetime]
+    reason: Mapped[str | None]  # why it failed: see runner.Reason
+
+
+class Run(Base):
+    """One time the queue was run. Like decisions, never dropped by a scan or a migration."""
+
+    __tablename__ = "runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    started_at: Mapped[datetime]
+    finished_at: Mapped[datetime | None]
+    ended: Mapped[str | None]  # see runner.End
+    total: Mapped[int]  # emails queued when it started
+
+
+class Cleaned(Base):
+    """An email a run worked on, and the step it reached: written down before each change to Gmail, so the
+    app always knows what was in progress. Holds what History shows, because the index no longer has it."""
+
+    __tablename__ = "cleaned"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"), index=True)
+    state: Mapped[str] = mapped_column(index=True)  # see runner.State
+    reason: Mapped[str | None]  # why it failed
+    mark: Mapped[str]  # in the copy's header, so the app recognises its own copy
+    message_id: Mapped[str] = mapped_column(index=True)  # the original
+    copy_id: Mapped[str | None]
+    message_id_header: Mapped[str | None]
+    thread_id: Mapped[str]
+    labels: Mapped[str]  # JSON: the original's label IDs
+    date: Mapped[datetime]
+    sender_name: Mapped[str]
+    sender_address: Mapped[str]
+    subject: Mapped[str]
+    size: Mapped[int]  # of the original
+    copy_size: Mapped[int]
+    files: Mapped[str]  # JSON: [name, size] of each file removed
+    tried_at: Mapped[datetime]  # when the latest step began
+    cleaned_at: Mapped[datetime | None]  # when the original went to Trash
 
 
 class SavedView(Base):

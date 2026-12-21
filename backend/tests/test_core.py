@@ -24,7 +24,7 @@ class App:
         self.core = self.restart()
 
     def restart(self) -> Core:
-        self.core = Core(self.storage, self.google, self.gmail.open)
+        self.core = Core(self.storage, self.google, self.gmail.open, self.gmail.send)
         self.core.startup()
         return self.core
 

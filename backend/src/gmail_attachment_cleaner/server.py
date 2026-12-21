@@ -38,10 +38,12 @@ from .content import BROWSER_PICTURES
 from .core import AppState, Core, NotSignedIn
 from .files import NotFound
 from .google import KeyProblem, KeyProblemCode, NetworkError, SignInExpired
+from .history import PastEmails, PastRun, emails, runs
 from .imap import AllMailHidden, Throttled
-from .marks import CantUndo, Marked, Status
+from .marks import CantUndo, Choice, Marked
 from .previews import Preview, Window
 from .reader import OpenFailed, Paused, ReaderClosed
+from .runner import CantRun, Failure, Reason
 
 COOKIE = "gac_session"
 KEEP_ALIVE = 25  # seconds between keep-alive comments on the event stream
@@ -149,11 +151,18 @@ class ViewName(BaseModel):
 
 class NewMark(BaseModel):
     ids: list[str]
-    status: Status
+    status: Choice
 
 
 class MessageText(BaseModel):
     text: str
+
+
+class Result(BaseModel):
+    """What an email will say once cleaned, or why it can't be."""
+
+    text: str | None = None
+    problem: Reason | None = None
 
 
 _state_json = TypeAdapter(AppState)
@@ -320,6 +329,44 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
     def undo(mark_id: int) -> None:
         core.account().marks.undo(mark_id)
 
+    # Running the queue: the only part that changes anything in Gmail
+
+    @app.get("/api/messages/{message_id}/result")
+    def result(message_id: str) -> Result:
+        try:
+            return Result(text=core.account().runner.result(message_id))
+        except Failure as failure:
+            return Result(problem=failure.reason)
+
+    @app.post("/api/runs", status_code=204, responses={409: {"model": Problem}})
+    def run_queue() -> None:
+        core.run_queue()
+
+    @app.post("/api/runs/stop", status_code=204)
+    def stop_run() -> None:
+        core.account().runner.stop_run()
+
+    @app.post("/api/runs/seen", status_code=204)
+    def run_seen() -> None:
+        """The person has read how the latest run ended."""
+        core.account().runner.seen()
+
+    @app.get("/api/runs")
+    def past_runs() -> list[PastRun]:
+        return runs(core.account().engine)
+
+    @app.get("/api/runs/{run_id}/emails")
+    def past_emails(run_id: int, offset: int = 0) -> PastEmails:
+        return emails(core.account().engine, run_id, offset)
+
+    @app.post("/api/runs/{run_id}/undo", status_code=204, responses={409: {"model": Problem}})
+    def undo_run(run_id: int) -> None:
+        core.account().runner.undo(run_id=run_id)
+
+    @app.post("/api/cleaned/{cleaned_id}/undo", status_code=204, responses={409: {"model": Problem}})
+    def undo_email(cleaned_id: int) -> None:
+        core.account().runner.undo(cleaned_id=cleaned_id)
+
     # Thumbnails, files and whole messages
 
     @app.get("/api/thumbnails/{attachment_id}", responses={404: {"model": Problem}})
@@ -360,6 +407,10 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
     @app.exception_handler(NotFound)
     def not_found(_request, _error) -> JSONResponse:
         return JSONResponse({"detail": "Not found"}, status_code=404)
+
+    @app.exception_handler(CantRun)
+    def cant_run(_request, _error) -> JSONResponse:
+        return JSONResponse({"detail": "Nothing to do, or something is running already"}, status_code=409)
 
     @app.exception_handler(CantUndo)
     def cant_undo(_request, _error) -> JSONResponse:

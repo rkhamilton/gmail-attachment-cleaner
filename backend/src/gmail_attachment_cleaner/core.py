@@ -12,6 +12,7 @@ from typing import Literal
 from .browse import Index
 from .database import open_database
 from .files import Files, clear_temporary_folder
+from .gmail import Gmail, Send
 from .google import (
     Google,
     Key,
@@ -22,14 +23,20 @@ from .google import (
     SignInProblemCode,
     new_pkce,
 )
+from .history import Savings, savings
 from .imap import Mailbox
 from .marks import Marks, Review, review
 from .previews import Preview, Previews
-from .reader import GmailReader, PauseFile
-from .scan import Scanner, ScanProgress, Totals, totals
+from .reader import GmailReader, PauseFile, ReaderClosed
+from .runner import CantRun, RunEnded, Runner, RunProgress
+from .scan import Scanner, ScanProgress, Totals, Turns, totals
 from .storage import Storage, write_private
 
 log = logging.getLogger(__name__)
+
+# Running the queue changes real mailboxes, so it stays off until its checks with the test account pass.
+# See "With the test account" in docs/plans/stage-4-removing/spec.md.
+RUNS_ALLOWED = False
 
 type View = Literal["setup", "sign_in_again", "scanning", "browse"]
 type OpenMailbox = Callable[[str, str], Mailbox]  # (address, access token) to an open All Mail folder
@@ -46,6 +53,10 @@ class AppState:
     review: Review | None = None
     # Gmail throttled the account recently: nothing is read from it until then.
     paused_until: datetime | None = None
+    runs_allowed: bool = False
+    run: RunProgress | None = None  # a run or an undo in progress
+    run_ended: RunEnded | None = None  # how the latest one ended, until the person has seen it
+    savings: Savings | None = None
 
 
 @dataclass(frozen=True)
@@ -70,13 +81,15 @@ class Account:
         notify: Callable[[], None],
         publish: Callable[[list[Preview]], None],
         on_sign_in_expired: Callable[[], None],
+        send: Send,
+        access_token: Callable[[], str],
     ):
         folder = storage.account_dir(address)
         self.address = address
         self.engine = open_database(storage.database_file(address))
         self.reader = GmailReader(open_mailbox, PauseFile(folder / "gmail-pause.json"), on_change=notify)
-        self.index = Index(self.engine, address)
         self.marks = Marks(self.engine, on_change=notify)
+        self.index = Index(self.engine, address, self.marks)
         self.files = Files(self.engine, self.reader, folder, on_preview=publish)
         self.previews = Previews(
             self.engine,
@@ -85,22 +98,47 @@ class Account:
             publish,
             on_sign_in_expired=on_sign_in_expired,
         )
+        turns = Turns()
+        self._closing = threading.Event()
+        self.gmail = Gmail(send, access_token, folder, on_change=notify, sleep=self._sleep)
+        self.runner = Runner(
+            self.engine,
+            self.reader,
+            self.gmail,
+            self.marks,
+            turns,
+            on_change=notify,
+            on_sign_in_expired=on_sign_in_expired,
+            on_undone=lambda: self.scanner.start(),
+        )
         self.scanner = Scanner(
             self.engine,
             self.reader,
             on_change=notify,
             on_sign_in_expired=on_sign_in_expired,
-            on_finished=self.files.tidy,
+            on_finished=self._scanned,
+            turns=turns,
         )
+
+    def _sleep(self, seconds: float) -> None:
+        if self._closing.wait(seconds):
+            raise ReaderClosed()
+
+    def _scanned(self) -> None:
+        self.runner.look_in_trash()
+        self.files.tidy()
 
     def start(self) -> None:
         self.files.tidy()
         self.previews.start()
+        self.runner.open()
         self.scanner.start()
 
     def close(self) -> None:
-        """Stop reading Gmail. Called from the scan's or the previews' own thread, that one just finishes."""
+        """Stop using Gmail. Called from the scan's, previews' or run's own thread, that one just finishes."""
+        self._closing.set()
         self.reader.close()
+        self.runner.close()
         self.previews.stop()
         self.scanner.stop()
         self.engine.dispose()
@@ -112,12 +150,16 @@ class Core:
         storage: Storage,
         google: Google,
         open_mailbox: OpenMailbox,
+        send: Send,
         notify: Callable[[], None] = lambda: None,
         publish: Callable[[list[Preview]], None] = lambda previews: None,
+        runs_allowed: bool = RUNS_ALLOWED,
     ):
         self.storage = storage
         self.google = google
         self.open_mailbox = open_mailbox
+        self.send = send
+        self.runs_allowed = runs_allowed
         self.notify = notify
         self.publish = publish  # sends rows' new text and thumbnails to the interface
         self.sign_in_problem: SignInProblemCode | None = None
@@ -147,6 +189,8 @@ class Core:
             notify=self.notify,
             publish=self.publish,
             on_sign_in_expired=lambda: self._sign_in_expired(address),
+            send=self.send,
+            access_token=lambda: self._access_token(address),
         )
         self._account = account
         account.start()
@@ -164,11 +208,14 @@ class Core:
         return account
 
     def _mailbox(self, address: str) -> Mailbox:
+        return self.open_mailbox(address, self._access_token(address))
+
+    def _access_token(self, address: str) -> str:
         refresh_token = self.storage.refresh_token(address)
         if not refresh_token:
             raise SignInExpired()
         key = Key.parse(self.storage.key_file(address).read_bytes())
-        return self.open_mailbox(address, self.google.access_token(key, refresh_token))
+        return self.google.access_token(key, refresh_token)
 
     # What the interface shows
 
@@ -192,6 +239,10 @@ class Core:
                 index,
                 review(account.engine),
                 paused_until,
+                self.runs_allowed,
+                account.runner.progress,
+                account.runner.ended,
+                savings(account.engine),
             )
         view = "sign_in_again" if address and settings.sign_in_expired else "setup"
         return AppState(view, key_added, address, self.sign_in_problem, None, None)
@@ -280,8 +331,13 @@ class Core:
         if account := self._account:
             account.scanner.start()
 
+    def run_queue(self) -> None:
+        if not self.runs_allowed:
+            raise CantRun()
+        self.account().runner.run()
+
     def _sign_in_expired(self, address: str) -> None:
-        # Called from the scan's or the previews' thread, which is finishing. Both may notice at once.
+        # Called from the scan's, previews' or run's thread, which is finishing. Several may notice at once.
         with self._lock:
             account, self._account = self._account, None
         if account is None:

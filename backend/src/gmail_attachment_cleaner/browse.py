@@ -34,11 +34,11 @@ from .database import (
     SavedView,
     among,
 )
-from .marks import QUEUED, Mark, Status, frees, possible_marks
+from .marks import QUEUED, Mark, Marks, Status, frees, is_signed, possible_marks
 
 type Who = Literal["others", "me"]
 type SizeRange = Literal["over_25", "10_25", "5_10", "1_5", "under_1"]
-type StatusFilter = Literal["unreviewed", "keep", "all"]
+type StatusFilter = Literal["unreviewed", "keep", "failed", "all"]
 type Sort = Literal["biggest", "newest", "oldest", "sender"]
 type ThumbnailSize = Literal["small", "medium", "large"]
 
@@ -113,6 +113,8 @@ class Row(BaseModel):
     attachments: list[Tile]
     conversation: int  # how many other emails with attachments its conversation has
     status: Status
+    problem: str | None  # why the app couldn't clean it, if it failed: see runner.Reason
+    cannot: Literal["draft", "signed", "running"] | None  # why its attachments can't be removed
     marks: list[Mark]  # the marks that can apply to it
     frees: int | None  # bytes that running the queue would free, if it is queued
 
@@ -184,8 +186,9 @@ class Place(BaseModel):
 class Index:
     """Queries on one account's index."""
 
-    def __init__(self, engine: Engine, account: str):
+    def __init__(self, engine: Engine, account: str, marks: Marks | None = None):
         self.engine = engine
+        self.marks = marks
         self.account = account.lower()
 
     # Building blocks
@@ -284,25 +287,31 @@ class Index:
                     .group_by(Message.thread_id)
                 ).all()
             )
-            statuses = dict(
-                session.execute(
-                    select(Decision.message_id, Decision.status).where(Decision.message_id.in_(ids))
-                ).all()
-            )
+            decisions = {
+                message_id: (status, reason)
+                for message_id, status, reason in session.execute(
+                    select(Decision.message_id, Decision.status, Decision.reason).where(
+                        Decision.message_id.in_(ids)
+                    )
+                )
+            }
             return [
                 self._row(
                     m,
                     repeats,
                     max(0, conversations.get(m.thread_id, 0) - 1),
-                    statuses.get(m.id, "unreviewed"),
+                    *decisions.get(m.id, ("unreviewed", None)),
                 )
                 for message_id in ids
                 if (m := messages.get(message_id))
             ]
 
-    def _row(self, message: Message, repeats: set[int], conversation: int, status: Status) -> Row:
+    def _row(
+        self, message: Message, repeats: set[int], conversation: int, status: Status, problem: str | None
+    ) -> Row:
         labels = {label.label for label in message.labels}
         draft = DRAFT in labels
+        running = self.marks is not None and message.id in self.marks.running
         return Row(
             id=message.id,
             thread_id=message.thread_id,
@@ -329,7 +338,15 @@ class Index:
             ],
             conversation=conversation,
             status=status,
-            marks=possible_marks(draft, {a.kind for a in message.attachments}),
+            problem=problem,
+            cannot="running"
+            if running
+            else "draft"
+            if draft
+            else "signed"
+            if is_signed(message.attachments)
+            else None,
+            marks=[] if running else possible_marks(draft, message.attachments),
             frees=frees(status, message.attachments),
         )
 
@@ -390,7 +407,12 @@ class Index:
         return Facets(
             status=[
                 _count(value, label, statuses)
-                for value, label in (("unreviewed", "Unreviewed"), ("keep", "Keep"), ("all", "All"))
+                for value, label in (
+                    ("unreviewed", "Unreviewed"),
+                    ("keep", "Keep"),
+                    ("failed", "Failed"),
+                    ("all", "All"),
+                )
             ],
             who=[_count(value, label, who) for value, label in (("others", "Others"), ("me", "Me"))],
             people=people,

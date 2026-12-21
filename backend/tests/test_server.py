@@ -18,7 +18,8 @@ ORIGIN = f"http://127.0.0.1:{PORT}"
 
 @pytest.fixture
 def client(tmp_path):
-    core = Core(Storage(tmp_path), FakeGoogle(), FakeGmail().open)
+    gmail = FakeGmail()
+    core = Core(Storage(tmp_path), FakeGoogle(), gmail.open, gmail.send)
     app = create_app(core, ServerConfig(port=PORT, token=TOKEN), Broadcaster())
     with TestClient(app, base_url=ORIGIN) as client:
         yield client
@@ -76,7 +77,12 @@ def test_sign_in_callback_needs_a_state_the_app_issued(client):
 
 
 @pytest.fixture
-def signed_in(tmp_path):
+def runs_allowed():
+    return True
+
+
+@pytest.fixture
+def signed_in(tmp_path, runs_allowed):
     """A client signed in to a fake account with an indexed photo, web page and drawing."""
     photo = jpeg(40, 30)
     gmail = FakeGmail(
@@ -94,7 +100,7 @@ def signed_in(tmp_path):
     gmail.contents = {
         1: {"1": b"Hi", "2": base64.b64encode(photo), "3": b"<script>alert(1)</script>", "4": b"<svg/>"}
     }
-    core = Core(Storage(tmp_path), FakeGoogle(), gmail.open)
+    core = Core(Storage(tmp_path), FakeGoogle(), gmail.open, gmail.send, runs_allowed=runs_allowed)
     app = create_app(core, ServerConfig(port=PORT, token=TOKEN), Broadcaster())
     with TestClient(app, base_url=ORIGIN) as client:
         open_session(client)
@@ -164,3 +170,43 @@ def test_remembered_place_round_trips(signed_in):
     place = {"sort": "oldest", "thumbnail_size": "large", "first_email": "12"}
     assert signed_in.put("/api/place", json=place, headers={"origin": ORIGIN}).status_code == 204
     assert signed_in.get("/api/place").json()["first_email"] == "12"
+
+
+def test_the_queue_is_run_shown_in_history_and_undone(signed_in):
+    def post(path, **body):
+        return signed_in.post(path, json=body, headers={"origin": ORIGIN})
+
+    def ended():
+        state = signed_in.get("/api/state").json()
+        return state["run"] is None and state["run_ended"]
+
+    assert post("/api/runs").status_code == 409  # nothing is queued
+    assert "photo.jpg" in signed_in.get("/api/messages/10/result").json()["text"]
+    post("/api/marks", ids=["10"], status="remove")
+    assert post("/api/runs").status_code == 204
+    wait_for(ended)
+    assert ended()["done"] == 1
+    assert signed_in.get("/api/state").json()["savings"]["emails"] == 1
+    assert post("/api/runs/seen").status_code == 204
+    assert signed_in.get("/api/state").json()["run_ended"] is None
+
+    [run] = signed_in.get("/api/runs").json()
+    [email] = signed_in.get(f"/api/runs/{run['id']}/emails").json()["emails"]
+    assert (run["ended"], run["cleaned"], email["state"], len(email["files"])) == (
+        "finished",
+        1,
+        "cleaned",
+        3,
+    )
+    assert post(f"/api/cleaned/{email['id']}/undo").status_code == 204
+    wait_for(ended)
+    # A scan follows by itself, so the email is back in the list.
+    wait_for(lambda: signed_in.post("/api/list", json={}, headers={"origin": ORIGIN}).json()["ids"] == ["10"])
+    assert post(f"/api/runs/{run['id']}/undo").status_code == 409
+
+
+@pytest.mark.parametrize("runs_allowed", [False])
+def test_nothing_runs_until_it_is_allowed(signed_in):
+    signed_in.post("/api/marks", json={"ids": ["10"], "status": "remove"}, headers={"origin": ORIGIN})
+    assert signed_in.post("/api/runs", headers={"origin": ORIGIN}).status_code == 409
+    assert signed_in.get("/api/state").json()["runs_allowed"] is False

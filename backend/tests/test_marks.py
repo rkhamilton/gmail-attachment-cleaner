@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
+from gmail_attachment_cleaner import marks as marks_module
 from gmail_attachment_cleaner.browse import FacetsRequest, Filters, Index, ListRequest
 from gmail_attachment_cleaner.database import Message
 from gmail_attachment_cleaner.marks import CantUndo, Marks, review
@@ -16,6 +17,8 @@ STORED = MB * 78 // 57
 def photo(size=MB):
     return ("photo.jpg", "image/jpeg", size)
 
+
+pytestmark = pytest.mark.usefixtures("downsize_ready")
 
 EMAILS = [
     message(1, size=5 * MB, files=[photo(), ("report.pdf", "application/pdf", MB)]),
@@ -82,6 +85,35 @@ def test_each_row_says_which_marks_can_apply(marks, index):
     }
 
 
+def test_downsize_is_not_offered_until_it_is_built(marks, index, monkeypatch):
+    monkeypatch.setattr(marks_module, "DOWNSIZE_READY", False)
+    assert index.rows([A])[0].marks == ["keep", "remove"]
+    assert marks.mark([A], "downsize").marked == 0
+
+
+def test_signed_emails_cannot_be_cleaned(engine, index):
+    signature = ("smime.p7s", "application/pkcs7-signature", 5000)
+    add_messages(engine, [message(6, files=[photo(), signature])])
+    [row] = index.rows(["60"])
+    assert (row.marks, row.cannot) == (["keep"], "signed")
+    marked = Marks(engine).mark(["60"], "remove")
+    assert (marked.marked, marked.signed) == (0, 1)
+
+
+def test_emails_being_cleaned_cannot_be_marked(engine):
+    add_messages(engine, EMAILS)
+    marks = Marks(engine)
+    before = marks.mark([A], "remove")
+    assert marks.start_run() == [A]
+    marked = marks.mark([A, B], "keep")
+    assert (marked.marked, marked.running) == (1, 1)
+    assert Index(engine, ADDRESS, marks).rows([A])[0].cannot == "running"
+    with pytest.raises(CantUndo):
+        marks.undo(before.undo)
+    marks.end_run()
+    assert marks.mark([A], "keep").marked == 1
+
+
 def test_undo_gives_back_mixed_statuses(marks, index):
     marks.mark([A], "keep")
     marks.mark([B], "remove")
@@ -134,6 +166,7 @@ def test_the_status_filter_counts_with_the_other_filters(marks, index):
     assert {c.value: (c.messages, c.size) for c in facets.status} == {
         "unreviewed": (2, 3 * MB),
         "keep": (1, 5 * MB),
+        "failed": (0, 0),
         "all": (4, 12 * MB),
     }
     assert {c.value: c.messages for c in facets.kinds} == {

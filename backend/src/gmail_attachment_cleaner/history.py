@@ -1,0 +1,125 @@
+"""What past runs did, from the record kept of every email cleaned."""
+
+import json
+from datetime import datetime, timedelta
+
+from pydantic import BaseModel
+from sqlalchemy import Engine, case, func, select
+from sqlalchemy.orm import Session
+
+from .database import Cleaned, Run
+from .runner import IN_PROGRESS, End, Reason, State
+
+KEPT_IN_TRASH = timedelta(days=30)  # then Gmail deletes it for good
+MOST_EMAILS = 100  # in one request
+_FREED = Cleaned.size - Cleaned.copy_size
+
+
+class Savings(BaseModel):
+    freed: int  # bytes: the originals are gone
+    in_trash: int  # bytes that will be freed once Trash is emptied
+    emails: int
+    runs: int
+
+
+class PastRun(BaseModel):
+    id: int
+    started_at: datetime
+    ended: End | None  # None while it's running
+    cleaned: int  # emails, whatever happened to their originals since
+    failed: int
+    in_trash: int  # emails whose originals are still in Trash, so they can be undone
+    undone: int
+    size: int  # bytes freed, or that will be, without what was undone
+
+
+class File(BaseModel):
+    name: str
+    size: int
+
+
+class PastEmail(BaseModel):
+    id: int
+    state: State
+    reason: Reason | None
+    thread_id: str
+    date: datetime
+    sender_name: str
+    sender_address: str
+    subject: str
+    files: list[File]
+    size: int  # freed
+    undo_until: datetime | None  # about when Gmail deletes the original, if it's in Trash
+
+
+class PastEmails(BaseModel):
+    emails: list[PastEmail]
+    more: bool
+
+
+def _count(*states: str):
+    return func.count(case((Cleaned.state.in_(states), 1)))
+
+
+def _size(*states: str):
+    return func.coalesce(func.sum(case((Cleaned.state.in_(states), _FREED), else_=0)), 0)
+
+
+def savings(engine: Engine) -> Savings:
+    with Session(engine) as session:
+        freed, in_trash, emails = session.execute(
+            select(_size("freed"), _size("cleaned"), _count("freed", "cleaned"))
+        ).one()
+        runs = session.scalar(select(func.count()).select_from(Run))
+    return Savings(freed=freed, in_trash=in_trash, emails=emails, runs=runs)
+
+
+def runs(engine: Engine) -> list[PastRun]:
+    """Every run, newest first."""
+    with Session(engine) as session:
+        found = session.execute(
+            select(
+                Run.id,
+                Run.started_at,
+                Run.ended,
+                _count("cleaned", "freed", "undone", "restored"),
+                _count("failed"),
+                _count("cleaned"),
+                _count("undone", "restored"),
+                _size("cleaned", "freed"),
+            )
+            .outerjoin(Cleaned, Cleaned.run_id == Run.id)
+            .group_by(Run.id)
+            .order_by(Run.id.desc())
+        ).all()
+    names = ("id", "started_at", "ended", "cleaned", "failed", "in_trash", "undone", "size")
+    return [PastRun(**dict(zip(names, row, strict=True))) for row in found]
+
+
+def emails(engine: Engine, run_id: int, offset: int) -> PastEmails:
+    """A run's emails, in the order they were cleaned, failures first."""
+    with Session(engine) as session:
+        found = session.scalars(
+            select(Cleaned)
+            .where(Cleaned.run_id == run_id, Cleaned.state.not_in(IN_PROGRESS))
+            .order_by(Cleaned.state != "failed", Cleaned.id)
+            .offset(offset)
+            .limit(MOST_EMAILS + 1)
+        ).all()
+        return PastEmails(emails=[_email(row) for row in found[:MOST_EMAILS]], more=len(found) > MOST_EMAILS)
+
+
+def _email(row: Cleaned) -> PastEmail:
+    return PastEmail(
+        id=row.id,
+        state=row.state,
+        reason=row.reason if row.state == "failed" else None,
+        thread_id=row.thread_id,
+        date=row.date,
+        sender_name=row.sender_name,
+        sender_address=row.sender_address,
+        subject=row.subject,
+        files=[File(name=name, size=size) for name, size in json.loads(row.files)],
+        size=row.size - row.copy_size if row.state != "failed" else 0,
+        undo_until=row.cleaned_at + KEPT_IN_TRASH if row.state == "cleaned" else None,
+    )

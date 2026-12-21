@@ -288,6 +288,129 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/messages/{message_id}/result": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Result */
+    get: operations["result_api_messages__message_id__result_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Past Runs */
+    get: operations["past_runs_api_runs_get"];
+    put?: never;
+    /** Run Queue */
+    post: operations["run_queue_api_runs_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/runs/stop": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Stop Run */
+    post: operations["stop_run_api_runs_stop_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/runs/seen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run Seen
+     * @description The person has read how the latest run ended.
+     */
+    post: operations["run_seen_api_runs_seen_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/runs/{run_id}/emails": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Past Emails */
+    get: operations["past_emails_api_runs__run_id__emails_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/runs/{run_id}/undo": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Undo Run */
+    post: operations["undo_run_api_runs__run_id__undo_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/cleaned/{cleaned_id}/undo": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Undo Email */
+    post: operations["undo_email_api_cleaned__cleaned_id__undo_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/thumbnails/{attachment_id}": {
     parameters: {
       query?: never;
@@ -376,6 +499,14 @@ export interface components {
       review?: components["schemas"]["Review"] | null;
       /** Paused Until */
       paused_until?: string | null;
+      /**
+       * Runs Allowed
+       * @default false
+       */
+      runs_allowed: boolean;
+      run?: components["schemas"]["RunProgress"] | null;
+      run_ended?: components["schemas"]["RunEnded"] | null;
+      savings?: components["schemas"]["Savings"] | null;
     };
     /** Body_add_key_api_key_post */
     Body_add_key_api_key_post: {
@@ -385,6 +516,8 @@ export interface components {
        */
       file: string;
     };
+    /** @enum {string} */
+    Choice: "unreviewed" | "keep" | "remove" | "downsize";
     /** Count */
     Count: {
       /** Value */
@@ -406,6 +539,8 @@ export interface components {
       /** Sizes */
       sizes: number[];
     };
+    /** @enum {string} */
+    End: "finished" | "stopped" | "problem" | "interrupted";
     /**
      * Facets
      * @description What choosing each value in each filter panel would show, counting the other active filters.
@@ -445,7 +580,7 @@ export interface components {
        *       "search": ""
        *     }
        */
-      filters: components["schemas"]["Filters"];
+      filters: components["schemas"]["Filters-Input"];
       /**
        * People By
        * @default people
@@ -465,8 +600,15 @@ export interface components {
       /** Year */
       year?: string | null;
     };
+    /** File */
+    File: {
+      /** Name */
+      name: string;
+      /** Size */
+      size: number;
+    };
     /** Filters */
-    Filters: {
+    "Filters-Input": {
       /** @default unreviewed */
       status: components["schemas"]["StatusFilter"];
       /**
@@ -484,7 +626,43 @@ export interface components {
        * Kinds
        * @default []
        */
-      kinds: components["schemas"]["Kind"][];
+      kinds: components["schemas"]["Kind-Input"][];
+      /**
+       * Sizes
+       * @default []
+       */
+      sizes: components["schemas"]["SizeRange"][];
+      /**
+       * Labels
+       * @default []
+       */
+      labels: string[];
+      /**
+       * Search
+       * @default
+       */
+      search: string;
+    };
+    /** Filters */
+    "Filters-Output": {
+      /** @default unreviewed */
+      status: components["schemas"]["StatusFilter"];
+      /**
+       * Who
+       * @default []
+       */
+      who: components["schemas"]["Who"][];
+      /**
+       * People
+       * @default []
+       */
+      people: string[];
+      period?: components["schemas"]["Period"] | null;
+      /**
+       * Kinds
+       * @default []
+       */
+      kinds: components["schemas"]["gmail_attachment_cleaner__database__Kind"][];
       /**
        * Sizes
        * @default []
@@ -520,7 +698,7 @@ export interface components {
       problem?: components["schemas"]["KeyProblemCode"] | null;
     };
     /** @enum {string} */
-    Kind: "picture" | "video" | "document" | "other";
+    "Kind-Input": "picture" | "video" | "document" | "other";
     /** ListRequest */
     ListRequest: {
       /**
@@ -540,7 +718,7 @@ export interface components {
        *       "search": ""
        *     }
        */
-      filters: components["schemas"]["Filters"];
+      filters: components["schemas"]["Filters-Input"];
       /** @default biggest */
       sort: components["schemas"]["Sort"];
       /**
@@ -560,6 +738,10 @@ export interface components {
       marked: number;
       /** Drafts */
       drafts: number;
+      /** Signed */
+      signed: number;
+      /** Running */
+      running: number;
       /** Nothing To Downsize */
       nothing_to_downsize: number;
       /** Undo */
@@ -577,19 +759,73 @@ export interface components {
       id: number;
       /** Name */
       name: string;
-      filters: components["schemas"]["Filters"];
+      filters: components["schemas"]["Filters-Output"];
     };
     /** NewMark */
     NewMark: {
       /** Ids */
       ids: string[];
-      status: components["schemas"]["Status"];
+      status: components["schemas"]["Choice"];
     };
     /** NewView */
     NewView: {
       /** Name */
       name: string;
-      filters: components["schemas"]["Filters"];
+      filters: components["schemas"]["Filters-Input"];
+    };
+    /** PastEmail */
+    PastEmail: {
+      /** Id */
+      id: number;
+      state: components["schemas"]["State"];
+      reason: components["schemas"]["Reason"] | null;
+      /** Thread Id */
+      thread_id: string;
+      /**
+       * Date
+       * Format: date-time
+       */
+      date: string;
+      /** Sender Name */
+      sender_name: string;
+      /** Sender Address */
+      sender_address: string;
+      /** Subject */
+      subject: string;
+      /** Files */
+      files: components["schemas"]["File"][];
+      /** Size */
+      size: number;
+      /** Undo Until */
+      undo_until: string | null;
+    };
+    /** PastEmails */
+    PastEmails: {
+      /** Emails */
+      emails: components["schemas"]["PastEmail"][];
+      /** More */
+      more: boolean;
+    };
+    /** PastRun */
+    PastRun: {
+      /** Id */
+      id: number;
+      /**
+       * Started At
+       * Format: date-time
+       */
+      started_at: string;
+      ended: components["schemas"]["End"] | null;
+      /** Cleaned */
+      cleaned: number;
+      /** Failed */
+      failed: number;
+      /** In Trash */
+      in_trash: number;
+      /** Undone */
+      undone: number;
+      /** Size */
+      size: number;
     };
     /**
      * Period
@@ -608,19 +844,11 @@ export interface components {
       /** Address */
       address: string;
     };
-    /** @enum {string} */
-    Phase:
-      | "counting"
-      | "checking"
-      | "offline"
-      | "all_mail_hidden"
-      | "failed"
-      | "paused";
     /**
      * Place
      * @description Where the person was, restored when the app opens.
      */
-    Place: {
+    "Place-Input": {
       /**
        * @default {
        *       "status": "unreviewed",
@@ -632,7 +860,33 @@ export interface components {
        *       "search": ""
        *     }
        */
-      filters: components["schemas"]["Filters"];
+      filters: components["schemas"]["Filters-Input"];
+      /** @default biggest */
+      sort: components["schemas"]["Sort"];
+      /** @default medium */
+      thumbnail_size: components["schemas"]["ThumbnailSize"];
+      /** First Email */
+      first_email?: string | null;
+      /** Year */
+      year?: string | null;
+    };
+    /**
+     * Place
+     * @description Where the person was, restored when the app opens.
+     */
+    "Place-Output": {
+      /**
+       * @default {
+       *       "status": "unreviewed",
+       *       "who": [],
+       *       "people": [],
+       *       "kinds": [],
+       *       "sizes": [],
+       *       "labels": [],
+       *       "search": ""
+       *     }
+       */
+      filters: components["schemas"]["Filters-Output"];
       /** @default biggest */
       sort: components["schemas"]["Sort"];
       /** @default medium */
@@ -669,6 +923,26 @@ export interface components {
        * @default 0
        */
       frees: number;
+    };
+    /** @enum {string} */
+    Reason:
+      | "signed"
+      | "draft"
+      | "nothing"
+      | "changed"
+      | "date"
+      | "unreadable"
+      | "refused"
+      | "check"
+      | "unexpected";
+    /**
+     * Result
+     * @description What an email will say once cleaned, or why it can't be.
+     */
+    Result: {
+      /** Text */
+      text?: string | null;
+      problem?: components["schemas"]["Reason"] | null;
     };
     /**
      * Review
@@ -712,6 +986,10 @@ export interface components {
       /** Conversation */
       conversation: number;
       status: components["schemas"]["Status"];
+      /** Problem */
+      problem: string | null;
+      /** Cannot */
+      cannot: ("draft" | "signed" | "running") | null;
       /** Marks */
       marks: components["schemas"]["Mark"][];
       /** Frees */
@@ -722,9 +1000,57 @@ export interface components {
       /** Ids */
       ids: string[];
     };
+    /**
+     * RunEnded
+     * @description How the latest run or undo ended, until the person has seen it.
+     */
+    RunEnded: {
+      kind: components["schemas"]["gmail_attachment_cleaner__runner__Kind"];
+      ended: components["schemas"]["End"];
+      /** Done */
+      done: number;
+      /** Failed */
+      failed: number;
+      /** Left */
+      left: number;
+      /** Size */
+      size: number;
+    };
+    /** RunProgress */
+    RunProgress: {
+      kind: components["schemas"]["gmail_attachment_cleaner__runner__Kind"];
+      /** Done */
+      done: number;
+      /** Failed */
+      failed: number;
+      /** Total */
+      total: number;
+      /** @default working */
+      phase: components["schemas"]["gmail_attachment_cleaner__runner__Phase"];
+      /**
+       * Stopping
+       * @default false
+       */
+      stopping: boolean;
+      /** Seconds Left */
+      seconds_left?: number | null;
+      /** Retry At */
+      retry_at?: string | null;
+    };
+    /** Savings */
+    Savings: {
+      /** Freed */
+      freed: number;
+      /** In Trash */
+      in_trash: number;
+      /** Emails */
+      emails: number;
+      /** Runs */
+      runs: number;
+    };
     /** ScanProgress */
     ScanProgress: {
-      phase: components["schemas"]["Phase"];
+      phase: components["schemas"]["gmail_attachment_cleaner__scan__Phase"];
       /**
        * Checked
        * @default 0
@@ -744,9 +1070,21 @@ export interface components {
     /** @enum {string} */
     Sort: "biggest" | "newest" | "oldest" | "sender";
     /** @enum {string} */
-    Status: "unreviewed" | "keep" | "remove" | "downsize";
+    State:
+      | "adding"
+      | "added"
+      | "checked"
+      | "rejected"
+      | "undoing"
+      | "cleaned"
+      | "failed"
+      | "freed"
+      | "undone"
+      | "restored";
     /** @enum {string} */
-    StatusFilter: "unreviewed" | "keep" | "all";
+    Status: "unreviewed" | "keep" | "remove" | "downsize" | "failed";
+    /** @enum {string} */
+    StatusFilter: "unreviewed" | "keep" | "failed" | "all";
     /** @enum {string} */
     ThumbnailSize: "small" | "medium" | "large";
     /** Tile */
@@ -757,7 +1095,7 @@ export interface components {
       name: string;
       /** Content Type */
       content_type: string;
-      kind: components["schemas"]["Kind"];
+      kind: components["schemas"]["gmail_attachment_cleaner__database__Kind"];
       /** Size */
       size: number;
       /** Thumbnail */
@@ -824,6 +1162,21 @@ export interface components {
        */
       later: string[];
     };
+    /** @enum {string} */
+    gmail_attachment_cleaner__database__Kind:
+      "picture" | "video" | "document" | "other";
+    /** @enum {string} */
+    gmail_attachment_cleaner__runner__Kind: "clean" | "undo";
+    /** @enum {string} */
+    gmail_attachment_cleaner__runner__Phase: "working" | "paused" | "offline";
+    /** @enum {string} */
+    gmail_attachment_cleaner__scan__Phase:
+      | "counting"
+      | "checking"
+      | "offline"
+      | "all_mail_hidden"
+      | "failed"
+      | "paused";
     /**
      * Preview
      * @description What a row gained from Gmail.
@@ -1265,7 +1618,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["Place"];
+          "application/json": components["schemas"]["Place-Output"];
         };
       };
     };
@@ -1279,7 +1632,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["Place"];
+        "application/json": components["schemas"]["Place-Input"];
       };
     };
     responses: {
@@ -1351,6 +1704,229 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  result_api_messages__message_id__result_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        message_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Result"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  past_runs_api_runs_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PastRun"][];
+        };
+      };
+    };
+  };
+  run_queue_api_runs_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  stop_run_api_runs_stop_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  run_seen_api_runs_seen_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  past_emails_api_runs__run_id__emails_get: {
+    parameters: {
+      query?: {
+        offset?: number;
+      };
+      header?: never;
+      path: {
+        run_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PastEmails"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  undo_run_api_runs__run_id__undo_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  undo_email_api_cleaned__cleaned_id__undo_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        cleaned_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
       };
       /** @description Validation Error */
       422: {

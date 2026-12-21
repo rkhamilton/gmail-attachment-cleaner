@@ -2,7 +2,16 @@ from datetime import UTC, datetime
 
 import pytest
 
-from gmail_attachment_cleaner.imap import _responses, batches, decode_label, parse, parse_details, uid_set
+from gmail_attachment_cleaner.imap import (
+    _responses,
+    _values,
+    batches,
+    decode_label,
+    parse,
+    parse_details,
+    parse_outline,
+    uid_set,
+)
 
 ENVELOPE = (
     b'("Sat, 14 Jul 2012 16:30:00 +0000" "=?UTF-8?Q?Caf=C3=A9?=" (("Pat Doe" NIL "pat" "example.com")) '
@@ -173,3 +182,21 @@ def test_literal_containing_brackets_and_quotes_is_read_whole():
         [b"1", [b"UID", b"7", b"SUBJECT", b'a) "b(', b"SIZE", b"5"]],
         [b"2", [b"UID", b"8"]],
     ]
+
+
+def test_an_outline_names_the_groups_and_the_pictures_in_the_text():
+    related = b"(" + HTML + INLINE_PHOTO + b' "RELATED" ("BOUNDARY" "r") NIL NIL)'
+    alternative = b"(" + TEXT + related + b' "ALTERNATIVE" ("BOUNDARY" "a") NIL NIL)'
+    outline = parse_outline(_values(response(mixed(alternative, PHOTO))))
+    assert outline.groups == {"": "mixed", "1": "alternative", "1.2": "related"}
+    assert [t.part for t in outline.text_parts] == ["1.1", "1.2.1"]
+    assert [a.part for a in outline.attachments] == ["1.2.2", "2"]
+    assert outline.content_ids == {"1.2.2": "logo@x"}
+
+
+def test_an_outline_describes_attachments_as_the_index_does():
+    for structure in (PHOTO, mixed(TEXT, PHOTO, INLINE_PHOTO)):
+        details = parse_details(response(structure))
+        outline = parse_outline(_values(response(structure)))
+        assert (outline.id, outline.attachments) == (details.id, details.attachments)
+        assert outline.groups == ({} if structure is PHOTO else {"": "mixed"})
