@@ -199,7 +199,7 @@ Done:
 
 Remaining, in order:
 
-1. **Wait for Gmail to stop throttling the test account.** Every IMAP reply ends in `[THROTTLED]` and comes about 10 seconds late, probably from repeated full scans on 2026-12-20 and 21. Check with `uv run python -m tests.live.mailbox throttled` in `backend/` (one NOOP), at most once an hour. Still throttled at 11:57 and 12:58 on 2026-12-21. Reports say it can last up to 24 hours after heavy use, which ended about 10:40 that day, so check next on 2026-12-22 after 11:00.
+1. **Done: Gmail has stopped throttling the test account.** On 2026-12-21 every IMAP reply came about 10 seconds late, still so at 12:58; at 17:38 a check (`uv run python -m tests.live.mailbox throttled` in `backend/`, one NOOP) was answered at once. It isn't known what set it off: the test scans, or the Mail apps on a Mac and an iPhone, which were also downloading the account. Those are now turned off, so any throttling from here on comes from this project. Check at most once an hour if it comes back.
 2. **Run the live tests** (`uv run pytest -m live` in `backend/`). They are the first test of the CONDSTORE re-scan and the larger batches against real Gmail. If Gmail throttles during them, the scanner pauses for an hour, so a live test would hang: stop it rather than wait. If throttling comes back, stop and raise it with the owner (see the architecture).
 3. **Start the app again** and check that it picks up the saved sign-in from its file and re-scans quickly. Sign out and back in once to confirm that Google shows "attachment-cleaner-app".
 4. On or after 2026-12-28: the saved sign-in from 2026-12-20 still works (`scripts/google-api-test/signin.py --check`). This finishes the Google API test.
