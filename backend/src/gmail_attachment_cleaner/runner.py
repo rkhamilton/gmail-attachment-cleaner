@@ -68,6 +68,9 @@ REFUSED_WAITS = (60, 300, 900, 3600)  # seconds between tries while Gmail refuse
 CLOCK_CHECK = 30  # seconds between looks at the clock while waiting, so sleep and wake don't matter
 NOT_YET = timedelta(hours=1)  # an original trashed this recently may not be listed in Trash yet
 FIXED_LABELS = {"SENT", "DRAFT", "TRASH", "SPAM", "CHAT"}  # Gmail doesn't let anyone change these
+# Kept as the reason while a copy that Gmail put in another conversation is replaced. Seen once in seven
+# copies on the test account, and the same copy added again went to the right one.
+MISPLACED = "conversation"
 HEADERS = ("From", "To", "Cc", "Bcc", "Reply-To", "Subject", "Date", "In-Reply-To", "References")
 
 
@@ -574,7 +577,8 @@ class Runner:
             problems = [failure.reason]
         if problems:
             log.error("A copy didn't match its original: %s", ", ".join(problems))
-            self._advance(row, "rejected", reason="check")
+            again = problems == [MISPLACED] and row.reason is None  # one more try, and only one
+            self._advance(row, "rejected", reason=MISPLACED if again else "check")
         else:
             self._advance(row, "checked")
 
@@ -610,6 +614,13 @@ class Runner:
             return
         if copy_there:
             self.gmail.trash(row.copy_id)
+        if row.reason == MISPLACED:
+            # Marked "check" from here on, so that a second misplaced copy is a failure. Its own mark tells
+            # the new copy from the old one.
+            self._advance(row, "adding", mark=secrets.token_hex(16), copy_id=None, reason="check")
+            row = self._row(row.id)
+            self._add_copy(row, self.kept.build(row.message_id, row.mark))
+            return
         self._fail(row, row.reason or "check")
 
     def _record_cleaned(self, row: Cleaned, in_trash: bool, reason: Reason | None = None) -> None:

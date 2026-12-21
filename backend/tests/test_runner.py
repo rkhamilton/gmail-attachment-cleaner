@@ -557,6 +557,53 @@ def test_the_original_is_left_alone_if_its_copy_does_not_match(app, alter):
     assert app.queue() == []
 
 
+def misplace(app, times: int) -> None:
+    """Gmail puts the next copies in other conversations, as it once did on the test account."""
+    left = [other_conversation] * times
+    app.mail.alter_copy = lambda copy: left.pop()(copy) if left else None
+
+
+def test_a_copy_in_the_wrong_conversation_is_added_once_more(app):
+    misplace(app, 1)
+    ended = app.clean(A)
+    assert (ended.done, ended.failed) == (1, 0)
+    app.check_one_of_each()
+    assert app.gmail.usage.total == 125 + 25 + 60 + 3 * 20  # another copy, and the first one to Trash
+    with Session(app.engine) as session:
+        assert session.scalar(select(Cleaned.reason)) is None
+
+
+def test_a_second_copy_in_the_wrong_conversation_is_a_failure(app):
+    misplace(app, 5)
+    ended = app.clean(A)
+    assert (ended.done, ended.failed) == (0, 1)
+    app.check_one_of_each()
+    assert A in app.mail.outside_trash()
+    assert len([m for m in app.mail.stored.values() if m.raw]) == 2  # it didn't go on trying
+
+
+@pytest.mark.parametrize("step", range(9))
+@pytest.mark.parametrize("done", [False, True], ids=["before", "after"])
+@pytest.mark.parametrize("closing", [False, True], ids=["connection", "app"])
+def test_interrupting_the_second_try_at_any_step(app, step, done, closing):
+    misplace(app, 1)
+    app.mail.lose_answers = done
+    app.mail.api_failures = [None] * step + [ReaderClosed() if closing else NetworkError()]
+    app.run(A)
+    if closing:
+        wait_for(lambda: not app.runner._thread.is_alive() or app.runner.ended)
+        app.restart()
+        app.idle()
+        if app.queue():
+            app.runner.run()
+            app.done()
+    else:
+        assert app.done().done == 1
+    app.check_one_of_each()
+    assert set(app.states().values()) == {"cleaned"}
+    assert len([m for m in app.mail.outside_trash().values() if m.raw]) == 1
+
+
 def test_a_failed_email_can_be_queued_again(app):
     app.mail.alter_copy = cut_short
     app.clean(A)

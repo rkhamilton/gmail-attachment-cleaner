@@ -100,7 +100,7 @@ So a run cleans at most 40 emails a minute, and 1,000 take at least 25 minutes. 
 6. **Move the original to Trash.**
 7. **Record the result**, and take the email out of the Queue and the index, in one database transaction.
 
-If the check in step 5 fails, the app moves its copy to Trash, leaves the original alone, and marks the email Failed.
+If the check in step 5 fails, the app moves its copy to Trash, leaves the original alone, and marks the email Failed. If only the conversation is wrong, it adds one more copy first.
 
 ## Emails that can't be cleaned
 
@@ -236,7 +236,11 @@ Decisions gain the status Failed and a reason.
 
 If a kind of email in 4 comes out wrong, the app refuses to clean that kind.
 
-**So far (2026-12-21, `uv run pytest -m live tests/live/test_live_run.py -s`):** 6 of 7 emails were cleaned and matched their originals. The run then stopped, before undo was tried, because Gmail put the copy of one email ("Unusual: Japanese") in a new conversation although the app named the original's. The app noticed, trashed its copy and left the original alone. **Open: why.** Google's [conditions](https://developers.google.com/workspace/gmail/api/guides/threads) for joining a conversation include `References` and `In-Reply-To` headers, and a copy has them only if its original did. But the 6 that worked had none either. Google doesn't say what happens when the conditions aren't met.
+**Done: 1 and 2** (2026-12-21, `uv run pytest -m live tests/live/test_live_run.py -s`). 17 emails were cleaned and matched their originals, and 9 of them were undone and matched again, with 4,045 units and no limiting. A signed email was refused.
+
+**Gmail sometimes puts a copy in a new conversation,** although the app names the original's: 2 of about 28 copies. The kind of email doesn't matter: the first one went to the right conversation all three times it was added again, with or without `References`. Both times the copy's ID was the original's plus one millisecond, so the cause looks to be inside Gmail; it isn't documented. The app moves such a copy to Trash and adds another, once. If that goes wrong too, the email is Failed and can be queued again.
+
+**Left before Run queue is enabled:** 3 and 4, which need the owner.
 
 ## Order of work
 
