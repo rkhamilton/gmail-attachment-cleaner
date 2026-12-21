@@ -192,11 +192,16 @@ A developer command that fills the test account with realistic messages and chan
 
 ## To check during this stage
 
-Not done yet:
+Done:
 
-- Sign in to the app with the test account (by hand), run the test mailbox tool's `fill`, and run the live tests.
-- On or after 2026-12-28: the saved sign-in from 2026-12-20 still works (`scripts/google-api-test/signin.py --check`).
-- What Google shows during sign-in. Found: no "unverified app" warning, but Google names the app "personal-mode-app", the default name of the person's Cloud project. The owner renamed the test project's app to "attachment-cleaner-app" on the Branding page, and the README now has that step. Confirm at the next sign-in that Google shows the new name.
-- IMAP speed. Found: Gmail is throttling the test account (every reply ends in `[THROTTLED]` and comes about 10 seconds late), probably from repeated full scans on 2026-12-20 and 21. Scanning now sends far fewer commands (see the architecture). **Next:** check whether replies still say `[THROTTLED]` with `uv run python -m tests.live.mailbox throttled` in `backend/` (one NOOP), at most once an hour. Still throttled at 11:57 and 12:58 on 2026-12-21. Reports say it can last up to 24 hours after heavy use, which ended about 10:40 that day, so check next on 2026-12-22 after 11:00. Once they don't, run the live tests, which also check the CONDSTORE re-scan against real Gmail for the first time. If throttling comes back after that, stop and raise it with the owner (see the architecture).
-- A fresh install on an Intel Mac and on Windows. On Windows, the start command runs `npm.cmd` through fnm, which hasn't been tried.
-- Scan time on a large real mailbox, read-only, with the owner's approval.
+- The app is signed in to the test account (its sign-in is in the app-data folder), and the test mailbox tool's `fill` has added its 101 messages.
+- What Google shows during sign-in: no "unverified app" warning, but Google names the app after the person's Cloud project, "personal-mode-app" by default. The README has a step for renaming it, and the test project's app is now "attachment-cleaner-app".
+
+Remaining, in order:
+
+1. **Wait for Gmail to stop throttling the test account.** Every IMAP reply ends in `[THROTTLED]` and comes about 10 seconds late, probably from repeated full scans on 2026-12-20 and 21. Check with `uv run python -m tests.live.mailbox throttled` in `backend/` (one NOOP), at most once an hour. Still throttled at 11:57 and 12:58 on 2026-12-21. Reports say it can last up to 24 hours after heavy use, which ended about 10:40 that day, so check next on 2026-12-22 after 11:00.
+2. **Run the live tests** (`uv run pytest -m live` in `backend/`). They are the first test of the CONDSTORE re-scan, the larger batches and the throttling notice against real Gmail. If throttling comes back, stop and raise it with the owner (see the architecture).
+3. **Start the app again** and check that it picks up the saved sign-in from its file and re-scans quickly. Sign out and back in once to confirm that Google shows "attachment-cleaner-app".
+4. On or after 2026-12-28: the saved sign-in from 2026-12-20 still works (`scripts/google-api-test/signin.py --check`). This finishes the Google API test.
+5. A fresh install on an Intel Mac and on Windows, following the README. On Windows, the start command runs `npm.cmd` through fnm, which hasn't been tried.
+6. Scan time on a large real mailbox, read-only, with the owner's approval.
