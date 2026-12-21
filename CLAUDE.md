@@ -15,6 +15,14 @@ This file is for developing the app. If the user wants to install or use it, fol
 - The app must work on macOS and Windows.
 - Text in the app is for non-technical people: plain words, no jargon.
 
+## Testing
+
+- **While editing,** run only the tests for the files being changed.
+- **Before a commit,** run every local test, with the files in parallel. Always include `test_runner.py`: it is the slowest backend file, and it protects against losing email.
+- **Tests against real Google** (`-m live`) run only at planned checks, never routinely.
+- No test may wait without a time limit.
+- A fake that stands in for a library hides what the library does with a request. Test each kind of request through the real library too, without contacting Google.
+
 ## Code and plans
 
 - Claude may commit as it goes in this project, whenever it judges a change complete. It still never pushes without being asked.

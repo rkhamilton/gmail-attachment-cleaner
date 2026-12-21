@@ -34,6 +34,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from gmail_attachment_cleaner.database import Message, open_database
+from gmail_attachment_cleaner.gmail import UPLOADS_PER_DAY
 from gmail_attachment_cleaner.google import Key, RealGoogle
 from gmail_attachment_cleaner.imap import HOST, TIMEOUT, ImapMailbox, Throttled, _Imap
 from gmail_attachment_cleaner.storage import Storage, default_data_dir
@@ -404,7 +405,7 @@ def plan(maker: Maker, own_address: str, count_scale: int = 1) -> list[dict]:
             chosen.append(rng.choice(CUSTOM_LABELS))
         return chosen
 
-    for n in range(40 * count_scale):
+    for n in range(15 * count_scale):
         files = [
             maker.photo(rng.choice(names).format(rng.randrange(1, 9999))) for _ in range(rng.randrange(1, 5))
         ]
@@ -435,7 +436,7 @@ def plan(maker: Maker, own_address: str, count_scale: int = 1) -> list[dict]:
                 "inline": [maker.png(f"logo{n + 1}.png")],
             }
         )
-    for n in range(3):
+    for n in range(1):
         messages.append({"subject": f"Backup {n + 1}", "files": [maker.large(f"backup {n + 1}.zip")]})
     for n in range(3):
         inner, _ = maker.message(
@@ -477,6 +478,12 @@ def plan(maker: Maker, own_address: str, count_scale: int = 1) -> list[dict]:
                 }
             )
     return messages
+
+
+def upload_size(messages: list[dict]) -> int:
+    """About how many bytes these messages take to upload. Attachments grow by a third or so."""
+    files = [data for m in messages for kind in ("files", "inline") for *_, data in m.get(kind, ())]
+    return sum(map(len, [*files, *(m["forward"] for m in messages if "forward" in m)])) * 78 // 57
 
 
 # Commands
@@ -538,7 +545,12 @@ def fill() -> None:
     if load_manifest():
         stop(f"the test account already has the tool's messages ({MANIFEST}). Run clear first.")
     maker = Maker(SEED, gmail.address)
-    add(gmail, maker, plan(maker, gmail.address), [])
+    messages = plan(maker, gmail.address)
+    size = upload_size(messages)
+    if size > UPLOADS_PER_DAY:
+        stop(f"that would upload {size / 1e6:.0f} MB, more than the app allows itself in a day.")
+    print(f"Adding {len(messages)} messages, about {size / 1e6:.0f} MB.")
+    add(gmail, maker, messages, [])
     print(f"Done. What was added is in {MANIFEST}.")
 
 
