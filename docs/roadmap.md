@@ -37,6 +37,7 @@ Each stage ends with something usable and gets a short spec before work starts. 
 1. **Setup, sign-in and scanning:** connect an account and build the local index. Includes a developer tool that fills a spare Gmail account with realistic test messages. Spec: [plans/stage-1-setup-and-scanning/spec.md](plans/stage-1-setup-and-scanning/spec.md).
    **Status:** built and tested with fakes. Next: the checks with the real test account and on other computers, listed in the spec under "To check during this stage".
 2. **Browsing:** message list, filters, search, previews and thumbnails. Spec: [plans/stage-2-browsing/spec.md](plans/stage-2-browsing/spec.md).
+   **Status:** spec written and discussed with the owner; building not started, and waits for the owner's go-ahead. The first piece of work is keeping recipients in the index.
 3. **Marking:** review statuses, selection, keyboard controls and the queue.
 4. **Removing attachments:** run the queue, with dry run, history, undo, and optional saving of attachments.
 5. **Downsizing:** images first, then videos.

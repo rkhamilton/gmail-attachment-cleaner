@@ -44,7 +44,7 @@ Scrolling must feel like a local app, at any speed, while Gmail is read at a pac
 - **Fetch ahead, not just what's visible.** The app fetches for the rows on screen first, then the next two screens in the direction of scrolling, then the screen behind. The window moves as the person scrolls, with no wait for scrolling to stop.
 - **Fast scrolling doesn't waste requests.** A queued fetch for rows the window has already left is dropped before it is sent. A request already sent finishes and is kept.
 - **Warm up while idle.** When the person isn't scrolling, the app keeps filling in thumbnails and text for the rows that come next in the current list, a batch at a time, so a long scroll later finds them ready. It stops when the person scrolls (the window comes first), at the first `[THROTTLED]` reply, and when the app closes. It picks up where it stopped.
-- **Two caches.** Thumbnails and text are kept on disk for good, and the interface keeps the ones it has shown in memory, so scrolling back is instant. Thumbnails are served with long-lived cache headers, so the browser doesn't ask twice either.
+- **Caches.** Thumbnails and the start of the text are kept on disk (see Cache policy), and the interface keeps the ones it has shown in memory, so scrolling back is instant. Thumbnails are served with long-lived cache headers, so the browser doesn't ask twice either.
 - **Opening the app is instant** for anything seen before, and the first screen of a new filter or sort is fetched before anything else.
 
 ## Sent messages
@@ -57,7 +57,7 @@ Emails the person sent are often the best ones to clean: they already have the o
 - **Drafts** with attachments show a **Draft** badge. Whether they can be cleaned is for stage 4.
 - For stage 4: a cleaned sent email must keep its Sent label and must never be sent again. The API test showed inserted copies keep the Sent label.
 
-This needs each message's recipients (To and Cc) in the index. They come in the same reply the scan already fetches (the envelope), so they cost nothing; this is a change to the stage 1 scan, made before stage 2's work starts.
+This needs each message's recipients (To and Cc) in the index. They come in the same reply the scan already fetches (the envelope), so they cost nothing, but adding them later would mean fetching every message again. **This is the first piece of work in stage 2**, a change to the stage 1 scan made before anything else.
 
 ## Screens
 
@@ -121,7 +121,21 @@ Both are fetched together through the Gmail reader, in the order Smooth scrollin
 
 ### Whole files
 
-Downloaded through the Gmail reader with `BODY.PEEK` on the attachment's part, decoded with its encoding, and kept in a cache in the app-data folder, the oldest removed past 2 GB. A file opened in the computer's app goes to a temporary folder first.
+Downloaded through the Gmail reader with `BODY.PEEK` on the attachment's part and decoded with its encoding. A file opened in the computer's app goes to the temporary folder.
+
+### Cache policy
+
+Everything fetched from Gmail is kept only as long as it is useful, and the disk it takes is bounded:
+
+| What | Where | Removed when |
+|---|---|---|
+| Start of the text (200 characters) | The account's database | Its email leaves the index: deleted in Gmail, or cleaned in stage 4 |
+| Thumbnails (small JPEGs, about 15 KB each) | `accounts/<address>/thumbnails/` | Its attachment or email leaves the index; and, past 500 MB in all, those viewed least recently first |
+| Whole files (previews) | `accounts/<address>/files/` | Its email leaves the index; not opened for 7 days; past 1 GB in all, those opened least recently first |
+| Files opened in the computer's app | The system's temporary folder, in the app's own subfolder | When the app next starts |
+| All of an account's caches | | The account is removed from the app (stage 6) |
+
+The limits are checked when the app starts and after each scan. Removing a cached item never touches Gmail. A thumbnail removed only for space is fetched again if its row comes back into view.
 
 ### The list
 
