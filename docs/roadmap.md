@@ -38,7 +38,8 @@ Each stage ends with something usable and gets a short spec before work starts. 
    **Status:** built and tested with fakes, including a fake mailbox of 3,000 emails. Next: the checks with the real test account, listed in the spec under "Remaining", once a check shows Gmail isn't throttling it.
 3. **Marking:** review statuses, selection, keyboard controls and the queue. Spec: [plans/stage-3-marking/spec.md](plans/stage-3-marking/spec.md).
    **Status:** built and tested with fakes.
-4. **Removing attachments:** run the queue, with dry run, history, undo, and optional saving of attachments.
-5. **Downsizing:** images first, then videos.
+4. **Removing attachments:** run the queue, with a preview of the result, history and undo. Spec: [plans/stage-4-removing/spec.md](plans/stage-4-removing/spec.md).
+   **Status:** spec written, not built.
+5. **Downsizing, and saving attachments to the computer:** the two features that download whole attachments, within a daily limit. Images first, then videos.
 6. **Permanent delete and multiple accounts.**
 7. **Release:** finish the README with screenshots, and test installing on macOS and Windows. Setup steps are added to the README as we learn them.
