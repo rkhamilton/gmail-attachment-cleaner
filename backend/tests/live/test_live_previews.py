@@ -21,7 +21,7 @@ from gmail_attachment_cleaner.reader import GmailReader, Priority
 from . import mailbox
 from .test_live_scan import pause_file, run_scan
 
-pytestmark = pytest.mark.live
+pytestmark = [pytest.mark.live, pytest.mark.timeout(180)]
 
 SCREEN = 10  # rows
 

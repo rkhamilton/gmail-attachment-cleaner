@@ -1,5 +1,11 @@
+import base64
 import json
+import threading
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from http.server import BaseHTTPRequestHandler
+from socketserver import TCPServer
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -199,3 +205,89 @@ def test_an_answer_cut_short_may_have_been_done(google):
     google.answers = [Response(200, b'{"id": "a', {})]
     with pytest.raises(NetworkError):
         google.open().trash("a")
+
+
+@pytest.fixture
+def web():
+    """A real web server on this computer. It keeps each request and answers with what it's given."""
+    asked, answers = [], []
+
+    class Handler(BaseHTTPRequestHandler):
+        def answer(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            url = urlparse(self.path)
+            asked.append((self.command, url.path, parse_qs(url.query), dict(self.headers), body))
+            status, headers, reply = answers.pop(0)
+            self.send_response(status)
+            for name, value in {**headers, "Content-Length": str(len(reply))}.items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(reply)
+
+        do_GET = do_POST = answer
+
+        def log_message(self, *args):
+            pass
+
+    server = TCPServer(("127.0.0.1", 0), Handler)  # HTTPServer looks up names on the local network
+    thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
+    thread.start()
+    server.asked, server.answers = asked, answers
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def over_the_web(web, tmp_path):
+    """The API client, sending through the real web library, but to the server above instead of Google."""
+
+    def send(request):
+        address = f"http://127.0.0.1:{web.server_address[1]}"
+        return module.send_to_google(replace(request, url=address + urlparse(request.url).path))
+
+    return Gmail(send, lambda: "the-token", tmp_path)
+
+
+def test_requests_go_through_the_web_library_as_written(web, over_the_web):
+    email = {"id": "a", "threadId": "t", "labelIds": ["INBOX"], "internalDate": "0"}
+    raw = b"Subject: Caf\xe9\r\n\r\nHello\r\n"
+    encoded = base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    web.answers += [
+        (200, {}, json.dumps({"id": "new"}).encode()),
+        (200, {}, json.dumps({**email, "raw": encoded}).encode()),
+        (200, {}, b"{}"),
+        (200, {}, b""),
+    ]
+    assert over_the_web.insert(raw, ["INBOX"], "t") == "new"
+    assert over_the_web.raw("a")[1] == raw
+    over_the_web.modify("a", {"X"}, set())
+    assert over_the_web.trash("a")
+
+    insert, get, modify, trash = web.asked
+    assert insert[:3] == (
+        "POST",
+        "/upload/gmail/v1/users/me/messages",
+        {"uploadType": ["multipart"], "internalDateSource": ["dateHeader"]},
+    )
+    assert insert[3]["Content-Type"].startswith("multipart/related; boundary=")
+    assert raw in insert[4]  # byte for byte
+    assert get[:3] == ("GET", "/gmail/v1/users/me/messages/a", {"format": ["raw"]})
+    assert modify[3]["Content-Type"] == "application/json"
+    assert json.loads(modify[4]) == {"addLabelIds": ["X"], "removeLabelIds": []}
+    assert trash[:2] == ("POST", "/gmail/v1/users/me/messages/a/trash")
+    assert {request[3]["Authorization"] for request in web.asked} == {"Bearer the-token"}
+
+
+def test_a_limit_is_recognised_over_the_web(web, over_the_web):
+    web.answers.append((429, {"Retry-After": "7200"}, b"{}"))
+    with pytest.raises(LimitReached) as limit:
+        over_the_web.info("a")
+    assert limit.value.until > datetime.now(UTC) + timedelta(minutes=119)
+    assert len(web.asked) == 1  # the library doesn't try again by itself
+
+
+def test_no_answer_is_a_network_problem(web, over_the_web):
+    web.server_close()
+    with pytest.raises(NetworkError):
+        over_the_web.info("a")

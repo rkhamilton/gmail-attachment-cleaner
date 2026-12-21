@@ -3,6 +3,10 @@ from datetime import UTC, datetime
 import pytest
 
 from gmail_attachment_cleaner.imap import (
+    LABELS,
+    ImapMailbox,
+    Section,
+    _Imap,
     _responses,
     _values,
     batches,
@@ -200,3 +204,29 @@ def test_an_outline_describes_attachments_as_the_index_does():
         outline = parse_outline(_values(response(structure)))
         assert (outline.id, outline.attachments) == (details.id, details.attachments)
         assert outline.groups == ({} if structure is PHOTO else {"": "mixed"})
+
+
+@pytest.mark.parametrize(
+    ("ask", "sent"),
+    [
+        (lambda m: m.label_states([1, 2, 5]), f"UID FETCH 1:2,5 {LABELS}"),
+        (lambda m: m.changed_since(77), f"UID FETCH 1:* {LABELS} (CHANGEDSINCE 77)"),
+        (lambda m: m.outlines([3]), "UID FETCH 3 (UID X-GM-MSGID BODYSTRUCTURE)"),
+        (
+            lambda m: m.parts([3], [Section("HEADER"), Section("2", 100)]),
+            "UID FETCH 3 (UID BODY.PEEK[HEADER] BODY.PEEK[2]<0.100>)",
+        ),
+        (lambda m: m.search("has:attachment"), 'UID SEARCH X-GM-RAW "has:attachment"'),
+    ],
+)
+def test_requests_go_through_pythons_library_as_written(ask, sent):
+    """The fake mailbox stands in for all of this, so only this test sees what imaplib makes of a request."""
+    commands = []
+    imap = _Imap.__new__(_Imap)
+    imap.state = "SELECTED"
+    imap._simple_command = lambda *args: (commands.append(" ".join(args)), ("OK", [None]))[1]
+    imap._untagged_response = lambda status, data, name: (status, [None])
+    mailbox = ImapMailbox.__new__(ImapMailbox)
+    mailbox.imap, mailbox.received = imap, 0
+    ask(mailbox)
+    assert commands == [sent]

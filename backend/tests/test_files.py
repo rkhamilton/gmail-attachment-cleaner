@@ -89,7 +89,7 @@ def test_a_file_asked_for_twice_at_once_is_downloaded_once(setup):
     downloads = []
 
     def ask():
-        started.wait()
+        started.wait(5)
         downloads.append(setup.files.attachment(setup.ids["report.pdf"]).path.read_bytes())
 
     threads = [threading.Thread(target=ask) for _ in range(2)]

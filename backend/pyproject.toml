@@ -30,12 +30,14 @@ dev = [
     "httpx2>=2.18.1",
     "imageio-ffmpeg>=0.8.2",
     "pytest>=9.2.0",
+    "pytest-timeout>=2.4.0",
     "ruff>=0.17.8",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-m 'not live'"
+timeout = 30  # seconds for one test, so that one that gets stuck fails and says where
 markers = ["live: uses the test Gmail account over the network (run with -m live)"]
 
 [tool.ruff]

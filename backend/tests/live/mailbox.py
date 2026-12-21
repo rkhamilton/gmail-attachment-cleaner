@@ -24,6 +24,7 @@ import zipfile
 import zlib
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
+from email import policy
 from email.message import EmailMessage
 from email.utils import format_datetime, make_msgid
 from pathlib import Path
@@ -365,28 +366,15 @@ class Maker:
                 email.add_attachment(data, maintype, subtype, filename=file_name)
         if forward:
             email.add_attachment(forward, "message", "rfc822", filename="Forwarded message.eml")
-        return email.as_bytes(), message_id
+        return email.as_bytes(policy=policy.SMTP), message_id  # line endings as in real email
 
 
 def expected_attachments(files=(), inline=(), forward: bytes | None = None) -> list[AddedAttachment]:
-    found = [
-        AddedAttachment(name, kind, _stored_size(kind, data), inline=True) for name, kind, data in inline
-    ]
-    found += [AddedAttachment(name, kind, _stored_size(kind, data)) for name, kind, data in files]
+    found = [AddedAttachment(name, kind, len(data), inline=True) for name, kind, data in inline]
+    found += [AddedAttachment(name, kind, len(data)) for name, kind, data in files]
     if forward:
-        found.append(
-            AddedAttachment(
-                "Forwarded message.eml", "message/rfc822", _stored_size("message/rfc822", forward)
-            )
-        )
+        found.append(AddedAttachment("Forwarded message.eml", "message/rfc822", len(forward)))
     return found
-
-
-def _stored_size(content_type: str, data: bytes) -> int:
-    # Text and forwarded emails are stored as they are, with Gmail's CRLF line endings.
-    if content_type.startswith("text/") or content_type == "message/rfc822":
-        return len(data.replace(b"\n", b"\r\n"))
-    return len(data)
 
 
 def plan(maker: Maker, own_address: str, count_scale: int = 1) -> list[dict]:

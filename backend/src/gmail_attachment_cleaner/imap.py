@@ -218,7 +218,7 @@ class ImapMailbox:
         return _label_states(self._fetch(uid_set(uids), LABELS))
 
     def changed_since(self, modseq: int) -> dict[int, LabelState]:
-        return _label_states(self._fetch("1:*", LABELS, f"(CHANGEDSINCE {modseq})"))
+        return _label_states(self._fetch("1:*", f"{LABELS} (CHANGEDSINCE {modseq})"))
 
     def outlines(self, uids: list[int]) -> dict[int, Outline]:
         found = map(_values, self._fetch(uid_set(uids), "(UID X-GM-MSGID BODYSTRUCTURE)"))
@@ -235,10 +235,10 @@ class ImapMailbox:
             for values in map(_values, self._fetch(uid_set(uids), fields))
         }
 
-    def _fetch(self, uids: str, fields: str, *modifiers: str) -> list[bytes]:
+    def _fetch(self, uids: str, fields: str) -> list[bytes]:
         if not uids:
             return []
-        status, data = self.imap.uid("FETCH", uids, fields, *modifiers)
+        status, data = self.imap.uid("FETCH", uids, fields)
         if status != "OK":
             # Gmail refused the request: not the same as an empty answer, which would be saved as one.
             raise imaplib.IMAP4.error(f"FETCH refused: {data!r}"[:300])

@@ -6,6 +6,8 @@ Needs the app signed in to the test account, and `python -m tests.live.mailbox f
 The last test changes the test account (adds, deletes and relabels some of the tool's messages).
 """
 
+import time
+
 import pytest
 
 from gmail_attachment_cleaner import scan
@@ -15,7 +17,9 @@ from gmail_attachment_cleaner.scan import Scanner
 
 from . import mailbox
 
-pytestmark = pytest.mark.live
+pytestmark = [pytest.mark.live, pytest.mark.timeout(180)]
+
+LONGEST = 60  # seconds for one scan of the small test mailbox
 
 
 @pytest.fixture(scope="module")
@@ -37,14 +41,21 @@ def run_scan(database, gmail, on_change=lambda scanner: None):
     engine = open_database(database)
     scanner = Scanner(engine, reader, lambda: on_change(scanner), lambda: pytest.fail("sign-in expired"))
     scanner.start()
-    # A throttled reply pauses the scan for hours: stop at once instead and report it.
-    while scanner.running and not (scanner.progress and scanner.progress.phase == "paused"):
-        scanner._thread.join(timeout=1)
+    # After a problem the scan waits, for hours or for the person: stop at once instead and report it.
+    problem, give_up = None, time.monotonic() + LONGEST
+    while scanner.running and not problem:
+        scanner._thread.join(timeout=0.2)
+        if scanner.progress and scanner.progress.phase not in ("counting", "checking"):
+            problem = scanner.progress.phase
+        elif time.monotonic() > give_up:
+            problem = f"still going after {LONGEST} s"
     scanner.stop()
     reader.close()
     engine.dispose()
     if reader.paused_until:
         pytest.fail("Gmail throttled the test account: stop, and raise it with the owner")
+    if problem:
+        pytest.fail(f"The scan stopped: {problem}. The log below says why.")
     return scanner
 
 
