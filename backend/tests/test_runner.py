@@ -161,16 +161,26 @@ def test_a_run_replaces_each_email_with_a_copy_and_trashes_the_original(app):
 
 
 def test_cleaning_costs_125_units_and_never_downloads_an_attachment(app):
-    app.clean(A)
+    app.clean(B)
     assert names(app) == [
-        "GET /messages/10",
+        "GET /messages/20",
         "POST /messages",
         "GET /messages/c4",
-        "POST /messages/10/trash",
+        "POST /messages/20/trash",
     ]
     assert app.gmail.usage.total == 125
     asked = {section.part for _, sections in app.mail.part_requests for section in sections}
     assert asked == {"HEADER", "1", "1.MIME"}
+
+
+def test_an_unread_copy_is_added_as_read_so_phones_show_no_notification(app):
+    added = []
+    app.mail.alter_copy = lambda copy: added.append(set(copy.labels))
+    app.clean(A)
+    assert "UNREAD" not in added[0]
+    assert names(app)[-2:] == ["POST /messages/c4/modify", "POST /messages/10/trash"]
+    app.check_one_of_each()  # and it ends up unread, like the original
+    assert app.gmail.usage.total == 130
 
 
 def test_emails_are_read_from_gmail_together(app):
@@ -215,7 +225,7 @@ def test_see_result_shows_the_text_and_changes_nothing(app):
 # Interruptions at every step
 
 
-STEPS = range(8)  # two emails, four requests each
+STEPS = range(9)  # two emails, four requests each, and one more to mark the first as unread
 UNDO_STEPS = range(12)  # two emails, at most six requests each
 
 
@@ -365,6 +375,8 @@ def test_the_copy_is_kept_if_the_original_was_deleted(app, step, scanned):
         wait_for(lambda: not app.scanner.running)
     app.restart()
     assert app.done().done == 1
+    labels, *rest = app.before[A]
+    app.before[A] = (labels - {"UNREAD"}, *rest)  # they had seen it: they deleted it
     app.check_one_of_each()
     assert app.states() == {A: "cleaned"}  # so it can still be undone
 
@@ -523,7 +535,7 @@ def wrong_label(copy):
 
 
 def read_state(copy):
-    copy.labels = copy.labels - {"UNREAD"}
+    copy.labels = copy.labels ^ {"UNREAD"}
 
 
 def other_conversation(copy):
@@ -568,7 +580,7 @@ def test_a_copy_in_the_wrong_conversation_is_added_once_more(app):
     ended = app.clean(A)
     assert (ended.done, ended.failed) == (1, 0)
     app.check_one_of_each()
-    assert app.gmail.usage.total == 125 + 25 + 60 + 3 * 20  # another copy, and the first one to Trash
+    assert app.gmail.usage.total == 130 + 25 + 60 + 3 * 20  # another copy, and the first one to Trash
     with Session(app.engine) as session:
         assert session.scalar(select(Cleaned.reason)) is None
 
@@ -582,7 +594,7 @@ def test_a_second_copy_in_the_wrong_conversation_is_a_failure(app):
     assert len([m for m in app.mail.stored.values() if m.raw]) == 2  # it didn't go on trying
 
 
-@pytest.mark.parametrize("step", range(9))
+@pytest.mark.parametrize("step", range(10))
 @pytest.mark.parametrize("done", [False, True], ids=["before", "after"])
 @pytest.mark.parametrize("closing", [False, True], ids=["connection", "app"])
 def test_interrupting_the_second_try_at_any_step(app, step, done, closing):

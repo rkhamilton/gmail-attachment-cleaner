@@ -95,7 +95,7 @@ So a run cleans at most 40 emails a minute, and 1,000 take at least 25 minutes. 
 
    If the text is stored in a way the app can't decode with certainty, it stays byte for byte and the note goes in a part of its own after it. If that part could hide the text, the email fails.
 
-4. **Write down** that the copy is about to be added, then add it with the original's labels and conversation, dated by its Date header. If that date is more than an hour from Gmail's own date for the original, or missing, the email fails instead: a copy would move to another place in the mailbox.
+4. **Write down** that the copy is about to be added, then add it with the original's labels and conversation, dated by its Date header. An unread email's copy is added as read, so that phones don't show a notification, and marked unread just before step 6. If that date is more than an hour from Gmail's own date for the original, or missing, the email fails instead: a copy would move to another place in the mailbox.
 5. **Read the copy back** and check that it is in the same conversation, with the same labels, read state and headers, within an hour of the same date, and that its content is exactly what was built.
 6. **Move the original to Trash.**
 7. **Record the result**, and take the email out of the Queue and the index, in one database transaction.
@@ -240,7 +240,9 @@ If a kind of email in 4 comes out wrong, the app refuses to clean that kind.
 
 **Gmail sometimes puts a copy in a new conversation,** although the app names the original's: 2 of about 28 copies. The kind of email doesn't matter: the first one went to the right conversation all three times it was added again, with or without `References`. Both times the copy's ID was the original's plus one millisecond, so the cause looks to be inside Gmail; it isn't documented. The app moves such a copy to Trash and adds another, once. If that goes wrong too, the email is Failed and can be queued again.
 
-**Left before Run queue is enabled:** 3 and 4, which need the owner.
+**Notifications:** cleaning an unread Inbox email made an iPhone show a notification for the copy, for a new email and for one years old. So the app adds the copy as read, and marks it unread once it has been checked.
+
+**Left before Run queue is enabled:** whether that keeps the phone quiet, and snoozed and muted emails. The owner found that the results look right (3).
 
 ## Order of work
 

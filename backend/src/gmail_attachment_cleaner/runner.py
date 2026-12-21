@@ -476,7 +476,9 @@ class Runner:
         if not _same_date(header["Date"], info.date):
             raise Failure("date")
         row.thread_id, row.date = info.thread_id, info.date
-        row.labels = json.dumps(sorted(info.labels))
+        # The copy is added as read, because phones show a notification for a new unread email. Being unread
+        # then counts as a change to the original since, which the copy is given before the original goes.
+        row.labels = json.dumps(sorted(info.labels - {"UNREAD"}))
         row.copy_size = len(built.raw)
         row.files = json.dumps([[r.name, r.size] for r in built.removed])
         # Text even if it has characters it shouldn't.
@@ -593,7 +595,7 @@ class Runner:
         if _outside_trash(original):
             before = set(json.loads(row.labels))
             added, removed = original.labels - before - FIXED_LABELS, before - original.labels - FIXED_LABELS
-            if added or removed:  # the person filed or read it meanwhile
+            if added or removed:  # it is unread, or the person filed it meanwhile
                 self.gmail.modify(row.copy_id, add=set(added), remove=set(removed))
                 row.labels = json.dumps(sorted(original.labels))
                 self._advance(row, "checked", labels=row.labels)
