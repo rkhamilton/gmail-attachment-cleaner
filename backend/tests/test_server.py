@@ -5,7 +5,7 @@ from gmail_attachment_cleaner.core import Core
 from gmail_attachment_cleaner.server import Broadcaster, ServerConfig, create_app
 from gmail_attachment_cleaner.storage import Storage
 
-from .fakes import KEY_FILE, FakeGmail, FakeGoogle, FakeSavedSignIns
+from .fakes import KEY_FILE, FakeGmail, FakeGoogle
 
 PORT = 8765
 TOKEN = "secret-token"
@@ -14,7 +14,7 @@ ORIGIN = f"http://127.0.0.1:{PORT}"
 
 @pytest.fixture
 def client(tmp_path):
-    core = Core(Storage(tmp_path), FakeGoogle(), FakeSavedSignIns(), FakeGmail().open)
+    core = Core(Storage(tmp_path), FakeGoogle(), FakeGmail().open)
     app = create_app(core, ServerConfig(port=PORT, token=TOKEN), Broadcaster())
     with TestClient(app, base_url=ORIGIN) as client:
         yield client

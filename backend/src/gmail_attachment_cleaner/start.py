@@ -25,7 +25,7 @@ import uvicorn
 
 from . import APP_NAME
 from .core import Core
-from .google import RealGoogle, SavedSignIns
+from .google import RealGoogle
 from .imap import ImapMailbox
 from .server import Broadcaster, ServerConfig, create_app
 from .storage import Storage, default_data_dir, write_private
@@ -76,7 +76,7 @@ def main() -> None:
         extra_origins=VITE_ORIGINS if args.dev else [],
     )
     broadcaster = Broadcaster()
-    core = Core(storage, RealGoogle(), SavedSignIns(), ImapMailbox, notify=broadcaster.notify)
+    core = Core(storage, RealGoogle(), ImapMailbox, notify=broadcaster.notify)
     server = uvicorn.Server(uvicorn.Config(create_app(core, config, broadcaster), log_level="warning"))
 
     write_private(

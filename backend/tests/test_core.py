@@ -8,23 +8,22 @@ from gmail_attachment_cleaner.google import KeyProblem
 from gmail_attachment_cleaner.storage import Storage
 
 from .conftest import wait_for
-from .fakes import ADDRESS, KEY_FILE, FakeGmail, FakeGoogle, FakeSavedSignIns, message
+from .fakes import ADDRESS, KEY_FILE, FakeGmail, FakeGoogle, message
 
 REDIRECT = "http://127.0.0.1:8765/oauth/callback"
 
 
 class App:
-    """A Core with fakes for Google, the keychain and Gmail, sharing one data folder across restarts."""
+    """A Core with fakes for Google and Gmail, sharing one data folder across restarts."""
 
     def __init__(self, tmp_path, gmail=None):
         self.storage = Storage(tmp_path)
         self.google = FakeGoogle()
-        self.saved = FakeSavedSignIns()
         self.gmail = gmail or FakeGmail([message(1), message(2)])
         self.core = self.restart()
 
     def restart(self) -> Core:
-        self.core = Core(self.storage, self.google, self.saved, self.gmail.open)
+        self.core = Core(self.storage, self.google, self.gmail.open)
         self.core.startup()
         return self.core
 
@@ -74,7 +73,7 @@ def test_signing_in_saves_the_account_and_starts_a_scan(app):
     state = app.core.state()
     assert state.account == ADDRESS
     assert state.totals.messages == 2
-    assert app.saved.get(ADDRESS) == "refresh-token"
+    assert app.storage.refresh_token(ADDRESS) == "refresh-token"
     assert app.storage.key_file(ADDRESS).exists()
     assert not app.storage.pending_key_file.exists()
 
@@ -128,7 +127,7 @@ def test_signing_out_keeps_the_key_and_the_index(app):
 
     state = app.core.state()
     assert (state.view, state.key_added, state.account) == ("setup", True, ADDRESS)
-    assert app.saved.get(ADDRESS) is None
+    assert app.storage.refresh_token(ADDRESS) is None
     assert app.storage.database_file(ADDRESS).exists()
 
     app.sign_in()  # with the account's own key

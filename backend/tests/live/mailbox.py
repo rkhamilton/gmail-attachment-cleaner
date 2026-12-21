@@ -30,7 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from gmail_attachment_cleaner.database import Message, open_database
-from gmail_attachment_cleaner.google import Key, RealGoogle, SavedSignIns
+from gmail_attachment_cleaner.google import Key, RealGoogle
 from gmail_attachment_cleaner.imap import ImapMailbox
 from gmail_attachment_cleaner.storage import Storage, default_data_dir
 
@@ -107,7 +107,7 @@ class Gmail:
     def __init__(self):
         address = test_address()
         storage = Storage(default_data_dir())
-        refresh_token = SavedSignIns().get(address)
+        refresh_token = storage.refresh_token(address)
         if not refresh_token or not storage.key_file(address).exists():
             stop(f"the app isn't signed in to {address}. Start the app and sign in with the test account.")
         key = Key.parse(storage.key_file(address).read_bytes())
@@ -128,7 +128,7 @@ class Gmail:
     def open_imap(self) -> ImapMailbox:
         """All Mail over IMAP, as the app opens it."""
         key = Key.parse(self.storage.key_file(self.address).read_bytes())
-        token = RealGoogle().access_token(key, SavedSignIns().get(self.address))
+        token = RealGoogle().access_token(key, self.storage.refresh_token(self.address))
         return ImapMailbox(self.address, token)
 
     def label_ids(self) -> dict[str, str]:

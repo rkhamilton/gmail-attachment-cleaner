@@ -16,7 +16,7 @@ from gmail_attachment_cleaner.core import Core
 from gmail_attachment_cleaner.server import Broadcaster, ServerConfig, create_app
 from gmail_attachment_cleaner.storage import Storage
 
-from .fakes import FakeGmail, FakeGoogle, FakeSavedSignIns, message
+from .fakes import FakeGmail, FakeGoogle, message
 
 TOKEN = "e2e-token"
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -38,7 +38,6 @@ def main() -> None:
     core = Core(
         Storage(Path(tempfile.mkdtemp(prefix="gac-e2e-"))),
         SignInAtOnce(),
-        FakeSavedSignIns(),
         gmail.open,
         notify=broadcaster.notify,
     )

@@ -1,7 +1,6 @@
-"""The person's Google key, signing in, and the saved sign-in."""
+"""The person's Google key, and signing in to Google."""
 
 import base64
-import contextlib
 import hashlib
 import json
 import secrets
@@ -9,11 +8,7 @@ from dataclasses import dataclass
 from typing import Literal, Protocol
 from urllib.parse import urlencode
 
-import keyring
-import keyring.errors
 import requests
-
-from . import APP_NAME
 
 # Full Gmail access is the only permission that allows permanent delete.
 SCOPE = "https://mail.google.com/"
@@ -198,20 +193,3 @@ def _gmail_api_disabled(response: requests.Response) -> bool:
     return any(detail.get("reason") == "SERVICE_DISABLED" for detail in details) or (
         "has not been used" in response.text
     )
-
-
-class SavedSignIns:
-    """Refresh tokens in the system keychain, one per account.
-
-    Only the refresh token is stored, because Windows Credential Manager limits the size of an entry.
-    """
-
-    def get(self, address: str) -> str | None:
-        return keyring.get_password(APP_NAME, address.lower())
-
-    def save(self, address: str, refresh_token: str) -> None:
-        keyring.set_password(APP_NAME, address.lower(), refresh_token)
-
-    def delete(self, address: str) -> None:
-        with contextlib.suppress(keyring.errors.PasswordDeleteError):
-            keyring.delete_password(APP_NAME, address.lower())

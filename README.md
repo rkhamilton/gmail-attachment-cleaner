@@ -24,6 +24,7 @@ The app needs its own key to your Gmail, called an OAuth client. You create it o
 3. For the application type, choose **Desktop app**. Accept the terms and click **Continue**.
 4. Click **Download JSON** and keep the file somewhere you can find it. Google shows this only once. Keep it private.
 5. Open the [Gmail API page](https://console.cloud.google.com/apis/library/gmail.googleapis.com). Check that the project named at the top is the one you just created, then click **Enable**. Without this step, signing in seems to work but the app can't read your email.
+6. Optional: give the app a clearer name. When you sign in, Google says that "personal-mode-app" wants access to your account, because that is the name it gave your project. To change it, open the [Branding page](https://console.cloud.google.com/auth/branding), set **App name** to something you'll recognize, such as `attachment-cleaner-app`, and save.
 
 ### 2. Install and start the app
 

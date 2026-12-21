@@ -16,7 +16,6 @@ from .google import (
     Key,
     NetworkError,
     PendingSignIn,
-    SavedSignIns,
     SignInExpired,
     SignInProblem,
     SignInProblemCode,
@@ -54,13 +53,11 @@ class Core:
         self,
         storage: Storage,
         google: Google,
-        saved: SavedSignIns,
         open_mailbox: OpenMailbox,
         notify: Callable[[], None] = lambda: None,
     ):
         self.storage = storage
         self.google = google
-        self.saved = saved
         self.open_mailbox = open_mailbox
         self.notify = notify
         self.sign_in_problem: SignInProblemCode | None = None
@@ -76,7 +73,7 @@ class Core:
     def startup(self) -> None:
         """Pick up the saved sign-in, and check for new emails."""
         account = self.storage.load_settings().current_account
-        if account and self.saved.get(account):
+        if account and self.storage.refresh_token(account):
             self._open_account(account)
             self._scanner.start()
 
@@ -102,7 +99,7 @@ class Core:
         self._signed_in, self._engine, self._scanner = None, None, None
 
     def _mailbox(self, address: str) -> Mailbox:
-        refresh_token = self.saved.get(address)
+        refresh_token = self.storage.refresh_token(address)
         if not refresh_token:
             raise SignInExpired()
         key = Key.parse(self.storage.key_file(address).read_bytes())
@@ -116,10 +113,12 @@ class Core:
         key_added = self.storage.pending_key_file.exists() or bool(
             account and self.storage.key_file(account).exists()
         )
-        if self._signed_in and self._engine and self._scanner:
-            index = totals(self._engine)
+        # The scan thread can sign the account out at any moment, so work from one snapshot.
+        signed_in, engine, scanner = self._signed_in, self._engine, self._scanner
+        if signed_in and engine and scanner:
+            index = totals(engine)
             view: View = "finished" if index.last_checked else "scanning"
-            return AppState(view, key_added, self._signed_in, None, self._scanner.progress, index)
+            return AppState(view, key_added, signed_in, None, scanner.progress, index)
         view = "sign_in_again" if account and settings.sign_in_expired else "setup"
         return AppState(view, key_added, account, self.sign_in_problem, None, None)
 
@@ -184,7 +183,7 @@ class Core:
         address = self.google.address(pending.access_token)
         write_private(self.storage.key_file(address), _key_bytes(pending.key))
         self.storage.pending_key_file.unlink(missing_ok=True)
-        self.saved.save(address, pending.refresh_token)
+        self.storage.save_refresh_token(address, pending.refresh_token)
         settings = self.storage.load_settings()
         settings.current_account, settings.sign_in_expired = address, False
         self.storage.save_settings(settings)
@@ -197,7 +196,7 @@ class Core:
         address = self._signed_in
         self._close_account()
         if address:
-            self.saved.delete(address)
+            self.storage.delete_refresh_token(address)
         settings = self.storage.load_settings()
         settings.sign_in_expired = False
         self.storage.save_settings(settings)
@@ -214,7 +213,7 @@ class Core:
         if self._engine:
             self._engine.dispose()
             self._engine = None
-        self.saved.delete(address)
+        self.storage.delete_refresh_token(address)
         settings = self.storage.load_settings()
         settings.sign_in_expired = True
         self.storage.save_settings(settings)

@@ -33,7 +33,7 @@ How the app is built and run. What it does is in [feature-list.md](feature-list.
   | `start.py` | The start command |
   | `server.py` | The web server: security checks, the API, the event stream, the built interface |
   | `core.py` | What the app is doing (its state) and the actions the interface can take. The server is a thin layer over it |
-  | `google.py` | The Google key file, signing in, refreshing access, and saved sign-ins in the keychain |
+  | `google.py` | The Google key file, signing in, and refreshing access |
   | `imap.py` | Reading message and attachment details from All Mail over IMAP |
   | `scan.py` | Building and refreshing an account's index |
   | `database.py`, `migrations/` | The index's tables, and Alembic migrations |
@@ -45,7 +45,7 @@ How the app is built and run. What it does is in [feature-list.md](feature-list.
   - The Gmail API for inserting copies, trashing, deleting and changing labels, and for the account's address at sign-in.
   - Both use the same sign-in, with full Gmail access (`https://mail.google.com/`).
   - When a message is processed, its exact labels and date are read from the API, because IMAP doesn't list categories and its dates can differ by minutes.
-- **Signing in** uses Google's flow for desktop apps with PKCE, redirecting back to the running server at `/oauth/callback`. Google, the keychain and IMAP sit behind small interfaces (`Google`, `SavedSignIns`, `Mailbox`), so tests replace them with fakes.
+- **Signing in** uses Google's flow for desktop apps with PKCE, redirecting back to the running server at `/oauth/callback`. Google and IMAP sit behind small interfaces (`Google`, `Mailbox`), so tests replace them with fakes.
 - **Scanning:** a first scan, a resumed scan and a re-scan are the same steps: search All Mail for `has:attachment`, refresh labels and read state for messages already indexed, fetch details for new ones (newest first), and drop messages that no longer match. Each batch is saved as it arrives, so a scan resumes from what the index already holds. Scans run in a background thread, one at a time. They start when the app starts, after sign-in, and on request.
 - **Gmail's IMAP allowance:** Gmail limits how much each account can read over IMAP. Past the limit, it marks every reply `[THROTTLED]` and answers each command about 10 seconds late, for an hour or up to a day. Google doesn't document the limit (Workspace accounts get 2,500 MB of IMAP downloads a day). So scanning sends as few commands as it can:
   - Batches of up to 2,000 messages, with UIDs written as ranges and each command kept under 7,000 characters.
@@ -76,7 +76,7 @@ How the app is built and run. What it does is in [feature-list.md](feature-list.
 | Current account, and whether Google ended its sign-in | `settings.json` |
 | The running server's port, token and process ID | `running.json`, removed when the server stops |
 | Thumbnails | The app-data folder (from stage 2) |
-| Google sign-in for each account | The system keychain, through `keyring`: only the refresh token, under the account's address, because Windows Credential Manager limits the size of an entry |
+| Google sign-in for each account | `accounts/<address>/sign-in.json`: the refresh token, in a file only the user can read, as gcloud keeps its sign-ins. Not the system keychain, because macOS asks for a password whenever the Python program reading it changes, such as after uv updates Python |
 | Saved attachments, when saving is on | Folders set by the user. Defaults are in the feature list |
 
 The app-data folder comes from `platformdirs` (on macOS, `~/Library/Application Support/Gmail Attachment Cleaner`). The `GAC_DATA_DIR` environment variable overrides it, for development and tests.
@@ -105,6 +105,5 @@ The app-data folder comes from `platformdirs` (on macOS, `~/Library/Application 
 
 ## To check early
 
-- macOS asks for keychain access whenever a different Python program file reads a saved sign-in, for example after uv updates Python. A way to store sign-ins that avoids this is needed before release.
 - Installing on an Intel Mac and on Windows, to confirm every library has a ready-made version for them, and that the start command can run `npm.cmd` through fnm on Windows.
 - How much of a video must be downloaded to make its thumbnail.

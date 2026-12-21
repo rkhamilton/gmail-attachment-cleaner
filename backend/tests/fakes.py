@@ -1,10 +1,10 @@
-"""Stand-ins for Google, the keychain and Gmail's IMAP folder, so tests run without a network."""
+"""Stand-ins for Google and Gmail's IMAP folder, so tests run without a network."""
 
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-from gmail_attachment_cleaner.google import Key, PendingSignIn, SavedSignIns, SignInExpired, SignInProblem
+from gmail_attachment_cleaner.google import Key, PendingSignIn, SignInExpired, SignInProblem
 from gmail_attachment_cleaner.imap import Attachment, LabelState, MessageDetails
 
 ADDRESS = "person@example.com"
@@ -45,20 +45,6 @@ class FakeGoogle:
         if self.sign_in_expired:
             raise SignInExpired()
         return "access-token"
-
-
-class FakeSavedSignIns(SavedSignIns):
-    def __init__(self):
-        self.tokens: dict[str, str] = {}
-
-    def get(self, address: str) -> str | None:
-        return self.tokens.get(address.lower())
-
-    def save(self, address: str, refresh_token: str) -> None:
-        self.tokens[address.lower()] = refresh_token
-
-    def delete(self, address: str) -> None:
-        self.tokens.pop(address.lower(), None)
 
 
 def message(uid: int, *, labels=("\\Inbox",), read=False, attachments=1, size=1000) -> MessageDetails:

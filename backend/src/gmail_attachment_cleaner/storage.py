@@ -17,7 +17,10 @@ def default_data_dir() -> Path:
 
 
 def write_private(path: Path, data: bytes) -> None:
-    """Write a file that only this user can read, replacing it in one step."""
+    """Write a file that only this user can read, replacing it in one step.
+
+    Windows ignores the mode, but the app-data folder is in the user's profile, which only they can read.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -58,6 +61,22 @@ class Storage:
 
     def database_file(self, address: str) -> Path:
         return self.account_dir(address) / "index.sqlite3"
+
+    # The saved sign-in: Google's refresh token, in a file only this user can read, as tools such as
+    # gcloud keep theirs. The system keychain would ask for a password whenever the Python program changes.
+
+    def _sign_in_file(self, address: str) -> Path:
+        return self.account_dir(address) / "sign-in.json"
+
+    def refresh_token(self, address: str) -> str | None:
+        path = self._sign_in_file(address)
+        return json.loads(path.read_text())["refresh_token"] if path.exists() else None
+
+    def save_refresh_token(self, address: str, refresh_token: str) -> None:
+        write_private(self._sign_in_file(address), json.dumps({"refresh_token": refresh_token}).encode())
+
+    def delete_refresh_token(self, address: str) -> None:
+        self._sign_in_file(address).unlink(missing_ok=True)
 
     def load_settings(self) -> Settings:
         path = self.root / "settings.json"

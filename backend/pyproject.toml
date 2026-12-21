@@ -9,8 +9,6 @@ requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.168.4",
-    "google-auth>=2.63.7",
-    "keyring>=25.7.0",
     "platformdirs>=4.16.0",
     "python-multipart>=0.0.37",
     "requests>=2.34.2",

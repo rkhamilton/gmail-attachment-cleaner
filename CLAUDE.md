@@ -15,5 +15,7 @@ This file is for developing the app. If the user wants to install or use it, fol
 
 ## Code and plans
 
+- Claude may commit as it goes in this project, whenever it judges a change complete. It still never pushes without being asked.
+
 - When a change touches more files than it should, or its code is more complex than the feature it delivers, consider whether a refactor is the right fix. Always look for ways to simplify the code so it stays the right code for what the app does now.
 - Plans written before the code (the feature list, architecture, roadmap and specs) don't bind us. When the code shows a better way, change the plan.

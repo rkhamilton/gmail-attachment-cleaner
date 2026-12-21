@@ -131,7 +131,7 @@ Shown whenever Google no longer accepts the saved sign-in.
 - The key file is chosen in the browser and checked by the server: it must be JSON with an `installed` section (a Desktop app key).
 - Sign-in uses Google's flow for desktop apps, with PKCE, redirecting back to the running server. It asks for full Gmail access (`https://mail.google.com/`). The scopes Google returns are checked, because the person can untick boxes on Google's consent screen.
 - After sign-in, the app reads the account's address from the Gmail API. This is also where a Gmail API that isn't enabled shows up.
-- The key is stored in the account's app-data folder. The refresh token goes in the system keychain under the account's address. Only the refresh token is stored, because Windows Credential Manager limits the size of an entry.
+- The key and the refresh token are stored in the account's app-data folder, in files only the user can read. The system keychain was tried first, but macOS asks for a password whenever the Python program reading it changes.
 - When a refresh fails because Google withdrew the sign-in, the app shows the Sign in again screen. Other failures, such as no internet, are retried.
 
 ### Scanning
@@ -196,8 +196,7 @@ Not done yet:
 
 - Sign in to the app with the test account (by hand), run the test mailbox tool's `fill`, and run the live tests.
 - On or after 2026-12-28: the saved sign-in from 2026-12-20 still works (`scripts/google-api-test/signin.py --check`).
-- What Google shows during sign-in. Found: no "unverified app" warning, but Google names the app "personal-mode-app", the default name of the person's Cloud project. Find where that name can be changed (likely the Branding page of the Google Auth Platform), and add the step to the README.
-- The keychain. Found: macOS asks for a password whenever a different Python program file reads the saved sign-in, which will happen whenever uv updates Python or rebuilds the environment, and again on every start if the person clicks Allow instead of Always Allow. That is too confusing for this app's users. Find a fix before stage 2.
+- What Google shows during sign-in. Found: no "unverified app" warning, but Google names the app "personal-mode-app", the default name of the person's Cloud project. The owner renamed the test project's app to "attachment-cleaner-app" on the Branding page, and the README now has that step. Confirm at the next sign-in that Google shows the new name.
 - IMAP speed. Found: Gmail is throttling the test account (every reply ends in `[THROTTLED]` and comes about 10 seconds late), probably from repeated full scans on 2026-12-20 and 21. Scanning now sends far fewer commands (see the architecture). **Next:** from the afternoon of 2026-12-21, check with one IMAP command whether replies still say `[THROTTLED]`, at most once an hour. Once they don't, run the live tests, which also check the CONDSTORE re-scan against real Gmail for the first time. If throttling comes back after that, stop and raise it with the owner (see the architecture).
 - A fresh install on an Intel Mac and on Windows. On Windows, the start command runs `npm.cmd` through fnm, which hasn't been tried.
 - Scan time on a large real mailbox, read-only, with the owner's approval.
