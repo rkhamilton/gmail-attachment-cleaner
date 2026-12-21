@@ -46,7 +46,7 @@ The server listens on `127.0.0.1` only, but any website the person visits could 
 - The start command opens the app with a one-time token, which the server swaps for an HttpOnly, SameSite=Strict cookie that every API request needs.
 - Requests that change anything must come from the app's own page (`Origin`).
 - Google's redirect back can't carry the cookie, so the OAuth `state` value is checked there instead.
-- **Attachments are untrusted.** Only pictures, videos and sounds are shown inside the app, sandboxed. Anything else, HTML and SVG included, opens in the computer's own app, because a page served by the app could act as the app. An email's HTML is never shown as a page.
+- **Attachments are untrusted.** Only pictures, videos and sounds are shown inside the app, sandboxed. Anything else, HTML and SVG included, opens in the computer's own app, because a page served by the app could act as the app. Files opened that way are marked as downloaded from the internet, as browsers mark them, so macOS and Windows check a program or script before it runs. An email's HTML is never shown as a page.
 
 ## Developing
 
