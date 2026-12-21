@@ -54,6 +54,7 @@ MINUTE = 61  # seconds, with one to spare
 # Google gives 500 MB a day for uploads over IMAP, and says the API's limit equals it.
 UPLOADS_PER_DAY = 250_000_000
 DAY = 24 * 3600
+SET_ASIDE = ("in:snoozed", "is:muted")
 LIMIT_REASONS = ("rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "quotaExceeded")
 
 
@@ -279,15 +280,20 @@ class Gmail:
 
     def trashed(self) -> set[str]:
         """The IDs of everything in Trash."""
-        found: set[str] = set()
+        return {m["id"] for m in self._list([("labelIds", "TRASH"), ("includeSpamTrash", "true")])}
+
+    def set_aside(self) -> set[str]:
+        """The conversations the person has snoozed or muted. Only a search shows it: they aren't labels."""
+        return {m["threadId"] for q in SET_ASIDE for m in self._list([("q", q)])}
+
+    def _list(self, params: list[tuple[str, str]]) -> list[dict]:
+        """Every email that matches, a page at a time."""
+        found: list[dict] = []
         page = ""
         while True:
-            params = [("labelIds", "TRASH"), ("includeSpamTrash", "true"), ("maxResults", "500")]
-            listed = self._call(
-                "messages.list", "GET", "/messages", params + ([("pageToken", page)] if page else [])
-            )
-            listed = listed or {}
-            found |= {m["id"] for m in listed.get("messages", [])}
+            asked = [*params, ("maxResults", "500"), *([("pageToken", page)] if page else [])]
+            listed = self._call("messages.list", "GET", "/messages", asked) or {}
+            found += listed.get("messages", [])
             page = listed.get("nextPageToken", "")
             if not page:
                 return found

@@ -876,6 +876,7 @@ export interface components {
     Reason:
       | "signed"
       | "draft"
+      | "snoozed"
       | "nothing"
       | "changed"
       | "date"

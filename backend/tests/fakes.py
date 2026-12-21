@@ -144,6 +144,8 @@ class FakeGmail:
         self.trashed: dict[str, MessageDetails] = {}  # emails with attachments, while in Trash
         self.sent: list[Request] = []  # every API request
         self.api_failures: list[Exception | Response | None] = []  # for the next requests; None lets one by
+        self.set_aside: dict[str, set[str]] = {"in:snoozed": set(), "is:muted": set()}  # conversations
+        self.set_aside_failures: list[Exception | Response] = []  # for the searches that find those
         self.lose_answers = False  # do what's asked, then fail as if the connection had dropped
         self.on_request: Callable[[str, Request], None] = lambda name, request: None  # before each is done
         self.alter_copy: Callable[[Stored], None] = lambda copy: None  # as if Gmail stored it differently
@@ -169,6 +171,12 @@ class FakeGmail:
         verb = parts[2] if len(parts) > 2 else {"POST": "insert"}.get(request.method, "get")
         name = parts[0] + "." + ("list" if verb == "get" and len(parts) == 1 else verb)
         self.on_request(name, request)
+        if (query := params.get("q")) in self.set_aside:
+            # Apart from the rest, because it isn't a step in cleaning an email: one search serves many.
+            if self.set_aside_failures:
+                return _answer(self.set_aside_failures.pop(0))
+            found = [m for m in self.outside_trash().values() if m.thread_id in self.set_aside[query]]
+            return _ok({"messages": [{"id": m.id, "threadId": m.thread_id} for m in found]})
         self.sent.append(request)
         failure = self.api_failures.pop(0) if self.api_failures else None
         if failure and not self.lose_answers:

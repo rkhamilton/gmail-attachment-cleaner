@@ -24,6 +24,8 @@ export const OFFERED: readonly Choice[] = ["keep", "remove", "unreviewed"];
 export const PROBLEMS: Record<Reason, string> = {
   signed: "It's signed or encrypted, and changing it would break that.",
   draft: "It's a draft. Finish or delete it in Gmail.",
+  snoozed:
+    "It's snoozed or muted in Gmail, and cleaning it would undo that. Unsnooze or unmute it there first.",
   nothing: "It has no attachments to remove.",
   changed: "It isn't as it was when the app last checked your email.",
   date: "Its date doesn't match when Gmail says it arrived, so the cleaned copy would end up in the wrong place.",

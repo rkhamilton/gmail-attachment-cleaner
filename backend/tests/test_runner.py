@@ -168,7 +168,7 @@ def test_cleaning_costs_125_units_and_never_downloads_an_attachment(app):
         "GET /messages/c4",
         "POST /messages/20/trash",
     ]
-    assert app.gmail.usage.total == 125
+    assert app.gmail.usage.total == 125 + 2 * 5  # and two searches a minute for all of them
     asked = {section.part for _, sections in app.mail.part_requests for section in sections}
     assert asked == {"HEADER", "1", "1.MIME"}
 
@@ -180,7 +180,7 @@ def test_an_unread_copy_is_added_as_read_so_phones_show_no_notification(app):
     assert "UNREAD" not in added[0]
     assert names(app)[-2:] == ["POST /messages/c4/modify", "POST /messages/10/trash"]
     app.check_one_of_each()  # and it ends up unread, like the original
-    assert app.gmail.usage.total == 130
+    assert app.gmail.usage.total == 130 + 2 * 5
 
 
 def test_emails_are_read_from_gmail_together(app):
@@ -580,7 +580,7 @@ def test_a_copy_in_the_wrong_conversation_is_added_once_more(app):
     ended = app.clean(A)
     assert (ended.done, ended.failed) == (1, 0)
     app.check_one_of_each()
-    assert app.gmail.usage.total == 130 + 25 + 60 + 3 * 20  # another copy, and the first one to Trash
+    assert app.gmail.usage.total == 130 + 2 * 5 + 25 + 60 + 3 * 20  # another copy, and the first one to Trash
     with Session(app.engine) as session:
         assert session.scalar(select(Cleaned.reason)) is None
 
@@ -644,6 +644,43 @@ def test_an_email_unlike_the_index_is_a_failure(app):
     app.clean(A)
     assert app.rows(A)[0].problem == "changed"
     assert names(app) == ["GET /messages/10"]
+
+
+@pytest.mark.parametrize("search", ["in:snoozed", "is:muted"])
+def test_a_snoozed_or_muted_email_is_left_alone(app, search):
+    app.mail.set_aside[search] = {app.mail.stored[A].thread_id}
+    ended = app.clean(A, C)
+    assert (ended.done, ended.failed) == (1, 1)
+    assert app.rows(A)[0].problem == "snoozed"
+    assert app.copies(A) == [] and A in app.mail.outside_trash()
+
+    app.mail.set_aside[search] = set()  # unsnoozed, and queued again at once
+    assert app.clean(A).done == 1
+
+
+def test_an_email_snoozed_while_the_app_was_closed_keeps_its_original(app):
+    close_at(app, 3)
+    app.mail.set_aside["in:snoozed"] = {app.mail.stored[A].thread_id}
+    app.restart()
+    assert app.done().failed == 1
+    assert app.copies(A) == [] and A in app.mail.outside_trash()
+
+
+def test_undo_leaves_a_snoozed_copy_alone(app):
+    app.clean(A)
+    app.mail.set_aside["in:snoozed"] = {app.mail.stored[A].thread_id}
+    app.runner.undo(run_id=1)
+    assert app.done().failed == 1
+    assert app.states() == {A: "cleaned"}
+    assert len(app.copies(A)) == 1
+
+
+def test_nothing_is_cleaned_until_the_app_knows_what_is_snoozed(app):
+    app.mail.set_aside_failures = [NetworkError(), Response(400)]
+    app.mail.set_aside["is:muted"] = {app.mail.stored[A].thread_id}
+    ended = app.clean(A)
+    assert (ended.done, ended.failed) == (0, 1)
+    assert app.copies(A) == [] and A in app.mail.outside_trash()
 
 
 def test_an_email_that_became_a_draft_is_a_failure(app):

@@ -108,6 +108,7 @@ If the check in step 5 fails, the app moves its copy to Trash, leaves the origin
   - signed or encrypted emails, because a change would break the signature. The index already shows them by their signature attachment.
   - drafts. Stage 3 left this open; the answer is no. A draft is unfinished, and the person can remove its attachments in Gmail.
 - **Found during a run:** the email becomes **Failed**, with a plain reason, and leaves the Queue. Failed is a new choice in the Status filter. Marking it Remove attachments again puts it back in the Queue, by itself or with Select all.
+- **Snoozed or muted,** or in a conversation that is: Failed, because the copy would be neither. The app searches for them at the start of a run and once a minute during it, for 10 units each time. For the same reason, undo leaves a copy that has been snoozed or muted since.
 - **Not a failure:** losing the network, a pause, or an expired sign-in. The run waits.
 - **Three failures in a row stop the run.** Something is probably wrong with the app or Gmail, not with the emails.
 
@@ -240,9 +241,11 @@ If a kind of email in 4 comes out wrong, the app refuses to clean that kind.
 
 **Gmail sometimes puts a copy in a new conversation,** although the app names the original's: 2 of about 28 copies. The kind of email doesn't matter: the first one went to the right conversation all three times it was added again, with or without `References`. Both times the copy's ID was the original's plus one millisecond, so the cause looks to be inside Gmail; it isn't documented. The app moves such a copy to Trash and adds another, once. If that goes wrong too, the email is Failed and can be queued again.
 
-**Notifications:** cleaning an unread Inbox email made an iPhone show a notification for the copy, for a new email and for one years old. So the app adds the copy as read, and marks it unread once it has been checked.
+**Notifications:** cleaning an unread Inbox email made an iPhone show a notification for the copy, for a new email and for one years old. So the app adds the copy as read, and marks it unread once it has been checked. With that, the phone stayed quiet.
 
-**Left before Run queue is enabled:** whether that keeps the phone quiet, and snoozed and muted emails. The owner found that the results look right (3).
+**Snoozed and muted emails (4):** the copy is neither, and undo doesn't bring it back. A snoozed email would never return to the Inbox. No app can snooze or mute through the API, so the app refuses these. They aren't labels either, but the searches `in:snoozed` and `is:muted` find them.
+
+**A reply whose Subject was changed (4)** stays in its conversation, and so does the email it answers.
 
 ## Order of work
 

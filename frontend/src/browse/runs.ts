@@ -36,7 +36,7 @@ export function endedText(ended: RunEnded): string {
     if (done) said.push(`Put back ${emails(done)}, with attachments.`);
     if (failed)
       said.push(
-        `${emails(failed)} couldn't be put back. History shows where ${failed === 1 ? "it is" : "they are"} now.`,
+        `${emails(failed)} couldn't be put back. History shows where ${failed === 1 ? "it is" : "they are"} now. An email that is snoozed or muted in Gmail can be put back once it no longer is.`,
       );
     if (left) said.push(`${emails(left)} ${left === 1 ? "was" : "were"} left.`);
     return said.join(" ") || "Nothing was put back.";

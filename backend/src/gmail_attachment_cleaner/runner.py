@@ -60,6 +60,7 @@ type End = Literal["finished", "stopped", "problem", "interrupted"]
 READ_AHEAD = 20  # emails whose text is read from Gmail in one request
 SAME_DATE = timedelta(hours=1)
 LOOK_AGAIN = 60  # seconds before deciding that a copy that isn't there was never added
+SET_ASIDE_FOR = 60  # seconds before asking again which conversations are snoozed or muted
 LATELY = 10  # seconds for which what Gmail said about an email is taken as still true
 QUICKEST = 1.5  # seconds an email takes at the most Google allows (125 units of 5,000 a minute)
 BACKOFF = (1, 2, 4, 8, 16, 32)  # seconds between tries while Gmail can't be reached, then:
@@ -156,6 +157,7 @@ class Runner:
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
         self._seen: dict[str, tuple[float, Info]] = {}  # what Gmail said lately, and when
+        self._set_aside: tuple[float, set[str]] = (0.0, set())  # snoozed or muted conversations, and when
         self._waited = 0.0  # seconds the current run has spent waiting for Google or the network
 
     # What the person can do
@@ -267,6 +269,7 @@ class Runner:
     def _begin(self, kind: RunKind, total: int) -> None:
         self._stop.clear()
         self._waited = 0.0
+        self._set_aside = (0.0, set())  # the person may have just unsnoozed one to clean it
         self.ended = None
         self.progress = RunProgress(kind, 0, 0, total, seconds_left=round(total * QUICKEST))
 
@@ -450,6 +453,8 @@ class Runner:
             if info is None or info.in_trash:
                 self._forget(message_id)  # deleted in Gmail meanwhile, so there is nothing to clean
                 return
+            if self._is_set_aside(info.thread_id):
+                raise Failure("snoozed")
             built = self._prepare(row, info, upcoming)
         except Failure as failure:
             self._save_failure(row, failure.reason)
@@ -538,6 +543,15 @@ class Runner:
             self._seen[message_id] = (time.time(), info)
         return info
 
+    def _is_set_aside(self, thread_id: str) -> bool:
+        """Whether the person snoozed or muted it. Replacing it would lose that, and a snoozed email would
+        never come back to their Inbox."""
+        when, threads = self._set_aside
+        if not 0 <= time.time() - when < SET_ASIDE_FOR:
+            threads = self.gmail.set_aside()
+            self._set_aside = (time.time(), threads)
+        return thread_id in threads
+
     def _add_copy(self, row: Cleaned, built: Built) -> None:
         copy_id = self.gmail.insert(built.raw, json.loads(row.labels), row.thread_id)
         self._advance(row, "added", copy_id=copy_id)
@@ -593,6 +607,9 @@ class Runner:
             return
         original = self._look(row.message_id)
         if _outside_trash(original):
+            if self._is_set_aside(original.thread_id):  # while the app was closed, or just now
+                self._advance(row, "rejected", reason="snoozed")
+                return
             before = set(json.loads(row.labels))
             added, removed = original.labels - before - FIXED_LABELS, before - original.labels - FIXED_LABELS
             if added or removed:  # it is unread, or the person filed it meanwhile
@@ -636,7 +653,10 @@ class Runner:
     # Putting one back
 
     def _start_undo(self, row_id: int) -> None:
-        self._advance(self._row(row_id), "undoing")
+        row = self._row(row_id)
+        if self._is_set_aside(row.thread_id):
+            raise Failure("snoozed")
+        self._advance(row, "undoing")
         self._carry_on(row_id)
 
     def _undo(self, row: Cleaned) -> None:

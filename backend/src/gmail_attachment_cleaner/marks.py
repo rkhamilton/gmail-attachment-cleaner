@@ -24,6 +24,7 @@ QUEUED: tuple[Mark, ...] = ("remove", "downsize")
 type Reason = Literal[
     "signed",  # or encrypted
     "draft",
+    "snoozed",  # or muted, which no app can do to the copy
     "nothing",  # no attachments to remove
     "changed",  # Gmail describes it differently from the index
     "date",  # its Date header isn't when Gmail says it arrived, so a copy would move
