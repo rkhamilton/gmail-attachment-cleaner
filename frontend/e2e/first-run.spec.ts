@@ -9,7 +9,7 @@ const key = JSON.stringify({
   },
 });
 
-test("first run: add the key, sign in, scan, see the totals, sign out", async ({
+test("first run: add the key, sign in, scan, see the list, sign out", async ({
   page,
 }) => {
   await page.goto("/api/session?token=e2e-token");
@@ -42,12 +42,13 @@ test("first run: add the key, sign in, scan, see the totals, sign out", async ({
   await page.screenshot({ path: "test-results/scanning.png" });
 
   await expect(
-    page.getByRole("heading", { name: "1,500 emails with attachments" }),
+    page.getByRole("heading", { name: "Emails with attachments" }),
   ).toBeVisible({
     timeout: 15_000,
   });
+  await expect(page.locator(".list-summary")).toContainText("1,500 emails");
   await expect(page.getByText(/Last checked today at/)).toBeVisible();
-  await page.screenshot({ path: "test-results/finished.png" });
+  await page.screenshot({ path: "test-results/browse-after-first-scan.png" });
 
   await page.getByRole("button", { name: "Check for new emails" }).click();
   await expect(

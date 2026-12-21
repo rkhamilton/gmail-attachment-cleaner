@@ -59,9 +59,9 @@ export function Preview({
       isOpen
       onOpenChange={(open) => !open && onClose()}
       isDismissable
-      className="preview-overlay"
+      className="react-aria-ModalOverlay preview-overlay"
     >
-      <Modal className="preview">
+      <Modal className="react-aria-Modal preview">
         <Dialog
           aria-label={`${tileName(tile)}, attachment ${index + 1} of ${count}`}
         >
@@ -90,18 +90,18 @@ export function Preview({
               {count > 1 && (
                 <>
                   <Button
-                    className="step step-previous"
+                    className="preview-step preview-previous"
                     aria-label="Previous attachment"
                     onPress={() => step(-1)}
                   >
-                    ‹
+                    <Chevron path="M15 5l-7 7 7 7" />
                   </Button>
                   <Button
-                    className="step step-next"
+                    className="preview-step preview-next"
                     aria-label="Next attachment"
                     onPress={() => step(1)}
                   >
-                    ›
+                    <Chevron path="M9 5l7 7-7 7" />
                   </Button>
                 </>
               )}
@@ -115,6 +115,24 @@ export function Preview({
         </Dialog>
       </Modal>
     </ModalOverlay>
+  );
+}
+
+function Chevron({ path }: { path: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="24"
+      height="24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={path} />
+    </svg>
   );
 }
 
