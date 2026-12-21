@@ -28,14 +28,14 @@ A person with emails in their Queue can:
 | Downsizing | Stage 5 | |
 | Permanently deleting originals from the app | Stage 6 | Until then the person can empty Trash in Gmail, or wait 30 days. |
 
-**Emails marked Downsize, until stage 5:** the run leaves them queued, and the confirmation says so. This goes away in stage 5. It is the only exception to "the Queue is exactly the work Run queue does".
+**Downsize is hidden until stage 5:** its buttons, its key and its mention in the help. So the Queue stays exactly the work Run queue does. The code behind it stays, and stage 5 turns it back on.
 
 ## Rules
 
 1. **The original goes to Trash only after its copy has been read back from Gmail and matches.** If anything is off, the original isn't touched.
 2. **The app never permanently deletes anything in this stage.** Its own copies go to Trash too when they are undone or fail the check.
 3. **What the person saw is what is removed.** The attachments removed are the ones listed on the email's row. If Gmail describes the email differently from the index, the email fails and nothing changes.
-4. **One email at a time, one request at a time,** at no more than half of Google's documented rate.
+4. **One email at a time, one request at a time,** at no faster than 5,000 of the 6,000 units a minute Google allows.
 5. **The first sign that Google is slowing the account down stops the run** and the person is told.
 
 ## Attachments are never downloaded to remove them
@@ -52,14 +52,22 @@ From Google's documentation, read on 2026-12-21 ([quotas](https://developers.goo
 
 | Limit | Google's number | What the app does |
 |---|---|---|
-| Quota units, per person per minute | 6,000 | At most 3,000 |
+| Quota units, per person per minute | 6,000 | At most 5,000 |
 | Uploading by API | "Equal to, but independent of, IMAP": 500 MB a day | At most 250 MB a day, counted across restarts |
 | Requests at once | A limit exists, no number given | One |
 | Price | Free on the standard tier | Nothing to do |
 
 The bandwidth page is written for Workspace accounts. Google publishes nothing for personal ones, so the app treats these as the most it could hope for.
 
-Each email costs 125 units:
+**Counting units.** Google publishes a fixed cost for each kind of request, and its replies don't say what a request cost, so the app keeps its own count:
+
+- Every request is counted before it is sent, at its published cost, including retries and requests that fail.
+- The limit covers any 60 seconds in a row, so it holds however Google measures its minute. A request that would go over waits just long enough.
+- Every API request goes through the one counter, including undo and checking Trash.
+- The costs are one table in the code, with a link to Google's page and the date it was read. A request with no known cost can't be sent.
+- The log records what each run used, to compare with the usage Google shows for the project in its Cloud console.
+
+Cleaning one email normally takes these, 125 units in all. That figure is used only to estimate how long a run will take:
 
 | Request | Units |
 |---|---|
@@ -68,7 +76,7 @@ Each email costs 125 units:
 | Read the copy back (`messages.get`, raw) | 60 |
 | Move the original to Trash (`messages.trash`) | 20 |
 
-So a run cleans at most 24 emails a minute: 100 in about 4 minutes, 1,000 in about 42. The confirmation and the progress show the time.
+So a run cleans at most 40 emails a minute, and 1,000 take at least 25 minutes. Sending one request at a time may make it slower. The confirmation and the progress show the time.
 
 **When Google pushes back:**
 
@@ -128,16 +136,14 @@ This replaces the dry run. The Queue already lists every email a run would chang
 > - The original emails, with their attachments, go to Gmail's Trash. Gmail deletes them for good after 30 days. Until then you can undo.
 > - **Attachments aren't saved to this computer.** Open any you want to keep first.
 > - This frees about 1.8 GB, once the originals are deleted from Trash.
-> - It takes about 9 minutes. You can keep using the app, or stop at any time.
+> - It takes about 6 minutes. You can keep using the app, or stop at any time.
 >
 > Cancel · Start
-
-If emails marked Downsize are queued: "14 emails marked Downsize stay in the Queue. Downsizing isn't ready yet."
 
 ### While it runs
 
 - The run covers the emails queued when Start was pressed. Emails marked meanwhile wait for the next run, and those in the run can't be marked.
-- The Queue banner shows progress: "Cleaned 38 of 212. About 7 minutes left.", with **Stop**. A thin progress line under the header shows on every page.
+- The Queue banner shows progress: "Cleaned 38 of 212. About 5 minutes left.", with **Stop**. A thin progress line under the header shows on every page.
 - Emails leave the Queue as they finish.
 - **Stop** finishes the email in progress and leaves the rest queued. Running the Queue again carries on, so there is no separate pause and resume.
 - Scans and runs take turns, so neither sees the other's half-finished work. A run also pauses filling in thumbnails ahead.
