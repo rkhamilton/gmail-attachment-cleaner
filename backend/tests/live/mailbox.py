@@ -4,6 +4,7 @@
     uv run python -m tests.live.mailbox change    # add, delete, relabel and mark some of them
     uv run python -m tests.live.mailbox check     # compare the app's index with what was added
     uv run python -m tests.live.mailbox clear     # delete every message the tool added
+    uv run python -m tests.live.mailbox throttled # is Gmail throttling IMAP for the account? (one NOOP)
 
 Run from backend/. It uses the app's own sign-in, so first sign in to the app with the test account. The
 test account's address goes in scratch/test-mailbox/config.json as {"address": "..."}, and the tool stops
@@ -18,6 +19,7 @@ import random
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -31,7 +33,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from gmail_attachment_cleaner.database import Message, open_database
 from gmail_attachment_cleaner.google import Key, RealGoogle
-from gmail_attachment_cleaner.imap import ImapMailbox
+from gmail_attachment_cleaner.imap import HOST, TIMEOUT, ImapMailbox, _Imap
 from gmail_attachment_cleaner.storage import Storage, default_data_dir
 
 PRIVATE = Path(__file__).resolve().parents[3] / "scratch" / "test-mailbox"
@@ -669,12 +671,29 @@ def check() -> None:
     sys.exit(1 if problems else 0)
 
 
+def throttled() -> None:
+    """Whether Gmail is throttling IMAP for the test account, using as little IMAP as possible: one NOOP."""
+    address = test_address()
+    storage = Storage(default_data_dir())
+    key = Key.parse(storage.key_file(address).read_bytes())
+    token = RealGoogle().access_token(key, storage.refresh_token(address))
+    imap = _Imap(HOST, timeout=TIMEOUT)
+    imap.authenticate("XOAUTH2", lambda _: f"user={address}\x01auth=Bearer {token}\x01\x01".encode())
+    start = time.perf_counter()
+    imap.noop()
+    took = time.perf_counter() - start
+    imap.logout()
+    print(f"{'Throttled' if imap.throttled else 'Not throttled'}: one NOOP took {took:.1f} s.")
+    sys.exit(1 if imap.throttled else 0)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("command", choices=["fill", "change", "check", "clear"])
-    {"fill": fill, "change": change, "check": check, "clear": clear}[parser.parse_args().command]()
+    commands = {"fill": fill, "change": change, "check": check, "clear": clear, "throttled": throttled}
+    parser.add_argument("command", choices=list(commands))
+    commands[parser.parse_args().command]()
 
 
 if __name__ == "__main__":

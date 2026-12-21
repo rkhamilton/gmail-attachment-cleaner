@@ -101,7 +101,7 @@ The app-data folder comes from `platformdirs` (on macOS, `~/Library/Application 
 - Run `npm` commands through the pinned Node: `fnm exec --using=frontend/.node-version -- npm …`, or set up fnm in the shell so it switches on entering the folder.
 - **Hot reload:** run `uv run --project backend start --dev`, then `npm run dev` in `frontend/`. The dev server on port 5173 passes API calls to the backend on port 8765.
 - **Database changes:** edit `database.py`, then `uv run alembic revision --autogenerate -m "…"` in `backend/`. A test checks that the migrations build exactly the tables the code expects.
-- **The test Gmail account:** `backend/tests/live/mailbox.py` fills it with realistic messages, changes them, compares the app's index with them, and deletes them. It uses the app's own sign-in, so sign in to the app with the test account first, and it stops unless the signed-in account is the one in `scratch/test-mailbox/config.json`. Run it from `backend/` as `uv run python -m tests.live.mailbox fill|change|check|clear`.
+- **The test Gmail account:** `backend/tests/live/mailbox.py` fills it with realistic messages, changes them, compares the app's index with them, and deletes them. It uses the app's own sign-in, so sign in to the app with the test account first, and it stops unless the signed-in account is the one in `scratch/test-mailbox/config.json`. Run it from `backend/` as `uv run python -m tests.live.mailbox fill|change|check|clear|throttled`. `throttled` sends one NOOP to see whether Gmail is throttling the account.
 
 ## To check early
 
