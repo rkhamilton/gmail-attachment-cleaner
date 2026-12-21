@@ -77,7 +77,12 @@ def main() -> None:
     )
     broadcaster = Broadcaster()
     core = Core(storage, RealGoogle(), ImapMailbox, notify=broadcaster.notify)
-    server = uvicorn.Server(uvicorn.Config(create_app(core, config, broadcaster), log_level="warning"))
+    # An open page keeps its event stream open forever, so stopping must not wait for it to close.
+    server = uvicorn.Server(
+        uvicorn.Config(
+            create_app(core, config, broadcaster), log_level="warning", timeout_graceful_shutdown=2
+        )
+    )
 
     write_private(
         storage.running_file, json.dumps({"port": port, "token": token, "pid": os.getpid()}).encode()
