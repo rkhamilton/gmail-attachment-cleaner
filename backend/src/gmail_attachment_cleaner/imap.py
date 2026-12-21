@@ -52,6 +52,13 @@ class TextPart:
 
 
 @dataclass
+class Recipient:
+    field: str  # "to", "cc" or "bcc" (Bcc is known only in the sender's own copy)
+    name: str
+    address: str
+
+
+@dataclass
 class MessageDetails:
     uid: int
     id: str  # the Gmail API message ID
@@ -65,6 +72,7 @@ class MessageDetails:
     read: bool
     attachments: list[Attachment] = field(default_factory=list)
     text_parts: list[TextPart] = field(default_factory=list)
+    recipients: list[Recipient] = field(default_factory=list)
 
 
 @dataclass
@@ -291,7 +299,6 @@ def parse_details(response: bytes) -> MessageDetails:
     values = _values(response)
     envelope = values[b"ENVELOPE"]
     sender = (envelope[2] or envelope[3] or [[None] * 4])[0]
-    mailbox, host = _text(sender[2]), _text(sender[3])
     state = _label_state(values)
     parts = list(_parts(values[b"BODYSTRUCTURE"], ""))
     return MessageDetails(
@@ -302,14 +309,27 @@ def parse_details(response: bytes) -> MessageDetails:
             UTC
         ),
         sender_name=_text(sender[0]),
-        sender_address=f"{mailbox}@{host}" if host else mailbox,
+        sender_address=_address(sender),
         subject=_text(envelope[1]),
         size=int(values[b"RFC822.SIZE"]),
         labels=state.labels,
         read=state.read,
         attachments=[part for part in parts if isinstance(part, Attachment)],
         text_parts=[part for part in parts if isinstance(part, TextPart)],
+        recipients=[
+            Recipient(name, _text(address[0]), _address(address))
+            for name, index in (("to", 5), ("cc", 6), ("bcc", 7))
+            for address in envelope[index] or []
+            # Group syntax ("Team: a, b;") brackets its members with entries that have no host.
+            if address[3] is not None
+        ],
     )
+
+
+def _address(address: list) -> str:
+    """An envelope address (name, route, mailbox, host) as mailbox@host."""
+    mailbox, host = _text(address[2]), _text(address[3])
+    return f"{mailbox}@{host}" if host else mailbox
 
 
 def _parts(body: list, section: str):

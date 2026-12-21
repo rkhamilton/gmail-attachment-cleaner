@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from alembic import command
 from alembic.config import Config
@@ -34,18 +35,52 @@ class Message(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True)  # the Gmail API message ID
     uid: Mapped[int] = mapped_column(unique=True)  # the IMAP UID in All Mail
     thread_id: Mapped[str] = mapped_column(index=True)
-    date: Mapped[datetime]
+    date: Mapped[datetime] = mapped_column(index=True)
     sender_name: Mapped[str]
-    sender_address: Mapped[str]
+    sender_address: Mapped[str] = mapped_column(index=True)
     subject: Mapped[str]
-    size: Mapped[int]
+    size: Mapped[int] = mapped_column(index=True)
     read: Mapped[bool]
+    # The start of the message's text, once fetched from Gmail: "" if it has none, None until fetched.
+    text_start: Mapped[str | None]
 
     attachments: Mapped[list[Attachment]] = relationship(
-        back_populates="message", cascade="all, delete-orphan", passive_deletes=True
+        back_populates="message", cascade="all, delete-orphan", passive_deletes=True, order_by="Attachment.id"
     )
     labels: Mapped[list[MessageLabel]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
     text_parts: Mapped[list[TextPart]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
+    recipients: Mapped[list[Recipient]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True, order_by="Recipient.position"
+    )
+
+
+type Kind = Literal["picture", "video", "document", "other"]
+
+_PICTURES = {"jpg", "jpeg", "png", "gif", "heic", "heif", "webp", "bmp", "tif", "tiff"}
+_VIDEOS = {"mp4", "mov", "m4v", "avi", "mkv", "3gp", "webm", "wmv", "mpg", "mpeg"}
+_DOCUMENTS = {
+    *("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf"),
+    *("txt", "csv", "pages", "numbers", "key"),
+}
+_DOCUMENT_TYPES = ("application/pdf", "application/msword", "application/rtf", "text/")
+_DOCUMENT_PREFIXES = ("application/vnd.openxmlformats-officedocument.", "application/vnd.ms-")
+
+
+def kind_of(content_type: str, name: str) -> Kind:
+    """What sort of file an attachment is, for the File type filter and its tile."""
+    extension = name.rpartition(".")[2].lower() if "." in name else ""
+    if content_type.startswith("image/") or extension in _PICTURES:
+        return "picture"
+    if content_type.startswith("video/") or extension in _VIDEOS:
+        return "video"
+    if (
+        content_type.startswith(_DOCUMENT_TYPES)
+        or content_type.startswith(_DOCUMENT_PREFIXES)
+        or content_type.startswith("application/vnd.oasis.opendocument.")
+        or extension in _DOCUMENTS
+    ):
+        return "document"
+    return "other"
 
 
 class Attachment(Base):
@@ -56,11 +91,26 @@ class Attachment(Base):
     part: Mapped[str]  # the IMAP part number
     name: Mapped[str]
     content_type: Mapped[str]
+    kind: Mapped[str]  # see kind_of
     size: Mapped[int]
     inline: Mapped[bool]
     encoding: Mapped[str]  # Content-Transfer-Encoding, needed to unpack a download
+    # "ready" once a thumbnail is saved, "none" if one can't be made without the whole file, None until tried.
+    thumbnail: Mapped[str | None]
 
     message: Mapped[Message] = relationship(back_populates="attachments")
+
+
+class Recipient(Base):
+    """Who a message went to, so sent emails can show and be found by their recipients."""
+
+    __tablename__ = "recipients"
+
+    message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(primary_key=True)
+    field: Mapped[str]  # "to", "cc" or "bcc"
+    name: Mapped[str]
+    address: Mapped[str] = mapped_column(index=True)
 
 
 class TextPart(Base):
@@ -81,7 +131,26 @@ class MessageLabel(Base):
     __tablename__ = "message_labels"
 
     message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True)
-    label: Mapped[str] = mapped_column(primary_key=True)
+    label: Mapped[str] = mapped_column(primary_key=True, index=True)
+
+
+class SavedView(Base):
+    """A named set of filters the person saved."""
+
+    __tablename__ = "saved_views"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    filters: Mapped[str]  # JSON
+
+
+class Remembered(Base):
+    """Where the person was in the interface (filters, sort, place in the list), as JSON by name."""
+
+    __tablename__ = "remembered"
+
+    key: Mapped[str] = mapped_column(primary_key=True)
+    value: Mapped[str]
 
 
 class Scan(Base):

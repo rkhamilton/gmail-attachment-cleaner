@@ -43,6 +43,21 @@ def test_message_details_are_read_in_the_form_the_app_uses():
     assert message.labels == ["\\Inbox", "Family"]
 
 
+def test_recipients_are_kept_from_the_envelope():
+    envelope = (
+        b'("date" "s" (("Me" NIL "me" "example.com")) NIL NIL '
+        b'(("Pat Doe" NIL "pat" "example.com") (NIL NIL "team" NIL) (NIL NIL "sam" "example.org") (NIL NIL NIL NIL)) '
+        b'(("=?UTF-8?Q?Ren=C3=A9?=" NIL "rene" "example.fr")) ((NIL NIL "boss" "example.com")) NIL NIL)'
+    )
+    message = parse_details(response(TEXT).replace(ENVELOPE, envelope))
+    assert [(r.field, r.name, r.address) for r in message.recipients] == [
+        ("to", "Pat Doe", "pat@example.com"),
+        ("to", "", "sam@example.org"),  # the group "team" around it is left out
+        ("cc", "René", "rene@example.fr"),
+        ("bcc", "", "boss@example.com"),
+    ]
+
+
 def test_read_state_comes_from_the_seen_flag():
     assert parse_details(response(TEXT, rb"\Seen")).read
     assert not parse_details(response(TEXT)).read
