@@ -1,0 +1,228 @@
+import imaplib
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from gmail_attachment_cleaner import scan
+from gmail_attachment_cleaner.database import Message
+from gmail_attachment_cleaner.google import SignInExpired
+from gmail_attachment_cleaner.imap import AllMailHidden
+from gmail_attachment_cleaner.scan import Scanner, totals
+
+from .conftest import wait_for
+from .fakes import FakeGmail, message
+
+
+class Run:
+    """A scanner wired to a fake Gmail, recording what the interface would see."""
+
+    def __init__(self, engine, gmail: FakeGmail):
+        self.gmail = gmail
+        self.phases: list[str] = []
+        self.expired = False
+        self.scanner = Scanner(engine, gmail.open, self._changed, self._expired)
+
+    def _changed(self):
+        if self.scanner.progress:
+            self.phases.append(self.scanner.progress.phase)
+
+    def _expired(self):
+        self.expired = True
+
+    def scan(self):
+        """Run a scan to the end."""
+        self.scanner.start()
+        self.scanner._thread.join(timeout=5)
+        assert not self.scanner.running
+
+
+def index(engine) -> dict[int, Message]:
+    with Session(engine) as session:
+        messages = session.scalars(
+            select(Message).options(selectinload(Message.labels), selectinload(Message.attachments))
+        )
+        return {m.uid: m for m in messages}
+
+
+def test_first_scan_indexes_every_message_with_its_details(engine):
+    gmail = FakeGmail(
+        [message(1, labels=["\\Inbox", "Family"], read=True), message(2, attachments=2, size=4000)]
+    )
+    Run(engine, gmail).scan()
+
+    saved = index(engine)
+    assert set(saved) == {1, 2}
+    assert sorted(label.label for label in saved[1].labels) == ["Family", "\\Inbox"]
+    assert saved[1].read and not saved[2].read
+    assert [(a.name, a.size) for a in saved[2].attachments] == [("file0.jpg", 2000), ("file1.jpg", 2000)]
+    result = totals(engine)
+    assert (result.messages, result.attachment_bytes) == (2, 500 + 4000)
+    assert result.last_checked is not None
+
+
+@pytest.fixture
+def batch_of_500(monkeypatch):
+    monkeypatch.setattr(scan, "BATCH", 500)
+
+
+def test_progress_counts_up_to_the_total_newest_first(engine, batch_of_500):
+    gmail = FakeGmail([message(uid) for uid in range(1, 1201)])
+    run = Run(engine, gmail)
+    progress = []
+    run.scanner.on_change = lambda: progress.append(run.scanner.progress)
+    run.scan()
+    checking = [(p.checked, p.total) for p in progress if p and p.phase == "checking"]
+    assert checking == [(0, 1200), (200, 1200), (700, 1200), (1200, 1200)]
+    assert gmail.fetched[:200] == list(range(1001, 1201))
+    assert progress[-1] is None  # finished
+
+
+def test_rescan_fetches_only_new_messages_and_asks_only_for_changed_labels(engine):
+    gmail = FakeGmail([message(1), message(2), message(3)])
+    run = Run(engine, gmail)
+    run.scan()
+
+    gmail.fetched.clear()
+    gmail.messages[4] = message(4)
+    del gmail.messages[2]
+    gmail.relabel(3, ["Work"], read=True)
+    run.scan()
+
+    saved = index(engine)
+    assert gmail.fetched == [4]
+    assert gmail.label_requests == 0
+    assert set(saved) == {1, 3, 4}
+    assert [label.label for label in saved[3].labels] == ["Work"]
+    assert saved[3].read
+
+
+def test_without_modification_sequences_rescan_refreshes_every_known_message(engine):
+    gmail = FakeGmail([message(1), message(2)])
+    gmail.condstore = False
+    run = Run(engine, gmail)
+    run.scan()
+    gmail.relabel(2, ["Work"], read=True)
+    run.scan()
+
+    assert gmail.label_requests == 1
+    assert [label.label for label in index(engine)[2].labels] == ["Work"]
+
+
+def test_interrupted_scan_carries_on_where_it_stopped(engine, batch_of_500):
+    gmail = FakeGmail([message(uid) for uid in range(1, 1201)])
+    first = Run(engine, gmail)
+    gmail.on_fetch = first.scanner._cancel.set  # the app stops after the first batch arrives
+    first.scan()
+    assert len(index(engine)) == 200
+    assert totals(engine).last_checked is None
+
+    gmail.relabel(1100, ["Work"], read=True)  # changed after it was indexed
+    gmail.on_fetch, fetched_before = (lambda: None), len(gmail.fetched)
+    Run(engine, gmail).scan()
+    assert len(gmail.fetched) - fetched_before == 1000
+    assert len(index(engine)) == 1200
+    assert [label.label for label in index(engine)[1100].labels] == ["Work"]
+    assert totals(engine).last_checked is not None
+
+
+def test_slowing_down_by_gmail_is_reported(engine):
+    gmail = FakeGmail([message(1)])
+    gmail.throttled = True
+    run = Run(engine, gmail)
+    progress = []
+    run.scanner.on_change = lambda: progress.append(run.scanner.progress)
+    run.scan()
+    checking = [p for p in progress if p and p.phase == "checking"]
+    assert checking and all(p.throttled for p in checking)
+
+
+def test_renumbered_folder_starts_the_index_again(engine):
+    gmail = FakeGmail([message(1), message(2)], uidvalidity=1)
+    run = Run(engine, gmail)
+    run.scan()
+
+    gmail.uidvalidity = 2
+    gmail.messages = {uid + 10: m for uid, m in ((uid, message(uid + 10)) for uid in (1, 2))}
+    gmail.fetched.clear()
+    run.scan()
+    assert set(index(engine)) == {11, 12}
+    assert sorted(gmail.fetched) == [11, 12]
+
+
+def test_message_without_attachment_parts_is_kept_but_not_counted(engine):
+    gmail = FakeGmail([message(1), message(2, attachments=0)])
+    run = Run(engine, gmail)
+    run.scan()
+    assert set(index(engine)) == {1, 2}
+    assert totals(engine).messages == 1
+
+    gmail.fetched.clear()
+    run.scan()
+    assert gmail.fetched == []
+
+
+@pytest.mark.parametrize("error", [OSError("connection reset"), imaplib.IMAP4.abort("socket error")])
+def test_brief_network_failure_is_retried_quietly(engine, error):
+    gmail = FakeGmail([message(1)])
+    gmail.failures = [error, error]
+    run = Run(engine, gmail)
+    run.scan()
+    assert set(index(engine)) == {1}
+    assert "offline" not in run.phases
+
+
+def test_long_network_failure_says_so_and_tries_again_on_request(engine):
+    gmail = FakeGmail([message(1)])
+    gmail.failures = [OSError("no network")] * 4
+    run = Run(engine, gmail)
+    run.scanner.start()
+    wait_for(lambda: run.scanner.progress and run.scanner.progress.phase == "offline")
+    assert run.scanner.progress.retry_at is not None
+
+    run.scanner.start()  # "Try now"
+    run.scanner._thread.join(timeout=5)
+    assert set(index(engine)) == {1}
+
+
+def test_hidden_all_mail_folder_waits_for_the_person_to_fix_it(engine):
+    gmail = FakeGmail([message(1)])
+    gmail.failures = [AllMailHidden()]
+    run = Run(engine, gmail)
+    run.scanner.start()
+    wait_for(lambda: run.scanner.progress and run.scanner.progress.phase == "all_mail_hidden")
+
+    run.scanner.start()  # "Try again"
+    run.scanner._thread.join(timeout=5)
+    assert set(index(engine)) == {1}
+
+
+def test_unexpected_error_shows_failed_and_can_be_tried_again(engine):
+    gmail = FakeGmail([message(1)])
+    gmail.failures = [ValueError("could not parse")]
+    run = Run(engine, gmail)
+    run.scanner.start()
+    wait_for(lambda: run.scanner.progress and run.scanner.progress.phase == "failed")
+
+    run.scanner.start()
+    run.scanner._thread.join(timeout=5)
+    assert set(index(engine)) == {1}
+
+
+def test_withdrawn_sign_in_ends_the_scan_and_reports_it(engine):
+    gmail = FakeGmail([message(1)])
+    gmail.failures = [SignInExpired()]
+    run = Run(engine, gmail)
+    run.scan()
+    assert run.expired
+    assert run.scanner.progress is None
+
+
+def test_stopping_ends_a_scan_that_is_waiting(engine):
+    gmail = FakeGmail([message(1)])
+    gmail.failures = [AllMailHidden()]
+    run = Run(engine, gmail)
+    run.scanner.start()
+    wait_for(lambda: run.scanner.progress and run.scanner.progress.phase == "all_mail_hidden")
+    run.scanner.stop()
+    assert not run.scanner.running

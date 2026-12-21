@@ -1,0 +1,71 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from gmail_attachment_cleaner.core import Core
+from gmail_attachment_cleaner.server import Broadcaster, ServerConfig, create_app
+from gmail_attachment_cleaner.storage import Storage
+
+from .fakes import KEY_FILE, FakeGmail, FakeGoogle, FakeSavedSignIns
+
+PORT = 8765
+TOKEN = "secret-token"
+ORIGIN = f"http://127.0.0.1:{PORT}"
+
+
+@pytest.fixture
+def client(tmp_path):
+    core = Core(Storage(tmp_path), FakeGoogle(), FakeSavedSignIns(), FakeGmail().open)
+    app = create_app(core, ServerConfig(port=PORT, token=TOKEN), Broadcaster())
+    with TestClient(app, base_url=ORIGIN) as client:
+        yield client
+
+
+def open_session(client):
+    response = client.get(f"/api/session?token={TOKEN}", follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
+
+
+def test_health_needs_no_session(client):
+    assert client.get("/api/health").json()["app"] == "Gmail Attachment Cleaner"
+
+
+def test_other_host_names_are_refused(client):
+    # A website that points its own name at 127.0.0.1 sends its own name as the host.
+    assert client.get("/api/health", headers={"host": f"evil.example:{PORT}"}).status_code == 403
+
+
+def test_api_needs_the_session_from_the_start_command(client):
+    assert client.get("/api/state").status_code == 401
+    client.get("/api/session?token=wrong", follow_redirects=False)
+    assert client.get("/api/state").status_code == 401
+    open_session(client)
+    assert client.get("/api/state").json()["view"] == "setup"
+
+
+def test_changes_must_come_from_the_apps_own_page(client):
+    open_session(client)
+    files = {"file": ("client_secret.json", KEY_FILE, "application/json")}
+    assert client.post("/api/key", files=files).status_code == 403
+    assert client.post("/api/key", files=files, headers={"origin": "https://evil.example"}).status_code == 403
+    assert client.post("/api/key", files=files, headers={"origin": ORIGIN}).json() == {"problem": None}
+
+
+def test_wrong_key_file_reports_the_problem(client):
+    open_session(client)
+    files = {"file": ("photo.jpg", b"\xff\xd8", "image/jpeg")}
+    assert client.post("/api/key", files=files, headers={"origin": ORIGIN}).json() == {"problem": "not_a_key"}
+
+
+def test_sign_in_goes_to_google_and_comes_back(client):
+    open_session(client)
+    client.post(
+        "/api/key", files={"file": ("k.json", KEY_FILE, "application/json")}, headers={"origin": ORIGIN}
+    )
+    response = client.get("/api/sign-in", follow_redirects=False)
+    assert response.headers["location"].startswith("https://accounts.example/auth")
+    assert f"redirect_uri=http://127.0.0.1:{PORT}/oauth/callback" in response.headers["location"]
+
+
+def test_sign_in_callback_needs_a_state_the_app_issued(client):
+    assert client.get("/oauth/callback?state=made-up&code=c", follow_redirects=False).status_code == 400

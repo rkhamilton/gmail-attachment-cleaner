@@ -2,7 +2,7 @@
 
 Free up Google storage by removing or shrinking old email attachments, while keeping the emails themselves.
 
-> **Status: in development.** The app isn't ready to use yet. The Google setup steps below have been tried and work, and the rest will be filled in as the app is built.
+> **Status: in development.** The app isn't ready to use yet. So far it can sign in and count your emails with attachments, but it can't clean anything. The Google setup steps below have been tried and work. The install steps have been tried only on a Mac.
 
 ## What it will do
 
@@ -27,12 +27,39 @@ The app needs its own key to your Gmail, called an OAuth client. You create it o
 
 ### 2. Install and start the app
 
-Not available yet.
+The app needs three free tools: **git** (to download the app), **uv** and **fnm** (to set up what the app runs on). Type these commands in Terminal on a Mac, or PowerShell on Windows.
+
+1. Install the tools, skipping any you already have:
+
+   | Tool | Mac | Windows |
+   |---|---|---|
+   | git | `xcode-select --install` | `winget install --id Git.Git -e` |
+   | uv | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
+   | fnm | `curl -fsSL https://fnm.vercel.app/install \| bash` | `winget install Schniz.fnm` |
+
+   Then close the window and open a new one, so it finds the new tools.
+2. Download the app: `git clone` followed by this repository's address. This makes a folder called `gmail-attachment-cleaner`.
+3. Go into that folder (`cd gmail-attachment-cleaner`) and start the app:
+
+   ```
+   uv run --project backend start
+   ```
+
+   The first time takes a few minutes while it sets itself up. Then the app opens in your web browser.
+4. Keep the window open while you use the app. To stop the app, press Ctrl+C in that window. To start it again later, run the same command in the same folder. If the app is already running, the command just opens it in the browser again.
 
 ### 3. Sign in
 
-Not available yet.
+The app's setup page walks you through this:
+
+1. **Add your Google key:** click **Choose file** and pick the file you downloaded in part 1. Its name starts with `client_secret`.
+2. **Sign in to Google:** click **Sign in with Google** and sign in with the Gmail account you want to clean up. Google asks to let the app read, change and delete your email. Allow all of it: the app needs this to clean up attachments, and it changes nothing until you choose to.
+3. The app then finds your emails with attachments. This takes a few minutes for a large mailbox. If the app is closed partway, it carries on next time.
+
+If Google signs the app out later, the app shows a **Sign in again** button. Nothing is lost.
 
 ## For AI assistants
+
+To help someone set up the app, follow the steps above one at a time, and tell them exactly what to click. The app keeps its data and a log file (`logs/app.log`) in the system's app-data folder: on a Mac, `~/Library/Application Support/Gmail Attachment Cleaner`.
 
 To work on the code, read [CLAUDE.md](CLAUDE.md) and the [roadmap](docs/roadmap.md).

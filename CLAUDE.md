@@ -9,6 +9,7 @@ This file is for developing the app. If the user wants to install or use it, fol
 - The app runs on localhost only. No data leaves the machine except calls to Google's APIs.
 - Never commit OAuth client files, tokens, or anything from a real mailbox (messages, attachments, the local index).
 - Never run code that changes a real Gmail account without the user's explicit approval.
+- The spare test Gmail account may be changed freely during development. Every developer tool or test that writes to Gmail first checks that it is signed in to the test account, and stops if it isn't.
 - The app must work on macOS and Windows.
 - Text in the app is for non-technical people: plain words, no jargon.
 

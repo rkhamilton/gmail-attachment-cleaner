@@ -1,0 +1,104 @@
+"""Each account's local index: one SQLite database per account."""
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import BigInteger, DateTime, Engine, ForeignKey, String, TypeDecorator, create_engine, event
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+MIGRATIONS = Path(__file__).parent / "migrations"
+
+
+class UtcDateTime(TypeDecorator):
+    """A time in UTC. SQLite has no time zones, so the zone is removed going in and added coming out."""
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        return value.astimezone(UTC).replace(tzinfo=None) if value is not None else None
+
+    def process_result_value(self, value, dialect):
+        return value.replace(tzinfo=UTC) if value is not None else None
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {datetime: UtcDateTime}
+
+
+class Message(Base):
+    __tablename__ = "messages"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # the Gmail API message ID
+    uid: Mapped[int] = mapped_column(unique=True)  # the IMAP UID in All Mail
+    thread_id: Mapped[str] = mapped_column(index=True)
+    date: Mapped[datetime]
+    sender_name: Mapped[str]
+    sender_address: Mapped[str]
+    subject: Mapped[str]
+    size: Mapped[int]
+    read: Mapped[bool]
+
+    attachments: Mapped[list[Attachment]] = relationship(
+        back_populates="message", cascade="all, delete-orphan", passive_deletes=True
+    )
+    labels: Mapped[list[MessageLabel]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
+
+
+class Attachment(Base):
+    __tablename__ = "attachments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), index=True)
+    part: Mapped[str]  # the IMAP part number
+    name: Mapped[str]
+    content_type: Mapped[str]
+    size: Mapped[int]
+    inline: Mapped[bool]
+
+    message: Mapped[Message] = relationship(back_populates="attachments")
+
+
+class MessageLabel(Base):
+    __tablename__ = "message_labels"
+
+    message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True)
+    label: Mapped[str] = mapped_column(primary_key=True)
+
+
+class Scan(Base):
+    __tablename__ = "scans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    started_at: Mapped[datetime]
+    finished_at: Mapped[datetime | None]
+    uidvalidity: Mapped[int]
+    # All Mail's HIGHESTMODSEQ when the scan started, so the next scan can ask only for what changed since.
+    highest_modseq: Mapped[int | None] = mapped_column(BigInteger)
+
+
+def open_database(path: Path) -> Engine:
+    """Open an account's database, creating it or bringing its structure up to date."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    engine = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
+
+    @event.listens_for(engine, "connect")
+    def _configure(connection, _record):
+        cursor = connection.cursor()
+        # WAL lets the interface read while a scan writes.
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    migrate(engine)
+    return engine
+
+
+def migrate(engine: Engine) -> None:
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS))
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "head")

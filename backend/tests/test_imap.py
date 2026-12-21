@@ -1,0 +1,146 @@
+from datetime import UTC, datetime
+
+import pytest
+
+from gmail_attachment_cleaner.imap import _responses, batches, decode_label, parse, parse_details, uid_set
+
+ENVELOPE = (
+    b'("Sat, 14 Jul 2012 16:30:00 +0000" "=?UTF-8?Q?Caf=C3=A9?=" (("Pat Doe" NIL "pat" "example.com")) '
+    b'NIL NIL ((NIL NIL "me" "example.com")) NIL NIL NIL "<one@example.com>")'
+)
+TEXT = b'("TEXT" "PLAIN" ("CHARSET" "UTF-8") NIL NIL "7BIT" 10 1 NIL NIL NIL)'
+HTML = b'("TEXT" "HTML" ("CHARSET" "UTF-8") NIL NIL "7BIT" 20 1 NIL NIL NIL)'
+PHOTO = b'("IMAGE" "JPEG" ("NAME" "a (1).jpg") NIL NIL "BASE64" 7800 NIL ("ATTACHMENT" ("FILENAME" "a (1).jpg")) NIL)'
+INLINE_PHOTO = b'("IMAGE" "PNG" ("NAME" "logo.png") "<logo@x>" NIL "BASE64" 780 NIL ("INLINE" ("FILENAME" "logo.png")) NIL)'
+
+
+def response(structure, flags=b"", labels=b'"\\\\Inbox" Family'):
+    return (
+        b"1 (UID 7 X-GM-MSGID 1278455344230334865 X-GM-THRID 255 X-GM-LABELS (" + labels + b") "
+        b"FLAGS (" + flags + b') INTERNALDATE "14-Jul-2012 18:30:00 +0200" RFC822.SIZE 9000 '
+        b"ENVELOPE " + ENVELOPE + b" BODYSTRUCTURE " + structure + b")"
+    )
+
+
+def attachments(structure):
+    return parse_details(response(structure)).attachments
+
+
+def mixed(*parts):
+    return b"(" + b"".join(parts) + b' "MIXED" ("BOUNDARY" "B") NIL NIL)'
+
+
+def test_message_details_are_read_in_the_form_the_app_uses():
+    message = parse_details(response(TEXT))
+    # 1278455344230334865 is the example in Google's IMAP documentation.
+    assert message.id == f"{1278455344230334865:x}"
+    assert message.thread_id == "ff"
+    assert message.uid == 7
+    assert message.date == datetime(2012, 7, 14, 16, 30, tzinfo=UTC)
+    assert (message.sender_name, message.sender_address) == ("Pat Doe", "pat@example.com")
+    assert message.subject == "Café"
+    assert message.size == 9000
+    assert message.labels == ["\\Inbox", "Family"]
+
+
+def test_read_state_comes_from_the_seen_flag():
+    assert parse_details(response(TEXT, rb"\Seen")).read
+    assert not parse_details(response(TEXT)).read
+
+
+def test_label_names_outside_ascii_are_decoded():
+    # Gmail sends these in modified UTF-7.
+    assert decode_label(b"Fam&AOk-lie") == "Famélie"
+    assert decode_label(b"&ZeVnLIqe-") == "日本語"
+    assert decode_label(b"Tom &- Jerry") == "Tom & Jerry"
+
+
+def test_nested_attachment_gets_its_imap_part_number():
+    alternative = b"(" + TEXT + HTML + b' "ALTERNATIVE" ("BOUNDARY" "A") NIL NIL)'
+    [photo] = attachments(mixed(alternative, PHOTO))
+    assert (photo.part, photo.name, photo.content_type) == ("2", "a (1).jpg", "image/jpeg")
+
+
+def test_base64_size_is_converted_to_the_real_size():
+    # 7,800 encoded bytes are 100 lines of 78, each holding 57 bytes.
+    [photo] = attachments(mixed(TEXT, PHOTO))
+    assert photo.size == 5700
+
+
+def test_message_that_is_only_a_photo_uses_part_one():
+    assert attachments(PHOTO)[0].part == "1"
+
+
+def test_message_text_is_not_an_attachment():
+    assert attachments(TEXT) == []
+
+
+def test_picture_shown_inside_the_text_counts_as_an_inline_attachment():
+    related = b"(" + HTML + INLINE_PHOTO + b' "RELATED" ("BOUNDARY" "R") NIL NIL)'
+    logo, photo = attachments(mixed(related, PHOTO))
+    assert (logo.part, logo.name, logo.inline) == ("1.2", "logo.png", True)
+    assert not photo.inline
+
+
+def test_named_text_file_is_an_attachment():
+    notes = b'("TEXT" "PLAIN" ("CHARSET" "UTF-8" "NAME" "notes.txt") NIL NIL "7BIT" 10 1 NIL NIL NIL)'
+    [file] = attachments(mixed(TEXT, notes))
+    assert file.name == "notes.txt"
+
+
+def test_forwarded_email_counts_as_one_attachment():
+    forwarded = (
+        b'("MESSAGE" "RFC822" NIL NIL NIL "7BIT" 5000 ' + ENVELOPE + b" " + mixed(TEXT, PHOTO) + b" 80 NIL "
+        b'("ATTACHMENT" ("FILENAME" "Fwd.eml")) NIL)'
+    )
+    [email] = attachments(mixed(TEXT, forwarded))
+    assert (email.part, email.name, email.content_type, email.size) == (
+        "2",
+        "Fwd.eml",
+        "message/rfc822",
+        5000,
+    )
+
+
+def test_attachment_without_a_name_is_kept():
+    unnamed = b'("APPLICATION" "OCTET-STREAM" NIL NIL NIL "BASE64" 78 NIL NIL NIL)'
+    [file] = attachments(mixed(TEXT, unnamed))
+    assert (file.name, file.size) == ("", 57)
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        b'("FILENAME*" "UTF-8\'\'R%C3%A9sum%C3%A9.pdf")',
+        b'("FILENAME*0*" "UTF-8\'\'R%C3%A9" "FILENAME*1*" "sum%C3%A9.pdf")',
+        b'("FILENAME" "=?UTF-8?Q?R=C3=A9sum=C3=A9=2Epdf?=")',
+    ],
+)
+def test_accented_file_names_are_decoded(parameters):
+    document = b'("APPLICATION" "PDF" NIL NIL NIL "BASE64" 78 NIL ("ATTACHMENT" ' + parameters + b") NIL)"
+    assert attachments(document)[0].name == "Résumé.pdf"
+
+
+def test_uid_sets_use_ranges_for_runs():
+    assert uid_set([9, 1, 2, 3, 7, 10]) == "1:3,7,9:10"
+    assert uid_set([5]) == "5"
+
+
+def test_batches_respect_the_size_and_the_command_line_length():
+    scattered = list(range(1_000_000, 1_100_000, 2))  # no runs: about 8 characters per UID
+    found = list(batches(scattered, size=2000, max_chars=7000))
+    assert [uid for batch in found for uid in batch] == scattered
+    assert all(len(uid_set(batch)) <= 7000 for batch in found)
+    assert all(len(uid_set(batch)) > 7000 - 20 for batch in found[:-1])  # full, not cut short
+
+    runs = list(range(1, 5001))
+    assert [len(batch) for batch in batches(runs, size=2000)] == [2000, 2000, 1000]
+
+
+def test_literal_containing_brackets_and_quotes_is_read_whole():
+    # imaplib returns a literal as a separate piece, which _responses joins again.
+    pieces = [(b"1 (UID 7 SUBJECT {6}", b'a) "b('), b" SIZE 5)", b"2 (UID 8)"]
+    assert [parse(r) for r in _responses(pieces)] == [
+        [b"1", [b"UID", b"7", b"SUBJECT", b'a) "b(', b"SIZE", b"5"]],
+        [b"2", [b"UID", b"8"]],
+    ]

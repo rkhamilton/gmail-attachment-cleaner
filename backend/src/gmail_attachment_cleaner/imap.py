@@ -1,0 +1,375 @@
+"""Reading message and attachment details from Gmail over IMAP, without downloading attachments.
+
+IMAP is far faster than the Gmail API for this: one request returns the details of hundreds of messages.
+"""
+
+import base64
+import contextlib
+import imaplib
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from email.header import decode_header, make_header
+from typing import Protocol
+from urllib.parse import unquote
+
+HOST = "imap.gmail.com"
+TIMEOUT = 60
+DETAILS = "(UID X-GM-MSGID X-GM-THRID X-GM-LABELS FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE)"
+LABELS = "(UID X-GM-LABELS FLAGS)"
+
+_TOKEN = re.compile(rb'\s*(?:(\()|(\))|"((?:[^"\\]|\\.)*)"|\{(\d+)\}\r\n|([^\s()"]+))', re.S)
+
+
+class AllMailHidden(Exception):
+    """Gmail isn't showing the All Mail folder over IMAP."""
+
+
+@dataclass
+class Attachment:
+    part: str  # the IMAP part number, used later to download it
+    name: str
+    content_type: str
+    size: int  # decoded size, estimated from the encoded size
+    inline: bool  # shown inside the message text
+
+
+@dataclass
+class MessageDetails:
+    uid: int
+    id: str  # the Gmail API message ID
+    thread_id: str
+    date: datetime
+    sender_name: str
+    sender_address: str
+    subject: str
+    size: int
+    labels: list[str]
+    read: bool
+    attachments: list[Attachment] = field(default_factory=list)
+
+
+@dataclass
+class LabelState:
+    labels: list[str]
+    read: bool
+
+
+class Mailbox(Protocol):
+    """Gmail's All Mail folder, read-only. Replaced by a fake in tests."""
+
+    uidvalidity: int
+    # The folder's modification sequence when it was opened (CONDSTORE), or None if Gmail didn't give one.
+    highest_modseq: int | None
+    # True once Gmail has said it is slowing this account down.
+    throttled: bool
+    # Bytes received so far on this connection.
+    received: int
+
+    def search(self, query: str) -> list[int]: ...
+
+    def details(self, uids: list[int]) -> list[MessageDetails]: ...
+
+    def label_states(self, uids: list[int]) -> dict[int, LabelState]: ...
+
+    def changed_since(self, modseq: int) -> dict[int, LabelState]:
+        """Labels and read state of every message changed after the given modification sequence."""
+        ...
+
+    def close(self) -> None: ...
+
+
+class _Imap(imaplib.IMAP4_SSL):
+    """imaplib, noting when Gmail marks a reply [THROTTLED], which imaplib doesn't pass on."""
+
+    throttled = False
+
+    def _get_tagged_response(self, tag, expect_bye=False):
+        typ, data = super()._get_tagged_response(tag, expect_bye)
+        if any(isinstance(item, bytes) and b"[THROTTLED]" in item for item in data or ()):
+            self.throttled = True
+        return typ, data
+
+
+class ImapMailbox:
+    """Every request costs Gmail's allowance for the account, so the app sends as few as it can."""
+
+    def __init__(self, address: str, access_token: str):
+        self.imap = _Imap(HOST, timeout=TIMEOUT)
+        self.received = 0
+        auth = f"user={address}\x01auth=Bearer {access_token}\x01\x01".encode()
+        self.imap.authenticate("XOAUTH2", lambda _: auth)
+        condstore = self._enable_condstore()
+        self.uidvalidity, self.highest_modseq = self._select_all_mail(condstore)
+
+    @property
+    def throttled(self) -> bool:
+        return self.imap.throttled
+
+    def _enable_condstore(self) -> bool:
+        # imaplib's enable() checks the capabilities from before signing in, where Gmail doesn't list ENABLE.
+        try:
+            status, _ = self.imap._simple_command("ENABLE", "CONDSTORE")
+        except imaplib.IMAP4.error:
+            return False
+        return status == "OK"
+
+    def _select_all_mail(self, condstore: bool) -> tuple[int, int | None]:
+        # The folder's name depends on the account's language, so find it by its flag.
+        _, folders = self.imap.list()
+        for line in folders:
+            if not isinstance(line, bytes):
+                continue
+            flags, _, name = parse(line)
+            if any(flag.lower() == rb"\all" for flag in flags):
+                quoted = name.replace(b"\\", b"\\\\").replace(b'"', b'\\"')
+                status, detail = self.imap.select(f'"{quoted.decode()}"', readonly=True)
+                if status != "OK":
+                    raise imaplib.IMAP4.error(f"could not open All Mail: {detail}")
+                _, uidvalidity = self.imap.response("UIDVALIDITY")
+                _, modseq = self.imap.response("HIGHESTMODSEQ")
+                highest = int(modseq[0]) if condstore and modseq and modseq[0] else None
+                return int(uidvalidity[0]), highest
+        raise AllMailHidden()
+
+    def search(self, query: str) -> list[int]:
+        quoted = query.replace("\\", "\\\\").replace('"', '\\"')
+        _, data = self.imap.uid("SEARCH", "X-GM-RAW", f'"{quoted}"')
+        self.received += sum(len(item) for item in data if isinstance(item, bytes))
+        return [int(uid) for uid in data[0].split()] if data and data[0] else []
+
+    def details(self, uids: list[int]) -> list[MessageDetails]:
+        return [parse_details(response) for response in self._fetch(uid_set(uids), DETAILS)]
+
+    def label_states(self, uids: list[int]) -> dict[int, LabelState]:
+        return _label_states(self._fetch(uid_set(uids), LABELS))
+
+    def changed_since(self, modseq: int) -> dict[int, LabelState]:
+        return _label_states(self._fetch("1:*", LABELS, f"(CHANGEDSINCE {modseq})"))
+
+    def _fetch(self, uids: str, fields: str, *modifiers: str) -> list[bytes]:
+        if not uids:
+            return []
+        _, data = self.imap.uid("FETCH", uids, fields, *modifiers)
+        responses = list(_responses(data))
+        self.received += sum(map(len, responses))
+        return responses
+
+    def close(self) -> None:
+        with contextlib.suppress(OSError, imaplib.IMAP4.error):
+            self.imap.logout()
+
+
+def uid_set(uids: list[int]) -> str:
+    """UIDs in IMAP's compact form, with runs as ranges: 1:3,7,9:10."""
+    parts, ordered = [], sorted(set(uids))
+    start = previous = None
+    for uid in [*ordered, None]:
+        if start is not None and uid == previous + 1:
+            previous = uid
+            continue
+        if start is not None:
+            parts.append(str(start) if start == previous else f"{start}:{previous}")
+        start = previous = uid
+    return ",".join(parts)
+
+
+def batches(uids: list[int], size: int, max_chars: int = 7000) -> Iterator[list[int]]:
+    """Batches of at most `size` UIDs whose compact form fits on one command line.
+
+    Gmail doesn't publish its line limit; RFC 7162 asks clients to keep commands under 8192 bytes.
+    """
+    batch: list[int] = []
+    done = 0  # length of the ranges before the current one, with their commas
+    start = previous = 0
+    for uid in sorted(set(uids)):
+        extends = bool(batch) and uid == previous + 1
+        run = f"{start}:{uid}" if extends else str(uid)
+        length = (done if extends else done + _run_length(batch, start, previous)) + len(run)
+        if batch and (len(batch) >= size or length > max_chars):
+            yield batch
+            batch, done, extends = [], 0, False
+        if not extends:
+            done += _run_length(batch, start, previous)
+            start = uid
+        batch.append(uid)
+        previous = uid
+    if batch:
+        yield batch
+
+
+def _run_length(batch: list[int], start: int, end: int) -> int:
+    """Length of the range start:end in a UID set, with the comma after it. Zero before the first."""
+    if not batch:
+        return 0
+    return len(str(start) if start == end else f"{start}:{end}") + 1
+
+
+def _label_states(responses: list[bytes]) -> dict[int, LabelState]:
+    states = {}
+    for response in responses:
+        values = _values(response)
+        states[int(values[b"UID"])] = _label_state(values)
+    return states
+
+
+def _responses(data):
+    """imaplib splits a response wherever it contains a literal. Join the pieces again."""
+    current = b""
+    for piece in data:
+        if piece is None:
+            continue
+        start = piece[0] if isinstance(piece, tuple) else piece
+        if re.match(rb"\d+ \(", start) and current:
+            yield current
+            current = b""
+        current += piece[0] + b"\r\n" + piece[1] if isinstance(piece, tuple) else piece
+    if current:
+        yield current
+
+
+def parse(text: bytes) -> list:
+    """Parse an IMAP response into nested lists of bytes, with None for NIL."""
+    stack, position = [[]], 0
+    while match := _TOKEN.match(text, position):
+        position = match.end()
+        opened, closed, quoted, literal, atom = match.groups()
+        if opened:
+            stack.append([])
+        elif closed:
+            done = stack.pop()
+            stack[-1].append(done)
+        elif quoted is not None:
+            stack[-1].append(re.sub(rb"\\(.)", rb"\1", quoted))
+        elif literal:
+            end = position + int(literal)
+            stack[-1].append(text[position:end])
+            position = end
+        else:
+            stack[-1].append(None if atom.upper() == b"NIL" else atom)
+    if len(stack) != 1 or text[position:].strip():
+        raise ValueError(f"could not parse the IMAP response near {text[position : position + 80]!r}")
+    return stack[0]
+
+
+def _values(response: bytes) -> dict:
+    _, pairs = parse(response)
+    return {pairs[i].upper(): pairs[i + 1] for i in range(0, len(pairs), 2)}
+
+
+def _label_state(values: dict) -> LabelState:
+    return LabelState(
+        labels=[decode_label(label) for label in values[b"X-GM-LABELS"]],
+        read=any(flag.lower() == rb"\seen" for flag in values[b"FLAGS"]),
+    )
+
+
+def parse_details(response: bytes) -> MessageDetails:
+    values = _values(response)
+    envelope = values[b"ENVELOPE"]
+    sender = (envelope[2] or envelope[3] or [[None] * 4])[0]
+    mailbox, host = _text(sender[2]), _text(sender[3])
+    state = _label_state(values)
+    return MessageDetails(
+        uid=int(values[b"UID"]),
+        id=f"{int(values[b'X-GM-MSGID']):x}",
+        thread_id=f"{int(values[b'X-GM-THRID']):x}",
+        date=datetime.strptime(values[b"INTERNALDATE"].decode().strip(), "%d-%b-%Y %H:%M:%S %z").astimezone(
+            UTC
+        ),
+        sender_name=_text(sender[0]),
+        sender_address=f"{mailbox}@{host}" if host else mailbox,
+        subject=_text(envelope[1]),
+        size=int(values[b"RFC822.SIZE"]),
+        labels=state.labels,
+        read=state.read,
+        attachments=list(_attachments(values[b"BODYSTRUCTURE"], "")),
+    )
+
+
+def _attachments(body: list, section: str):
+    if isinstance(body[0], list):
+        # Parts come first, then the subtype and other details about the group.
+        end = next((i for i, part in enumerate(body) if not isinstance(part, list)), len(body))
+        for number, child in enumerate(body[:end], 1):
+            yield from _attachments(child, f"{section}.{number}" if section else str(number))
+        return
+    kind, subtype = body[0].decode().lower(), body[1].decode().lower()
+    content_id, encoding, size = body[3], (body[5] or b"").lower(), int(body[6] or 0)
+    # A forwarded email (message/rfc822) carries its own envelope and structure here. It counts as one file.
+    extensions = body[10:] if kind == "message" and subtype == "rfc822" else body[7:]
+    disposition = next(
+        (
+            item
+            for item in extensions
+            if isinstance(item, list)
+            and item
+            and isinstance(item[0], bytes)
+            and item[0].lower() in (b"attachment", b"inline")
+        ),
+        None,
+    )
+    is_attachment = bool(disposition) and disposition[0].lower() == b"attachment"
+    parameters = _parameters(disposition[1] if disposition and len(disposition) > 1 else None)
+    name = parameters.get("filename") or _parameters(body[2]).get("name") or ""
+    if kind == "text" and not name and not is_attachment:
+        return  # the message text itself
+    yield Attachment(
+        part=section or "1",
+        name=name,
+        content_type=f"{kind}/{subtype}",
+        size=_decoded_size(size, encoding),
+        inline=bool(content_id) and not is_attachment,
+    )
+
+
+def _decoded_size(size: int, encoding: bytes) -> int:
+    # Base64 turns 57 bytes into a 78-byte line, counting the line ending.
+    return round(size * 57 / 78) if encoding == b"base64" else size
+
+
+def _parameters(pairs) -> dict[str, str]:
+    """Parameter names to values, including the extended and split forms of RFC 2231."""
+    pieces: dict[str, list] = {}
+    for i in range(0, len(pairs or []) - 1, 2):
+        raw = pairs[i] or b""
+        key, _, rest = raw.decode("ascii", "replace").lower().partition("*")
+        extended = rest.endswith("*") or (not rest and raw.endswith(b"*"))
+        pieces.setdefault(key, []).append((int(rest.rstrip("*") or 0), extended, pairs[i + 1] or b""))
+    result = {}
+    for key, parts in pieces.items():
+        parts.sort(key=lambda part: part[0])
+        value = b"".join(part[2] for part in parts)
+        if any(part[1] for part in parts) and value.count(b"'") >= 2:
+            charset, _, encoded = value.decode("ascii", "replace").split("'", 2)
+            try:
+                result[key] = unquote(encoded, encoding=charset or "utf-8", errors="replace")
+            except LookupError:
+                result[key] = unquote(encoded, errors="replace")
+        else:
+            result[key] = _text(value)
+    return result
+
+
+def _text(value: bytes | None) -> str:
+    if not value:
+        return ""
+    text = value.decode("utf-8", "replace")
+    try:
+        return str(make_header(decode_header(text)))
+    except LookupError, UnicodeError, ValueError:
+        return text
+
+
+def decode_label(value: bytes) -> str:
+    """Gmail label names over IMAP use modified UTF-7 (RFC 3501) for letters outside ASCII."""
+
+    def replace(match: re.Match) -> str:
+        encoded = match.group(1)
+        if not encoded:
+            return "&"
+        data = encoded.replace(",", "/")
+        return base64.b64decode(data + "=" * (-len(data) % 4)).decode("utf-16-be")
+
+    return re.sub(r"&([^-]*)-", replace, value.decode("ascii", "replace"))

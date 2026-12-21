@@ -6,64 +6,105 @@ How the app is built and run. What it does is in [feature-list.md](feature-list.
 
 - Users run the app from a clone of the repo. No built files are distributed. The interface is built on the user's computer.
 - Global tools: git, [uv](https://docs.astral.sh/uv/) and [fnm](https://github.com/Schniz/fnm). Everything else is pinned by the project and installed inside it:
-  - Python version in `.python-version`, libraries in `uv.lock`, installed into `backend/.venv`
-  - Node version in `.node-version`, libraries in `package-lock.json`, installed into `frontend/node_modules`
-- One start command builds the interface if its code has changed, starts the server, and opens the browser.
+  - Python version in `backend/.python-version`, libraries in `backend/uv.lock`, installed into `backend/.venv`
+  - Node version in `frontend/.node-version`, libraries in `frontend/package-lock.json`, installed into `frontend/node_modules`
+- **The start command**, run from the repo folder: `uv run --project backend start` (`backend/src/gmail_attachment_cleaner/start.py`).
+  - uv installs the Python libraries first, so installing and starting are one step.
+  - If the interface's code or libraries changed since the last build, it installs the pinned Node with fnm, runs `npm ci` and `npm run build`, and records a hash of the inputs in `frontend/dist/.build-hash`.
+  - If the app is already running, it opens the browser to that copy and exits.
+  - Otherwise it starts the server on port 8765 (or a free port if that is taken) and opens the browser.
+  - `--no-browser` prints the address instead. `--dev` is for developers (see below).
 
 ## Repo layout
 
 | Folder | Contents |
 |---|---|
-| `backend/` | The Python server |
-| `frontend/` | The React interface |
+| `backend/` | The Python server: a uv project with a `src/` layout, tests in `backend/tests/` |
+| `frontend/` | The React interface: a Vite project, whole-app tests in `frontend/e2e/` |
 | `scripts/` | Developer scripts, such as the Google API test |
 | `docs/` | Feature list, roadmap, architecture, plans |
 
 ## Backend
 
-- Python, with FastAPI.
+- Python, with FastAPI. The modules in `backend/src/gmail_attachment_cleaner/`:
+
+  | Module | What it does |
+  |---|---|
+  | `start.py` | The start command |
+  | `server.py` | The web server: security checks, the API, the event stream, the built interface |
+  | `core.py` | What the app is doing (its state) and the actions the interface can take. The server is a thin layer over it |
+  | `google.py` | The Google key file, signing in, refreshing access, and saved sign-ins in the keychain |
+  | `imap.py` | Reading message and attachment details from All Mail over IMAP |
+  | `scan.py` | Building and refreshing an account's index |
+  | `database.py`, `migrations/` | The index's tables, and Alembic migrations |
+  | `storage.py` | Where files go, and the app-wide settings |
+  | `openapi.py` | Prints the API description, for the interface's types |
+
 - **Gmail access:**
   - IMAP for indexing and downloading attachments. It's fast, and gives sizes, labels and attachment details without downloading attachments.
-  - The Gmail API for inserting copies, trashing, deleting and changing labels.
+  - The Gmail API for inserting copies, trashing, deleting and changing labels, and for the account's address at sign-in.
   - Both use the same sign-in, with full Gmail access (`https://mail.google.com/`).
   - When a message is processed, its exact labels and date are read from the API, because IMAP doesn't list categories and its dates can differ by minutes.
+- **Signing in** uses Google's flow for desktop apps with PKCE, redirecting back to the running server at `/oauth/callback`. Google, the keychain and IMAP sit behind small interfaces (`Google`, `SavedSignIns`, `Mailbox`), so tests replace them with fakes.
+- **Scanning:** a first scan, a resumed scan and a re-scan are the same steps: search All Mail for `has:attachment`, refresh labels and read state for messages already indexed, fetch details for new ones (newest first), and drop messages that no longer match. Each batch is saved as it arrives, so a scan resumes from what the index already holds. Scans run in a background thread, one at a time. They start when the app starts, after sign-in, and on request.
+- **Gmail's IMAP allowance:** Gmail limits how much each account can read over IMAP. Past the limit, it marks every reply `[THROTTLED]` and answers each command about 10 seconds late, for an hour or up to a day. Google doesn't document the limit (Workspace accounts get 2,500 MB of IMAP downloads a day). So scanning sends as few commands as it can:
+  - Batches of up to 2,000 messages, with UIDs written as ranges and each command kept under 7,000 characters.
+  - Re-scans use CONDSTORE: each scan records All Mail's `HIGHESTMODSEQ`, and the next one asks in one command for only the messages whose labels or read state changed since. Without CONDSTORE, it refreshes every known message in batches.
+  - The scan notes `[THROTTLED]` replies and the interface tells the person. The log records each scan's time and how much it downloaded.
+  - During development, avoid repeated full scans of the test account: use a fresh `GAC_DATA_DIR` only when needed.
+  - **If throttling comes back** with these measures in place, on the test account or a real one, stop and raise it with the owner before going on: look at what the log says each scan downloaded, and consider further changes (fetching less per message, reusing one connection, scanning less often).
 - **Messages** are rebuilt with Python's email library, keeping the original header lines byte for byte and every picture in its original place.
 - **Pictures:** Pillow, with pillow-heif for HEIC.
 - **Video:** ffmpeg, from the `imageio-ffmpeg` package, installed with the other libraries.
-- **Long jobs** (scanning, thumbnails, processing) run in the server process, with progress stored in the database so they can resume after interruption. Progress reaches the interface by server-sent events.
+- **Long jobs** (scanning, thumbnails, processing) run in the server process, and can resume after interruption from what the database holds. Progress reaches the interface by server-sent events.
+- **Logs** go to `logs/app.log` in the app-data folder.
 
 ## Interface
 
 - React and TypeScript, built with Vite.
-- TanStack Virtual for the message list, so it handles thousands of rows.
-- React Aria for accessible controls: keyboard use, focus and screen readers.
-- TypeScript types for the server's data are generated from FastAPI's API description, so the two can't drift apart.
+- The server sends the whole app state (`AppState`) over server-sent events at `/api/events` whenever it changes, and the interface shows the screen that matches it. Actions are small POST requests. There is no page navigation yet.
+- TanStack Virtual for the message list, so it handles thousands of rows (from stage 2).
+- React Aria Components for accessible controls: keyboard use, focus and screen readers.
+- TypeScript types for the server's data are generated from FastAPI's API description, so the two can't drift apart. `npm run api-types` in `frontend/` regenerates `src/api/openapi.json` and `src/api/schema.d.ts`, and a backend test fails if the committed description is out of date. The generator, openapi-typescript, needs TypeScript 5 while the project uses TypeScript 7, so the script runs it with `npx` at pinned versions instead of installing it.
 
 ## Data
 
 | What | Where |
 |---|---|
-| Index, review statuses, saved views, queue, history, job progress | One SQLite database per account, through SQLAlchemy, with Alembic for changes to its structure between versions |
-| Thumbnails and settings | The system's app-data folder, found with `platformdirs` |
-| Google sign-in for each account | The system keychain, through `keyring` |
-| The OAuth client file for each account | The app-data folder |
+| Index, review statuses, saved views, queue, history | One SQLite database per account, `accounts/<address>/index.sqlite3`, through SQLAlchemy, with Alembic for changes to its structure between versions. WAL mode, so the interface reads while a scan writes |
+| The Google key (OAuth client) for each account | `accounts/<address>/key.json`. A key chosen before signing in waits in `pending-key.json` |
+| Current account, and whether Google ended its sign-in | `settings.json` |
+| The running server's port, token and process ID | `running.json`, removed when the server stops |
+| Thumbnails | The app-data folder (from stage 2) |
+| Google sign-in for each account | The system keychain, through `keyring`: only the refresh token, under the account's address, because Windows Credential Manager limits the size of an entry |
 | Saved attachments, when saving is on | Folders set by the user. Defaults are in the feature list |
+
+The app-data folder comes from `platformdirs` (on macOS, `~/Library/Application Support/Gmail Attachment Cleaner`). The `GAC_DATA_DIR` environment variable overrides it, for development and tests.
 
 ## Local server security
 
 - The server listens only on this computer (`127.0.0.1`).
-- It rejects requests from other websites open in the same browser, by checking the `Host` and `Origin` headers and requiring a token issued when the app opens.
+- Every request must name this server as its `Host` (`127.0.0.1` or `localhost` with the right port), which stops other websites reaching it by pointing their own name at 127.0.0.1.
+- The start command opens the browser at `/api/session` with a token issued when the server starts. The server swaps it for an HttpOnly, SameSite=Strict cookie, which every API request needs. Without it, the page says to open the app with the start command.
+- Requests that change anything must come with an `Origin` of the app's own page.
+- Google's redirect back to `/oauth/callback` can't carry the cookie, so the OAuth `state` value is checked there instead.
 
 ## Tools for developers
 
-| | Backend | Interface |
+| | Backend (in `backend/`) | Interface (in `frontend/`) |
 |---|---|---|
-| Tests | pytest | Vitest |
-| Checks and formatting | Ruff | ESLint and Prettier |
-| Whole-app tests | Playwright, driving the real app in a browser | |
+| Tests | `uv run pytest` | `npm test` (Vitest) |
+| Checks and formatting | `uv run ruff check` and `uv run ruff format` | `npm run lint` (oxlint and Prettier) and `npm run format` |
+| Whole-app tests | | `npm run build`, then `npm run test:e2e` (Playwright, driving the real app with Google and Gmail replaced by fakes from `backend/tests/e2e_server.py`) |
+| Tests against the test Gmail account | `uv run pytest -m live` | |
+
+- Run `npm` commands through the pinned Node: `fnm exec --using=frontend/.node-version -- npm …`, or set up fnm in the shell so it switches on entering the folder.
+- **Hot reload:** run `uv run --project backend start --dev`, then `npm run dev` in `frontend/`. The dev server on port 5173 passes API calls to the backend on port 8765.
+- **Database changes:** edit `database.py`, then `uv run alembic revision --autogenerate -m "…"` in `backend/`. A test checks that the migrations build exactly the tables the code expects.
+- **The test Gmail account:** `backend/tests/live/mailbox.py` fills it with realistic messages, changes them, compares the app's index with them, and deletes them. It uses the app's own sign-in, so sign in to the app with the test account first, and it stops unless the signed-in account is the one in `scratch/test-mailbox/config.json`. Run it from `backend/` as `uv run python -m tests.live.mailbox fill|change|check|clear`.
 
 ## To check early
 
-- Whether macOS asks for keychain access after uv updates Python, and how confusing it is.
-- Installing on an Intel Mac and on Windows, to confirm every library has a ready-made version for them.
+- macOS asks for keychain access whenever a different Python program file reads a saved sign-in, for example after uv updates Python. A way to store sign-ins that avoids this is needed before release.
+- Installing on an Intel Mac and on Windows, to confirm every library has a ready-made version for them, and that the start command can run `npm.cmd` through fnm on Windows.
 - How much of a video must be downloaded to make its thumbnail.
