@@ -29,12 +29,35 @@ All of it reads Gmail only, and only when the person asks for something on scree
 The first rule of the architecture applies to everything here: the app must never get the person's account throttled, limited or blocked. Stage 2 is the first time the app reads Gmail while the person browses, so:
 
 - **The index answers everything it can.** The list, the counts, the filters, the search and every tile's name and size come from the local index, with no Gmail request.
-- **Gmail is read only for what is on screen**, and only once a row has stayed on screen for half a second, so fast scrolling sends nothing.
+- **Gmail is read for what the person is about to see**, not for the whole mailbox at once: see Smooth scrolling.
 - **Everything read is kept** on the computer, so nothing is fetched from Gmail twice.
 - **One IMAP connection per account, shared.** Scans and on-screen fetches go through one Gmail reader, one request at a time, with what the person is looking at going first. The connection closes after 5 minutes unused.
 - **Few, large requests.** The visible rows' needs are gathered into one IMAP command per part number (most messages keep their text and attachments at the same few part numbers).
 - **The pause applies to all of it.** At the first `[THROTTLED]` reply everything stops: the scan and the on-screen fetches. Tiles stay as names and sizes, and the screen says when the app will try again.
 - **Downloads of whole files happen only when the person asks**: opening a picture full size, playing a video, opening a document.
+
+## Smooth scrolling
+
+Scrolling must feel like a local app, at any speed, while Gmail is read at a pace that keeps the account safe. The two fit together because everything the list needs to lay itself out is local, and only pictures and the start of the text come from Gmail.
+
+- **Rows never jump.** Every row has its height from the start, and every attachment tile shows its name, size and type icon at once. A thumbnail or the start of the text fills its place when it arrives, without moving anything.
+- **Fetch ahead, not just what's visible.** The app fetches for the rows on screen first, then the next two screens in the direction of scrolling, then the screen behind. The window moves as the person scrolls, with no wait for scrolling to stop.
+- **Fast scrolling doesn't waste requests.** A queued fetch for rows the window has already left is dropped before it is sent. A request already sent finishes and is kept.
+- **Warm up while idle.** When the person isn't scrolling, the app keeps filling in thumbnails and text for the rows that come next in the current list, a batch at a time, so a long scroll later finds them ready. It stops when the person scrolls (the window comes first), at the first `[THROTTLED]` reply, and when the app closes. It picks up where it stopped.
+- **Two caches.** Thumbnails and text are kept on disk for good, and the interface keeps the ones it has shown in memory, so scrolling back is instant. Thumbnails are served with long-lived cache headers, so the browser doesn't ask twice either.
+- **Opening the app is instant** for anything seen before, and the first screen of a new filter or sort is fetched before anything else.
+
+## Sent messages
+
+Emails the person sent are often the best ones to clean: they already have the originals. They're in All Mail with the Sent label, so the scan already finds them.
+
+- **The row shows who it went to**, not the person's own name: "To: Pat Doe" or "To: Pat Doe and 2 others", with a **Sent** badge.
+- **A "Who sent it" filter:** Others or Me, with counts and sizes like every other filter. With Me chosen, the Senders panel becomes **Sent to** and lists the recipients.
+- **Search** matches recipients too.
+- **Drafts** with attachments show a **Draft** badge. Whether they can be cleaned is for stage 4.
+- For stage 4: a cleaned sent email must keep its Sent label and must never be sent again. The API test showed inserted copies keep the Sent label.
+
+This needs each message's recipients (To and Cc) in the index. They come in the same reply the scan already fetches (the envelope), so they cost nothing; this is a change to the stage 1 scan, made before stage 2's work starts.
 
 ## Screens
 
@@ -48,7 +71,7 @@ The app's name, the search box, **Attachment storage** (the total for the whole 
 
 One row per email, as in the mockup:
 
-- Sender (name, or address if there's no name), subject, the start of the message text, date and total size.
+- Sender (name, or address if there's no name), or for a sent email "To:" and its recipients with a **Sent** badge; subject, the start of the message text, date and total size.
 - An **Open in Gmail** link, which opens the conversation in Gmail on the web in the person's browser.
 - A **Show the whole message** button that expands the text inside the row. The text is shown as plain text: an email's HTML is never shown as a web page inside the app, because it could run code or load trackers.
 - The **attachment strip** across the full width, scrolling sideways when it doesn't fit. Each attachment is a tile with its name and size and a type icon, and pictures get a thumbnail on top when one is ready. An attachment with no name shows its type: "Picture, 240 KB".
@@ -69,7 +92,7 @@ As in the feature list, section 5, apart from Status (stage 3). Each value shows
 
 ### Search
 
-The search box matches the sender's name and address, the subject and attachment names, as the person types. It appears as a chip like any filter. It doesn't search the message text, which the index doesn't hold.
+The search box matches the sender's and recipients' names and addresses, the subject and attachment names, as the person types. It appears as a chip like any filter. It doesn't search the message text, which the index doesn't hold.
 
 ### Preview
 
@@ -89,7 +112,7 @@ Filters, sort order, thumbnail size and the first email on screen are saved as t
 
 ### Getting the start of the text and thumbnails
 
-Both are fetched for rows on screen, together, through the Gmail reader, and kept.
+Both are fetched together through the Gmail reader, in the order Smooth scrolling describes, and kept.
 
 - **Start of the text:** the first 2 KB of the plain text part, or of the HTML part if there is no plain one, decoded with the part's encoding and character set, with HTML reduced to text. The first 200 characters are kept per message.
 - **Thumbnails:** the first 64 KB of each picture. Phone cameras put a small preview (about 160×120) in that first part of a JPEG, and the app uses it. A picture with no preview there gets one made from the whole file if it is under 1 MB; bigger ones keep their tile until opened, after which the full picture makes the thumbnail. Thumbnails are stored as small JPEGs in the account's app-data folder, at the size of Large, and scaled down for Small and Medium.
@@ -115,9 +138,9 @@ Downloaded through the Gmail reader with `BODY.PEEK` on the attachment's part, d
 
 ## Tests
 
-- **Server:** list queries (each filter, combinations, search, sort, counts with one filter left out), the repeat marker, decoding the start of the text (encodings, character sets, HTML), finding the preview in the start of a JPEG, the Gmail reader's order and its pause, and that fast scrolling sends nothing.
+- **Server:** list queries (each filter, combinations, search, sort, counts with one filter left out), the repeat marker, decoding the start of the text (encodings, character sets, HTML), finding the preview in the start of a JPEG, the Gmail reader's order (window first, then idle warm-up) and its pause, dropping queued fetches for rows the window has left, and the Who sent it filter.
 - **Interface (Vitest):** the list, chips, each filter panel including the timeline by mouse and keyboard, the preview, and the empty state.
-- **Whole app (Playwright):** browsing a fake mailbox of a few thousand emails with fake thumbnails: filter, search, sort, open a preview, restart and come back to the same place.
+- **Whole app (Playwright):** browsing a fake mailbox of a few thousand emails, received and sent, with fake thumbnails: filter, search, sort, open a preview, restart and come back to the same place. Scrolling fast through the whole list keeps every row's height and never shows an empty row.
 - **Against the test account:** thumbnails and the start of the text for the test mailbox tool's messages, checking how many bytes each screen downloads, after the stage 1 live tests and only once a check shows the account isn't throttled.
 
 ## To check during this stage

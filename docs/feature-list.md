@@ -49,20 +49,21 @@ The screen has one main working area, the **message list**. Everything else eith
 ### 4. Message list
 - A Gmail-style list with one row per message. Each row shows:
   - a checkbox and a status badge
-  - sender, subject and the start of the message text
+  - sender, subject and the start of the message text. For an email the person sent, the recipients ("To: Pat Doe and 2 others") and a **Sent** badge instead of the sender. Sent emails are often the best to clean, because the person already has the originals.
   - date and total size
   - below that, a **thumbnail strip** that runs the full width of the pane. It shows image and video thumbnails, plus file-type tiles (name and size) for PDF, Office and other files. When there are more attachments than fit, the strip scrolls horizontally. An attachment that also appears in another message of the same conversation is marked as a repeat.
 - **Thumbnail size** setting: small, medium or large. Medium is the default, and large is better for readability.
 - Each row has an **Open in Gmail** link that opens its thread in the Gmail website. Message body text can be expanded within the row.
 - Sorted biggest first by default. The list can also be sorted by date or sender.
 - Footer totals: message count and size for the current filter and for the current selection.
-- Thumbnails load lazily as rows scroll into view. The list handles thousands of messages without paging.
+- Scrolling is smooth at any speed: rows never jump, every attachment shows its name and size at once, and thumbnails are fetched ahead of the scroll, filled in while the app is idle, and kept on the computer. The list handles thousands of messages without paging.
 
 ### 5. Filter panels (sidebar)
 Each panel lists its values together with a message count and total size. The counts reflect the other active filters, so the panels always describe what the list could show. Clicking a value filters the list. Ctrl or Cmd-click selects several values within one panel.
 
 - **Status** (Review only): Unreviewed (the default), Keep, Processed, Failed, All. Queued messages are reached through Queue in the navigation.
-- **Senders:** sorted by total size, with a toggle to group by domain and a type-to-find box.
+- **Who sent it:** Others or Me.
+- **Senders:** sorted by total size, with a toggle to group by domain and a type-to-find box. With Me chosen above, it lists the people the emails were sent to.
 - **Timeline:** a small bar chart of storage by year. Clicking a year narrows the list to that year and breaks the chart down by month. The user can also drag across bars to select a range.
 - **File type:** image / video / document / other.
 - **Size:** over 25 MB, 10–25 MB, 5–10 MB, 1–5 MB, under 1 MB.
