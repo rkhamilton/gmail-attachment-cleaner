@@ -54,24 +54,39 @@ class FakeGoogle:
         return "access-token"
 
 
-def message(uid: int, *, labels=("\\Inbox",), read=False, attachments=1, size=1000) -> MessageDetails:
+def message(
+    uid: int,
+    *,
+    labels=("\\Inbox",),
+    read=False,
+    attachments=1,
+    size=1000,
+    files: list[tuple[str, str, int]] | None = None,  # (name, content type, size), instead of `attachments`
+    sender=("Pat", "pat@example.com"),
+    to: list[tuple[str, str]] | None = None,
+    subject: str | None = None,
+    date: datetime | None = None,
+    thread: int | None = None,
+) -> MessageDetails:
+    if files is None:
+        files = [(f"file{n}.jpg", "image/jpeg", size // 2) for n in range(attachments)]
     return MessageDetails(
         uid=uid,
         id=f"{uid:x}0",
-        thread_id=f"{uid:x}0",
-        date=datetime(2020, 1, 1, tzinfo=UTC) + timedelta(days=uid),
-        sender_name="Pat",
-        sender_address="pat@example.com",
-        subject=f"Message {uid}",
+        thread_id=f"{thread or uid:x}0",
+        date=date or datetime(2020, 1, 1, tzinfo=UTC) + timedelta(days=uid),
+        sender_name=sender[0],
+        sender_address=sender[1],
+        subject=f"Message {uid}" if subject is None else subject,
         size=size,
         labels=list(labels),
         read=read,
         attachments=[
-            Attachment(str(n + 2), f"file{n}.jpg", "image/jpeg", size // 2, False, "base64")
-            for n in range(attachments)
+            Attachment(str(n + 2), name, content_type, file_size, False, "base64")
+            for n, (name, content_type, file_size) in enumerate(files)
         ],
         text_parts=[TextPart("1", "plain", "utf-8", "7bit", 120)],
-        recipients=[Recipient("to", "", ADDRESS)],
+        recipients=[Recipient("to", name, address) for name, address in (to or [("", ADDRESS)])],
     )
 
 

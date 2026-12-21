@@ -269,52 +269,57 @@ class Scanner:
             session.commit()
 
     def _add(self, details: list[MessageDetails]) -> None:
-        with Session(self.engine) as session:
-            ids = [d.id for d in details]
-            # A message can come back under a new UID, for example after being moved out of Trash.
-            session.execute(delete(Message).where(Message.id.in_(ids)))
-            for d in details:
-                session.add(
-                    Message(
-                        id=d.id,
-                        uid=d.uid,
-                        thread_id=d.thread_id,
-                        date=d.date,
-                        sender_name=d.sender_name,
-                        sender_address=d.sender_address,
-                        subject=d.subject,
-                        size=d.size,
-                        read=d.read,
-                        labels=[MessageLabel(label=label) for label in sorted(set(d.labels))],
-                        attachments=[
-                            Attachment(
-                                part=a.part,
-                                name=a.name,
-                                content_type=a.content_type,
-                                kind=kind_of(a.content_type, a.name),
-                                size=a.size,
-                                inline=a.inline,
-                                encoding=a.encoding,
-                            )
-                            for a in d.attachments
-                        ],
-                        recipients=[
-                            Recipient(position=n, field=r.field, name=r.name, address=r.address)
-                            for n, r in enumerate(d.recipients)
-                        ],
-                        text_parts=[
-                            TextPart(
-                                part=t.part,
-                                subtype=t.subtype,
-                                charset=t.charset,
-                                encoding=t.encoding,
-                                size=t.size,
-                            )
-                            for t in d.text_parts
-                        ],
-                    )
+        add_messages(self.engine, details)
+
+
+def add_messages(engine: Engine, details: list[MessageDetails]) -> None:
+    """Save messages fetched from Gmail in the index, replacing any it already has."""
+    with Session(engine) as session:
+        ids = [d.id for d in details]
+        # A message can come back under a new UID, for example after being moved out of Trash.
+        session.execute(delete(Message).where(Message.id.in_(ids)))
+        for d in details:
+            session.add(
+                Message(
+                    id=d.id,
+                    uid=d.uid,
+                    thread_id=d.thread_id,
+                    date=d.date,
+                    sender_name=d.sender_name,
+                    sender_address=d.sender_address,
+                    subject=d.subject,
+                    size=d.size,
+                    read=d.read,
+                    labels=[MessageLabel(label=label) for label in sorted(set(d.labels))],
+                    attachments=[
+                        Attachment(
+                            part=a.part,
+                            name=a.name,
+                            content_type=a.content_type,
+                            kind=kind_of(a.content_type, a.name),
+                            size=a.size,
+                            inline=a.inline,
+                            encoding=a.encoding,
+                        )
+                        for a in d.attachments
+                    ],
+                    recipients=[
+                        Recipient(position=n, field=r.field, name=r.name, address=r.address)
+                        for n, r in enumerate(d.recipients)
+                    ],
+                    text_parts=[
+                        TextPart(
+                            part=t.part,
+                            subtype=t.subtype,
+                            charset=t.charset,
+                            encoding=t.encoding,
+                            size=t.size,
+                        )
+                        for t in d.text_parts
+                    ],
                 )
-            session.commit()
+            )
+        session.commit()
 
 
 def _fresh_as_of(session: Session, uidvalidity: int) -> int | None:
