@@ -174,6 +174,21 @@ def test_throttling_stops_the_scan_at_once_and_pauses_before_trying_again(engine
     assert paused and paused[0].retry_at is not None
 
 
+def test_a_problem_tidying_after_a_scan_does_not_scan_again(engine):
+    gmail = FakeGmail([message(1)])
+    run = Run(engine, gmail)
+
+    def tidy():
+        raise FileNotFoundError("a file went away")
+
+    run.scanner.on_finished = tidy
+    run.scan()
+    searches = gmail.requests
+    time.sleep(0.1)
+    assert gmail.requests == searches
+    assert run.scanner.progress is None
+
+
 def test_pauses_grow_to_every_12_hours():
     start, pause = datetime(2026, 1, 1, tzinfo=UTC), None
     hours = []

@@ -1,4 +1,5 @@
 import base64
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -113,6 +114,51 @@ def test_when_the_person_stops_scrolling_the_next_rows_are_filled_in_a_batch_at_
     assert [need.uid for need in needs] == uids_of_rows(20, 24)
     thirty.previews._fetch(priority, needs)
     assert thirty.previews._next() is None  # stops WARM_UP_ROWS past the window
+
+
+def test_warming_up_at_the_top_of_the_list_stops_there(thirty, monkeypatch):
+    # Back at the top after scrolling up: nothing lies further up, and nothing must be fetched in bulk.
+    monkeypatch.setattr(previews_module, "BATCH", 5)
+    thirty.run_window(first=0, last=4, direction="up")
+    monkeypatch.setattr(previews_module, "WARM_UP_AFTER", 0)
+    assert thirty.previews._next() is None
+
+
+def test_warm_up_never_asks_for_more_than_a_batch(thirty, monkeypatch):
+    monkeypatch.setattr(previews_module, "BATCH", 5)
+    monkeypatch.setattr(previews_module, "WARM_UP_AFTER", 0)
+    thirty.previews.show(previews_module.Window(first=0, last=0))
+    thirty.previews._fetch(*thirty.previews._next())  # the window itself
+    while (work := thirty.previews._next()) is not None:
+        assert len(work[1]) <= 5
+        thirty.previews._fetch(*work)
+
+
+def test_when_gmail_refuses_to_sign_in_previews_wait_longer_each_time(engine, tmp_path, monkeypatch):
+    import imaplib
+
+    monkeypatch.setattr(previews_module, "RETRY_AFTER", 0.05)
+    setup = Setup(engine, tmp_path, [text_only(uid) for uid in range(1, 40)])
+    setup.gmail.failures = [imaplib.IMAP4.error("AUTHENTICATE failed")] * 100
+    setup.previews.start()
+    setup.previews.show(previews_module.Window(first=0, last=9))
+    time.sleep(0.5)
+    setup.previews.stop()
+    # 0.05 s, then 0.1, 0.2, 0.4: four tries in half a second, not one per batch.
+    assert setup.gmail.requests <= 5
+
+
+def test_a_withdrawn_sign_in_while_fetching_previews_is_reported(engine, tmp_path):
+    from gmail_attachment_cleaner.google import SignInExpired
+
+    setup = Setup(engine, tmp_path, [text_only(1)])
+    expired = []
+    setup.previews.on_sign_in_expired = lambda: expired.append(True)
+    setup.gmail.failures = [SignInExpired()]
+    setup.previews.start()
+    setup.previews.show(previews_module.Window(first=0, last=0))
+    wait_for(lambda: expired)
+    setup.previews.stop()
 
 
 def test_warm_up_waits_until_scrolling_stops(thirty, monkeypatch):

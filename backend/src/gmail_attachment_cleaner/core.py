@@ -75,7 +75,14 @@ class Account:
         self.reader = GmailReader(open_mailbox, PauseFile(folder / "gmail-pause.json"), on_change=notify)
         self.index = Index(self.engine, address)
         self.files = Files(self.engine, self.reader, folder, on_preview=publish)
-        self.previews = Previews(self.engine, self.index, self.reader, folder / "thumbnails", publish)
+        self.previews = Previews(
+            self.engine,
+            self.index,
+            self.reader,
+            folder / "thumbnails",
+            publish,
+            on_sign_in_expired=on_sign_in_expired,
+        )
         self.scanner = Scanner(
             self.engine,
             self.reader,
@@ -89,12 +96,11 @@ class Account:
         self.previews.start()
         self.scanner.start()
 
-    def close(self, from_scan: bool = False) -> None:
-        """Stop reading Gmail. From the scan's own thread, the scan is finishing and isn't waited for."""
+    def close(self) -> None:
+        """Stop reading Gmail. Called from the scan's or the previews' own thread, that one just finishes."""
         self.reader.close()
         self.previews.stop()
-        if not from_scan:
-            self.scanner.stop()
+        self.scanner.stop()
         self.engine.dispose()
 
 
@@ -264,10 +270,12 @@ class Core:
             account.scanner.start()
 
     def _sign_in_expired(self, address: str) -> None:
-        # Called from the scan thread, which is finishing; closing the account must not wait for it.
-        account, self._account = self._account, None
-        if account:
-            account.close(from_scan=True)
+        # Called from the scan's or the previews' thread, which is finishing. Both may notice at once.
+        with self._lock:
+            account, self._account = self._account, None
+        if account is None:
+            return
+        account.close()
         self.storage.delete_refresh_token(address)
         settings = self.storage.load_settings()
         settings.sign_in_expired = True

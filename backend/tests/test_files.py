@@ -1,6 +1,8 @@
 import base64
 import io
 import os
+import subprocess
+import sys
 import time
 
 import pytest
@@ -64,8 +66,56 @@ class Setup:
 
 
 @pytest.fixture
-def setup(engine, tmp_path):
+def setup(engine, tmp_path, monkeypatch):
+    monkeypatch.setattr(files_module, "IN_USE", 0)  # tidying may touch files the test just made
     return Setup(engine, tmp_path)
+
+
+def test_tidying_leaves_files_in_use(setup, monkeypatch):
+    monkeypatch.setattr(files_module, "IN_USE", 600)
+    path = setup.files.attachment(setup.ids["report.pdf"]).path
+    (setup.files.folder / "10-3.0123abcd.part").write_bytes(b"half a download")
+    with Session(setup.engine) as session:
+        session.delete(session.get(Message, "10"))
+        session.commit()
+    setup.files.tidy()
+    assert path.exists() and (setup.files.folder / "10-3.0123abcd.part").exists()
+
+
+def test_a_file_asked_for_twice_at_once_is_downloaded_once(setup):
+    import threading
+
+    started = threading.Barrier(2)
+    downloads = []
+
+    def ask():
+        started.wait()
+        downloads.append(setup.files.attachment(setup.ids["report.pdf"]).path.read_bytes())
+
+    threads = [threading.Thread(target=ask) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(5)
+    assert downloads == [PDF, PDF]
+    assert len(setup.gmail.part_requests) == 1
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the mark macOS checks")
+def test_a_file_opened_in_the_computer_s_app_is_marked_as_downloaded(setup):
+    setup.files.open_in_app(setup.ids["report.pdf"])
+    [opened] = setup.opened
+    mark = subprocess.run(
+        ["xattr", "-p", "com.apple.quarantine", str(opened)], capture_output=True, text=True
+    )
+    assert mark.stdout.startswith("0081;")
+
+
+@pytest.mark.parametrize(
+    ("name", "safe"), [("CON.pdf", "_CON.pdf"), ("a/../b:c.txt", "b_c.txt"), ("", "file")]
+)
+def test_names_are_safe_on_every_system(name, safe):
+    assert files_module._safe_name(name) == safe
 
 
 def test_a_file_is_downloaded_once_and_kept(setup):

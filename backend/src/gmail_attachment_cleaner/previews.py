@@ -23,7 +23,7 @@ from .browse import Filters, Index, Sort
 from .database import Message
 from .google import NetworkError, SignInExpired
 from .imap import Section, Throttled
-from .reader import GmailReader, Paused, Priority, ReaderClosed
+from .reader import GmailReader, OpenFailed, Paused, Priority, ReaderClosed
 
 log = logging.getLogger(__name__)
 
@@ -31,7 +31,8 @@ BATCH = 10  # messages per request: small, so the rows on screen arrive first
 WARM_UP_ROWS = 200  # how far past the window the app fills in while the person isn't scrolling
 WARM_UP_AFTER = 3.0  # seconds without scrolling before warming up
 WARM_UP_GAP = 2.0  # seconds between warm-up batches, to read Gmail gently
-RETRY_AFTER = 30.0  # seconds after a network problem
+RETRY_AFTER = 30.0  # seconds after a problem reading Gmail, doubling each time it happens again
+MAX_RETRY_AFTER = 3600.0
 CLOCK_CHECK = 60.0  # seconds between looks at the clock while paused
 
 
@@ -96,12 +97,14 @@ class Previews:
         reader: GmailReader,
         thumbnails: Path,
         on_ready: Callable[[list[Preview]], None],
+        on_sign_in_expired: Callable[[], None] = lambda: None,
     ):
         self.engine = engine
         self.index = index
         self.reader = reader
         self.thumbnails = thumbnails
         self.on_ready = on_ready
+        self.on_sign_in_expired = on_sign_in_expired
         self._window: Window | None = None
         self._moved_at = 0.0  # when the window last changed
         self._warmed = 0  # rows past the window already looked at while warming up
@@ -119,7 +122,8 @@ class Previews:
     def stop(self) -> None:
         self._stop.set()
         self._changed.set()
-        if self._thread.is_alive():
+        # From its own thread (signing out when Google withdrew the sign-in), it just finishes.
+        if self._thread.is_alive() and self._thread is not threading.current_thread():
             self._thread.join(timeout=30)
 
     def show(self, window: Window) -> None:
@@ -174,6 +178,8 @@ class Previews:
                 ids = self.index.ids(window.filters, window.sort, start, BATCH)
             else:
                 end = first - 2 * screen - warmed
+                if end <= 0:
+                    break  # reached the top of the list
                 start = max(0, end - BATCH)
                 ids = self.index.ids(window.filters, window.sort, start, end - start)[::-1]
             warmed += BATCH
@@ -183,7 +189,7 @@ class Previews:
             if not ids:
                 break
             if needs := self._needs(ids):
-                return Priority.WARM_UP, needs
+                return Priority.WARM_UP, needs[:BATCH]
         return None
 
     def _needs(self, ids: list[str]) -> list[_Need]:
@@ -230,6 +236,7 @@ class Previews:
     # Fetching
 
     def _run(self) -> None:
+        wait = RETRY_AFTER  # after a problem, doubling each time it happens again
         while not self._stop.is_set():
             try:
                 work = self._next()
@@ -239,6 +246,7 @@ class Previews:
                     continue
                 priority, needs = work
                 self._fetch(priority, needs)
+                wait = RETRY_AFTER
                 if priority == Priority.WARM_UP:
                     self._changed.wait(WARM_UP_GAP)
                     self._changed.clear()
@@ -247,13 +255,17 @@ class Previews:
             except Throttled, Paused:
                 self._wait_out_pause()
             except SignInExpired:
-                return  # the scan reports it
-            except (OSError, imaplib.IMAP4.abort, NetworkError) as error:
-                log.warning("Couldn't reach Gmail for previews: %r", error)
-                self._stop.wait(RETRY_AFTER)
-            except Exception:
-                log.exception("Previews failed")
-                self._stop.wait(RETRY_AFTER)
+                self.on_sign_in_expired()
+                return
+            except Exception as error:
+                # Gmail can't be reached, refused to sign in, or something else went wrong. Every retry
+                # signs in to Gmail again, so wait, longer each time, rather than retrying at once.
+                if isinstance(error, OSError | imaplib.IMAP4.abort | NetworkError | OpenFailed):
+                    log.warning("Couldn't read Gmail for previews: %r; trying again in %d s", error, wait)
+                else:
+                    log.exception("Previews failed; trying again in %d s", wait)
+                self._stop.wait(wait)
+                wait = min(wait * 2, MAX_RETRY_AFTER)
 
     def _wait_out_pause(self) -> None:
         while (until := self.reader.paused_until) and not self._stop.is_set():

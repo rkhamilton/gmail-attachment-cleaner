@@ -6,6 +6,7 @@ own page (its Origin).
 """
 
 import asyncio
+import contextlib
 import imaplib
 import os
 import secrets
@@ -26,10 +27,10 @@ from .browse import Facets, FacetsRequest, Filters, ListRequest, NamedView, Page
 from .content import BROWSER_PICTURES
 from .core import AppState, Core, NotSignedIn
 from .files import NotFound
-from .google import KeyProblem, KeyProblemCode, NetworkError
-from .imap import Throttled
+from .google import KeyProblem, KeyProblemCode, NetworkError, SignInExpired
+from .imap import AllMailHidden, Throttled
 from .previews import Preview, Window
-from .reader import Paused
+from .reader import OpenFailed, Paused, ReaderClosed
 
 COOKIE = "gac_session"
 KEEP_ALIVE = 25  # seconds between keep-alive comments on the event stream
@@ -332,12 +333,21 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
 
     @app.exception_handler(Throttled)
     def throttled(_request, _error) -> JSONResponse:
-        until = core.account().reader.paused_until
+        until = None
+        with contextlib.suppress(NotSignedIn):
+            until = core.account().reader.paused_until
         return JSONResponse(Problem(detail="Paused", retry_at=until).model_dump(mode="json"), status_code=503)
+
+    @app.exception_handler(SignInExpired)
+    @app.exception_handler(ReaderClosed)
+    def signed_out(_request, _error) -> JSONResponse:
+        return JSONResponse({"detail": "Not signed in"}, status_code=409)
 
     @app.exception_handler(OSError)
     @app.exception_handler(NetworkError)
-    @app.exception_handler(imaplib.IMAP4.abort)
+    @app.exception_handler(imaplib.IMAP4.error)  # includes a dropped connection (abort)
+    @app.exception_handler(OpenFailed)
+    @app.exception_handler(AllMailHidden)
     def offline(_request, _error) -> JSONResponse:
         return JSONResponse({"detail": "Gmail can't be reached"}, status_code=502)
 

@@ -1,13 +1,17 @@
 """Whole files and whole messages, downloaded from Gmail only when the person asks, and the caches' limits."""
 
+import contextlib
 import logging
+import mimetypes
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +30,7 @@ log = logging.getLogger(__name__)
 THUMBNAILS_LIMIT = 500_000_000  # bytes
 FILES_LIMIT = 1_000_000_000
 FILES_KEPT = 7 * 24 * 3600  # seconds a downloaded file is kept unopened
+IN_USE = 600  # seconds: tidying leaves files written or used this recently, such as a download under way
 
 
 class NotFound(Exception):
@@ -82,6 +87,8 @@ class Files:
         self.on_preview = on_preview
         self.opener = opener
         self.temporary = temporary or temporary_folder()
+        self._guard = threading.Lock()
+        self._locks: dict[str, threading.Lock] = {}  # one per file, so each downloads once
 
     # Thumbnails
 
@@ -107,11 +114,14 @@ class Files:
                 self._thumbnail_from(path, attachment_id)
             if info.content_type not in content.BROWSER_PICTURES:
                 converted = path.with_name(path.name + ".jpg")
-                if not converted.exists() and (jpeg := content.as_jpeg(path.read_bytes())):
-                    converted.write_bytes(jpeg)
-                if converted.exists():
-                    _touch(converted)
+                with contextlib.suppress(ValueError):  # not a picture Pillow can read
+                    self._keep(converted, lambda: _as_jpeg(path))
                     return Download(converted, "image/jpeg", Path(info.name).stem + ".jpg")
+        if info.kind == "video" and not info.content_type.startswith("video/"):
+            # Sent as a plain file, such as an .mp4 marked application/octet-stream.
+            guessed = mimetypes.guess_type(info.name)[0]
+            if guessed and guessed.startswith("video/"):
+                return Download(path, guessed, info.name)
         return Download(path, info.content_type, info.name)
 
     def open_in_app(self, attachment_id: int) -> None:
@@ -120,6 +130,7 @@ class Files:
         target = self.temporary / str(attachment_id) / _safe_name(info.name)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(self._original(info), target)
+        mark_as_downloaded(target)
         self.opener(target)
 
     def _info(self, attachment_id: int) -> _Info:
@@ -135,18 +146,36 @@ class Files:
     def _original(self, info: _Info) -> Path:
         """The file as it was attached, downloaded once and kept."""
         path = self.folder / f"{info.message_id}-{info.part}"
-        if not path.exists():
-            section = Section(info.part)
-            found = self.reader.call(Priority.ASKED, lambda m: m.parts([info.uid], [section]))
-            data = found.get(info.uid, {}).get(section)
-            if data is None:
-                raise NotFound()
-            self.folder.mkdir(parents=True, exist_ok=True)
-            temporary = path.with_name(path.name + ".part")
-            temporary.write_bytes(content.decode(data, info.encoding))
-            temporary.replace(path)
-        _touch(path)
+
+        def download() -> bytes:
+            data = self._part(info.uid, info.part)
+            decoded = content.decode(data, info.encoding)
+            if data.strip() and not decoded:
+                raise ValueError(f"part {info.part} could not be decoded")  # don't keep an empty file
+            return decoded
+
+        self._keep(path, download)
         return path
+
+    def _part(self, uid: int, part: str) -> bytes:
+        section = Section(part)
+        data = self.reader.call(Priority.ASKED, lambda m: m.parts([uid], [section])).get(uid, {}).get(section)
+        if data is None:
+            raise NotFound()
+        return data
+
+    def _keep(self, path: Path, download: Callable[[], bytes]) -> None:
+        """Download a file once and keep it. Asked for twice at once, it is still downloaded once."""
+        with self._guard:
+            lock = self._locks.setdefault(path.name, threading.Lock())
+        with lock:
+            if not path.exists():
+                data = download()
+                self.folder.mkdir(parents=True, exist_ok=True)
+                temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.part")
+                temporary.write_bytes(data)
+                temporary.replace(path)
+        _touch(path)
 
     def _thumbnail_from(self, path: Path, attachment_id: int) -> None:
         """Opening a picture whose start had no preview makes its thumbnail from the whole file."""
@@ -176,10 +205,6 @@ class Files:
 
     def message_text(self, message_id: str) -> str:
         """The message's text as plain text. An email's HTML is never shown as a page."""
-        path = self.folder / f"{message_id}.txt"
-        if path.exists():
-            _touch(path)
-            return path.read_text()
         with Session(self.engine) as session:
             message = session.get(Message, message_id, options=[selectinload(Message.text_parts)])
             if message is None:
@@ -189,12 +214,12 @@ class Files:
                 return ""
             uid, text = message.uid, parts[0]
             part, subtype, charset, encoding = text.part, text.subtype, text.charset, text.encoding
-        found = self.reader.call(Priority.ASKED, lambda m: m.parts([uid], [Section(part)]))
-        data = found.get(uid, {}).get(Section(part), b"")
-        result = content.message_text(data, subtype, charset, encoding)
-        self.folder.mkdir(parents=True, exist_ok=True)
-        path.write_text(result)
-        return result
+        path = self.folder / f"{message_id}.txt"
+        self._keep(
+            path,
+            lambda: content.message_text(self._part(uid, part), subtype, charset, encoding).encode(),
+        )
+        return path.read_text(encoding="utf-8")
 
     # Keeping the caches in bounds
 
@@ -235,22 +260,33 @@ def _remove(folder: Path, useful: Callable[[Path], bool], max_age: float | None,
     removed, kept = 0, []
     now = time.time()
     for path in folder.iterdir():
-        if not path.is_file():
-            continue
-        stat = path.stat()
+        try:
+            stat = path.stat()
+        except OSError:
+            continue  # gone meanwhile
+        if not path.is_file() or now - stat.st_mtime < IN_USE:
+            continue  # being downloaded, or just used: leave it
         if not useful(path) or (max_age is not None and now - stat.st_mtime > max_age):
-            path.unlink(missing_ok=True)
-            removed += 1
+            removed += _unlink(path)
         else:
             kept.append((stat.st_mtime, stat.st_size, path))
     total = sum(size for _, size, _ in kept)
     for _, size, path in sorted(kept):
         if total <= limit:
             break
-        path.unlink(missing_ok=True)
+        removed += _unlink(path)
         total -= size
-        removed += 1
     return removed
+
+
+def _unlink(path: Path) -> int:
+    """Remove a file, unless the system won't (on Windows, one that is open). 1 if removed."""
+    try:
+        path.unlink(missing_ok=True)
+        return 1
+    except OSError as error:
+        log.info("Couldn't remove %s: %r", path.name, error)
+        return 0
 
 
 def _touch(path: Path) -> None:
@@ -263,7 +299,36 @@ def _unnamed(content_type: str) -> str:
     return {"image": "picture", "video": "video", "audio": "sound"}.get(kind, "file")
 
 
+def _as_jpeg(path: Path) -> bytes:
+    jpeg = content.as_jpeg(path.read_bytes())
+    if jpeg is None:
+        raise ValueError("not a picture Pillow can read")
+    return jpeg
+
+
+_WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$", re.IGNORECASE)
+
+
 def _safe_name(name: str) -> str:
-    """A file name that is safe on every system: no folders, no characters Windows refuses."""
-    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", Path(name).name).strip(" .")
-    return cleaned[:150] or "file"
+    """A file name that is safe on every system: no folders, no characters or names Windows refuses."""
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", Path(name).name).strip(" .")[:150]
+    if _WINDOWS_RESERVED.match(cleaned):
+        cleaned = "_" + cleaned
+    return cleaned or "file"
+
+
+def mark_as_downloaded(path: Path) -> None:
+    """Mark a file as come from the internet, as browsers do, so the system checks it before running it.
+
+    An attachment could be a program or script. Without the mark, opening it runs it with no warning:
+    macOS's Gatekeeper and Windows' SmartScreen look only at files that carry it.
+    """
+    try:
+        if sys.platform == "darwin":
+            value = f"0081;{int(time.time()):x};{APP_NAME};"
+            subprocess.run(["xattr", "-w", "com.apple.quarantine", value, str(path)], check=True)
+        elif sys.platform == "win32":
+            with open(f"{path}:Zone.Identifier", "w") as stream:
+                stream.write("[ZoneTransfer]\r\nZoneId=3\r\n")
+    except (OSError, subprocess.CalledProcessError) as error:
+        log.warning("Couldn't mark %s as downloaded: %r", path.name, error)

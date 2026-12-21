@@ -34,8 +34,10 @@ def decode(data: bytes, encoding: str, complete: bool = True) -> bytes:
     match encoding.lower():
         case "base64":
             compact = re.sub(rb"[^A-Za-z0-9+/=]", b"", data)
-            if not complete:
-                compact = compact[: len(compact) // 4 * 4]
+            if not complete or len(compact.rstrip(b"=")) % 4 == 1:
+                # Cut where a download ended, or a stray last character that can't encode a byte.
+                compact = compact.rstrip(b"=")
+                compact = compact[: len(compact) // 4 * 4] if not complete else compact[:-1]
             try:
                 return base64.b64decode(compact + b"=" * (-len(compact) % 4))
             except binascii.Error:

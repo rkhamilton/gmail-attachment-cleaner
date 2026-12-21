@@ -49,6 +49,10 @@ class ReaderClosed(Exception):
     """The account was closed while waiting to read Gmail."""
 
 
+class OpenFailed(Exception):
+    """Gmail refused to sign in or to open All Mail: not about one request, so retrying soon won't help."""
+
+
 @dataclass(frozen=True)
 class Pause:
     """Gmail throttled the account: no IMAP until `until`. Saved, so it survives restarts."""
@@ -161,11 +165,17 @@ class GmailReader:
 
     def _run[T](self, request: Callable[[Mailbox], T], reselect: bool) -> T:
         try:
-            if self._mailbox is None:
-                # Signing in and opening All Mail can be throttled too.
-                self._mailbox = self.open_mailbox()
-            if reselect:
-                self._mailbox.reselect()
+            try:
+                if self._mailbox is None:
+                    # Signing in and opening All Mail can be throttled too.
+                    self._mailbox = self.open_mailbox()
+                if reselect:
+                    self._mailbox.reselect()
+            except imaplib.IMAP4.abort:
+                raise
+            except imaplib.IMAP4.error as error:
+                self._drop_connection()
+                raise OpenFailed(str(error)) from error
             return request(self._mailbox)
         except Throttled:
             self._drop_connection()

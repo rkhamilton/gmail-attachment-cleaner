@@ -101,7 +101,8 @@ class Scanner:
     def stop(self) -> None:
         self._cancel.set()
         self._wake.set()
-        if self._thread is not None:
+        # From its own thread (signing out when Google withdrew the sign-in), it just finishes.
+        if self._thread is not None and self._thread is not threading.current_thread():
             self._thread.join(timeout=30)
         self.progress = None
 
@@ -143,8 +144,7 @@ class Scanner:
                 self._scan()
                 self.reader.clear_pause()
                 self._set(None)
-                self.on_finished()
-                return
+                break
             except Cancelled, ReaderClosed:
                 raise Cancelled() from None
             except Throttled, Paused:
@@ -173,6 +173,11 @@ class Scanner:
                 failures = 0
                 self._set(ScanProgress("failed"))
                 self._try_again_after(None)
+        # Outside the scan's error handling: a problem here must never make it read Gmail again.
+        try:
+            self.on_finished()
+        except Exception:
+            log.exception("Tidying after the scan failed")
 
     def _try_again_after(self, seconds: float | None, quietly: bool = False) -> None:
         self._wait(seconds)

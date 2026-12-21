@@ -234,6 +234,9 @@ class Index:
 
     def ids(self, filters: Filters, sort: Sort, offset: int, limit: int) -> list[str]:
         """The IDs of a stretch of the list, for fetching what it shows from Gmail."""
+        if limit <= 0 or offset < 0:
+            # SQLite reads a negative LIMIT as "no limit": never let a stretch become the whole list.
+            raise ValueError(f"not a stretch of the list: offset {offset}, limit {limit}")
         with Session(self.engine) as session:
             return list(
                 session.scalars(
@@ -295,8 +298,7 @@ class Index:
                     )
                 ]
 
-            from_me = case((self._from_me(), literal("me")), else_=literal("others"))
-            who = {value: (n, size) for value, n, size in counts(from_me, "who")}
+            who = {value: self._who_count(session, filters, value) for value in ("others", "me")}
 
             people, more = self._people_counts(session, request)
 
@@ -357,6 +359,17 @@ class Index:
                 key=lambda c: (_SYSTEM_ORDER.get(c.value, len(_SYSTEM_ORDER)), c.label.lower()),
             ),
         )
+
+    def _who_count(self, session: Session, filters: Filters, value: str) -> tuple[int, int]:
+        """What choosing only this value would show. Moving in or out of "Me" alone clears the people
+        chosen, because they change from senders to recipients (as the interface does too)."""
+        chosen = filters.model_copy(update={"who": [value]})
+        if _sent_to(chosen) != _sent_to(filters):
+            chosen = chosen.model_copy(update={"people": []})
+        messages, size = session.execute(
+            select(func.count(), func.coalesce(func.sum(Message.size), 0)).where(*self._conditions(chosen))
+        ).one()
+        return messages, size
 
     def _people_counts(self, session: Session, request: FacetsRequest) -> tuple[list[Count], bool]:
         filters = request.filters

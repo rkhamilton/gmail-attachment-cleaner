@@ -14,6 +14,21 @@ def test_migrations_build_exactly_the_tables_the_code_expects(tmp_path):
         assert compare_metadata(MigrationContext.configure(connection), Base.metadata) == []
 
 
+def test_attachment_ids_are_never_reused(tmp_path):
+    engine = open_database(tmp_path / "index.sqlite3")
+    with engine.begin() as connection:
+        connection.execute(
+            text("INSERT INTO messages VALUES ('a', 1, 't', '2020-01-01', '', 'x@y', 's', 1, 0, NULL)")
+        )
+        insert = (
+            "INSERT INTO attachments (message_id, part, name, content_type, kind, size, inline, encoding) "
+        )
+        connection.execute(text(insert + "VALUES ('a', '2', 'f', 'image/jpeg', 'picture', 1, 0, 'base64')"))
+        connection.execute(text("DELETE FROM attachments"))
+        connection.execute(text(insert + "VALUES ('a', '2', 'g', 'image/jpeg', 'picture', 1, 0, 'base64')"))
+        assert connection.execute(text("SELECT id FROM attachments")).scalar() == 2
+
+
 def test_opening_an_existing_database_again_changes_nothing(tmp_path):
     open_database(tmp_path / "index.sqlite3").dispose()
     open_database(tmp_path / "index.sqlite3").dispose()

@@ -118,6 +118,12 @@ def test_each_filter_narrows_the_list(index, filters, expected):
     assert ids(index, **filters) == expected
 
 
+def test_who_counts_what_choosing_each_value_would_show(index):
+    # Recipients chosen while "Me" is chosen; choosing Others would clear them.
+    facets = index.facets(FacetsRequest(filters=Filters(who=["me"], people=["ann@example.org"])))
+    assert {c.value: c.messages for c in facets.who} == {"others": 3, "me": 1}
+
+
 def test_with_only_me_chosen_people_are_the_recipients(index):
     assert ids(index, who=["me"], people=["ann@example.org"]) == ["Message 4"]
     facets = index.facets(FacetsRequest(filters=Filters(who=["me"])))

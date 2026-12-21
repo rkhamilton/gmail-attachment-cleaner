@@ -218,7 +218,10 @@ class ImapMailbox:
     def _fetch(self, uids: str, fields: str, *modifiers: str) -> list[bytes]:
         if not uids:
             return []
-        _, data = self.imap.uid("FETCH", uids, fields, *modifiers)
+        status, data = self.imap.uid("FETCH", uids, fields, *modifiers)
+        if status != "OK":
+            # Gmail refused the request: not the same as an empty answer, which would be saved as one.
+            raise imaplib.IMAP4.error(f"FETCH refused: {data!r}"[:300])
         responses = list(_responses(data))
         self.received += sum(map(len, responses))
         return responses

@@ -32,6 +32,10 @@ def test_start_of_base64_decodes_to_at_least_the_bytes_asked_for():
     assert data.startswith(decoded)
 
 
+def test_base64_with_a_stray_last_character_still_decodes():
+    assert decode(base64.b64encode(b"hello world") + b"Q", "base64") == b"hello world"
+
+
 def test_quoted_printable_cut_in_the_middle_of_a_code_is_decoded():
     assert decode(b"caf=C3=A9 au l=", "quoted-printable", complete=False) == "café au l".encode()
     assert decode(b"caf=C3=A", "quoted-printable", complete=False) == b"caf\xc3"

@@ -85,6 +85,8 @@ def kind_of(content_type: str, name: str) -> Kind:
 
 class Attachment(Base):
     __tablename__ = "attachments"
+    # IDs are never reused: the browser keeps thumbnails by their ID for a year.
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), index=True)
