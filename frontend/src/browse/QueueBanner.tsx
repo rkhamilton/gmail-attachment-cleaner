@@ -18,12 +18,10 @@ export function QueueBanner({
   queue,
   run,
   undoing,
-  allowed,
 }: {
   queue: Queue;
   run: RunProgress | null;
   undoing: boolean; // so nothing else can start
-  allowed: boolean;
 }) {
   const [confirming, setConfirming] = useState(false);
   const queued = queue.remove + queue.downsize;
@@ -62,14 +60,10 @@ export function QueueBanner({
         <button
           type="button"
           className="primary"
-          disabled={!allowed || undoing}
+          disabled={undoing}
           onClick={() => setConfirming(true)}
         >
-          {!allowed
-            ? "Run queue (coming soon)"
-            : undoing
-              ? "Run queue (after undoing)"
-              : "Run queue"}
+          {undoing ? "Run queue (after undoing)" : "Run queue"}
         </button>
       )}
       <Confirm queue={queue} open={confirming && !run} onOpen={setConfirming} />

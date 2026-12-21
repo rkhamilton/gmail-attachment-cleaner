@@ -501,11 +501,6 @@ export interface components {
       paused_until?: string | null;
       /** Thumbnails Resume */
       thumbnails_resume?: string | null;
-      /**
-       * Runs Allowed
-       * @default false
-       */
-      runs_allowed: boolean;
       run?: components["schemas"]["RunProgress"] | null;
       run_ended?: components["schemas"]["RunEnded"] | null;
       savings?: components["schemas"]["Savings"] | null;

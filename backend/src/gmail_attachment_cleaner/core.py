@@ -28,15 +28,11 @@ from .imap import Mailbox
 from .marks import Marks, Review, review
 from .previews import Preview, Previews
 from .reader import GmailReader, PauseFile, ReaderClosed
-from .runner import CantRun, RunEnded, Runner, RunProgress
+from .runner import RunEnded, Runner, RunProgress
 from .scan import Scanner, ScanProgress, Totals, Turns, totals
 from .storage import Storage, write_private
 
 log = logging.getLogger(__name__)
-
-# Running the queue changes real mailboxes, so it stays off until its checks with the test account pass.
-# See "With the test account" in docs/plans/stage-4-removing/spec.md.
-RUNS_ALLOWED = False
 
 type View = Literal["setup", "sign_in_again", "scanning", "browse"]
 type OpenMailbox = Callable[[str, str], Mailbox]  # (address, access token) to an open All Mail folder
@@ -55,7 +51,6 @@ class AppState:
     paused_until: datetime | None = None
     # The list reached the app's own daily download limit: no new thumbnails until then.
     thumbnails_resume: datetime | None = None
-    runs_allowed: bool = False
     run: RunProgress | None = None  # a run or an undo in progress
     run_ended: RunEnded | None = None  # how the latest one ended, until the person has seen it
     savings: Savings | None = None
@@ -157,13 +152,11 @@ class Core:
         send: Send,
         notify: Callable[[], None] = lambda: None,
         publish: Callable[[list[Preview]], None] = lambda previews: None,
-        runs_allowed: bool = RUNS_ALLOWED,
     ):
         self.storage = storage
         self.google = google
         self.open_mailbox = open_mailbox
         self.send = send
-        self.runs_allowed = runs_allowed
         self.notify = notify
         self.publish = publish  # sends rows' new text and thumbnails to the interface
         self.sign_in_problem: SignInProblemCode | None = None
@@ -244,7 +237,6 @@ class Core:
                 review(account.engine),
                 paused_until,
                 account.previews.downloads.resume(),
-                self.runs_allowed,
                 account.runner.progress,
                 account.runner.ended,
                 savings(account.engine),
@@ -337,8 +329,6 @@ class Core:
             account.scanner.start()
 
     def run_queue(self) -> None:
-        if not self.runs_allowed:
-            raise CantRun()
         self.account().runner.run()
 
     def _sign_in_expired(self, address: str) -> None:

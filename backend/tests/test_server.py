@@ -77,12 +77,7 @@ def test_sign_in_callback_needs_a_state_the_app_issued(client):
 
 
 @pytest.fixture
-def runs_allowed():
-    return True
-
-
-@pytest.fixture
-def signed_in(tmp_path, runs_allowed):
+def signed_in(tmp_path):
     """A client signed in to a fake account with an indexed photo, web page and drawing."""
     photo = jpeg(40, 30)
     gmail = FakeGmail(
@@ -100,7 +95,7 @@ def signed_in(tmp_path, runs_allowed):
     gmail.contents = {
         1: {"1": b"Hi", "2": base64.b64encode(photo), "3": b"<script>alert(1)</script>", "4": b"<svg/>"}
     }
-    core = Core(Storage(tmp_path), FakeGoogle(), gmail.open, gmail.send, runs_allowed=runs_allowed)
+    core = Core(Storage(tmp_path), FakeGoogle(), gmail.open, gmail.send)
     app = create_app(core, ServerConfig(port=PORT, token=TOKEN), Broadcaster())
     with TestClient(app, base_url=ORIGIN) as client:
         open_session(client)
@@ -203,10 +198,3 @@ def test_the_queue_is_run_shown_in_history_and_undone(signed_in):
     # A scan follows by itself, so the email is back in the list.
     wait_for(lambda: signed_in.post("/api/list", json={}, headers={"origin": ORIGIN}).json()["ids"] == ["10"])
     assert post(f"/api/runs/{run['id']}/undo").status_code == 409
-
-
-@pytest.mark.parametrize("runs_allowed", [False])
-def test_nothing_runs_until_it_is_allowed(signed_in):
-    signed_in.post("/api/marks", json={"ids": ["10"], "status": "remove"}, headers={"origin": ORIGIN})
-    assert signed_in.post("/api/runs", headers={"origin": ORIGIN}).status_code == 409
-    assert signed_in.get("/api/state").json()["runs_allowed"] is False

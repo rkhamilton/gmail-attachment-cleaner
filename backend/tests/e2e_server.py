@@ -138,7 +138,6 @@ def main() -> None:
         SignInAtOnce(),
         gmail.open,
         gmail.send,
-        runs_allowed=True,
         notify=broadcaster.notify,
         publish=broadcaster.publish,
     )

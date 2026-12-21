@@ -532,7 +532,6 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
               queue={state.review.queue}
               run={run?.kind === "clean" ? run : null}
               undoing={run?.kind === "undo"}
-              allowed={state.runs_allowed ?? false}
             />
           )}
           {active.length > 0 && (

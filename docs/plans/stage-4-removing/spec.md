@@ -2,7 +2,7 @@
 
 ## Status
 
-Built and tested against a fake Gmail. **Run queue is still disabled in the app** (`RUNS_ALLOWED` in `core.py`) until the checks under "With the test account" pass.
+Built, and its checks with the test account passed on 2026-12-21 (see "With the test account").
 
 Building stage 4 of the [roadmap](../../roadmap.md). Features are in the [feature list](../../feature-list.md) (sections 9, 10 and 12), what we learned about Gmail is in the [API test results](../google-api-test/results.md), and the technical choices are in the [architecture](../../architecture.md). Where the mockup or the feature list and this spec differ, this spec wins.
 
@@ -120,6 +120,7 @@ The app writes down each step before taking it, so it always knows what was in p
 - **Two copies turn up anyway:** it keeps one, moves the other to Trash and records it.
 - **The copy was added, but the rest wasn't done:** it goes on from step 5. Moving an email to Trash twice does no harm.
 
+- **Before the original goes to Trash,** the app waits until the last few requests fit in Google's limits, and only then looks at both versions. So nothing waits between that look and the original going.
 - **The person deleted one of the two versions meanwhile:** the app keeps the other. If they deleted both, it leaves both alone.
 - **Gmail refuses a step, or the app fails on it:** that email ends as Failed with its original in place, so it can never hold up the others.
 
@@ -225,7 +226,7 @@ Decisions gain the status Failed and a reason.
 
 ### With the test account
 
-**Run queue stays disabled in the app until these pass.** They need the owner's approval, and wait for the check that Gmail isn't throttling the account. Each tool first checks that it is signed in to the test account. About 30 emails, fewer than 5,000 units and a few MB in total.
+Each tool first checks that it is signed in to the test account. About 30 emails, fewer than 5,000 units and a few MB in total.
 
 1. Clean about 20 made-up emails covering the kinds above, and compare every one with its original.
 2. Undo half of them, and compare again.

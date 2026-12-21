@@ -32,7 +32,6 @@ const browsing: AppState = {
   },
   paused_until: null,
   thumbnails_resume: null,
-  runs_allowed: true,
 };
 
 function tile(id: number, overrides: Partial<Tile> = {}): Tile {
@@ -1104,11 +1103,6 @@ describe("running the queue", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "couldn't be started",
     );
-  });
-
-  it("can't be started before it's allowed", async () => {
-    await openQueue({ runs_allowed: false });
-    expect(screen.getByRole("button", { name: /^Run queue/ })).toBeDisabled();
   });
 
   it("shows its progress on every page, and can be stopped", async () => {
