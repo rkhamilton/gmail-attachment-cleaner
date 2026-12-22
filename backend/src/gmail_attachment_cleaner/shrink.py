@@ -57,11 +57,17 @@ class Block:
 
 MOST_IN_A_BLOCK = 65_533
 MOST_PIXELS = 150_000_000  # under twice Pillow's own limit, where it refuses to open a picture
-JFIF, EXIF, XMP = b"JF", b"Exif\x00\x00", b"http://ns.adobe.com/xap/1.0/\x00"
-MORE_XMP, ICC, IPTC = b"http://ns.adobe.com/xmp/extension/\x00", b"ICC_PROFILE\x00", b"Photoshop 3.0\x00"
-# What is copied. Left out: the index of hidden pictures, and Adobe's block on how the old file stored its
-# colors, which would make them wrong in the new one.
-KEPT = [(0xE0, JFIF), (0xE1, EXIF), (0xE1, XMP), (0xE1, MORE_XMP), (0xE2, ICC), (0xED, IPTC), (0xFE, b"")]
+EXIF, XMP, ICC = b"Exif\x00\x00", b"http://ns.adobe.com/xap/1.0/\x00", b"ICC_PROFILE\x00"
+# Every block a camera or program adds (0xE0 to 0xEF) and every comment (0xFE) is copied, because cameras have
+# put their date and settings in many places. Except those about the old file or a picture hidden in it:
+LEFT_OUT = [
+    (0xE2, b"MPF\x00"),  # where the hidden pictures are
+    (0xE2, b"urn:iso:std:iso:ts:21496"),  # how a hidden picture makes this one HDR
+    (0xEA, b"AROT"),  # the same, from Apple
+    (0xEB, b""),  # HDR data, and signatures that hold only for the old file
+    (0xEC, b"Ducky"),  # how strongly the old file was compressed
+    (0xEE, b"Adobe"),  # how the old file stored its colors, which would make them wrong in the new one
+]
 
 
 def shrink(data: bytes, megapixels: int, quality: int) -> bytes:
@@ -111,7 +117,8 @@ def _from_jpeg(picture, data: bytes, megapixels: int) -> tuple[Image.Image, list
     blocks = [
         Block(marker, contents)
         for marker, contents in found
-        if any(marker == kept and contents.startswith(start) for kept, start in KEPT)
+        if (0xE0 <= marker <= 0xEF or marker == 0xFE)
+        and not any(marker == out and contents.startswith(start) for out, start in LEFT_OUT)
     ]
     return _resized(picture, size), blocks
 
@@ -128,6 +135,8 @@ def _from_heic(picture, megapixels: int) -> tuple[Image.Image, list[Block]]:
     plain = primaries in (1, 2) and curve in (1, 2, 6, 13)
     if picture.mode not in ("RGB", "L") or hdr or not (info.get("icc_profile") or plain):
         raise LeftAlone("colors")
+    if info.get("metadata"):  # information that isn't EXIF or XMP, so where it goes in a JPEG isn't known
+        raise LeftAlone("information")
     size = _target(picture.size, megapixels)
     picture.load()  # upright, with the orientation tag set to match
     blocks = []

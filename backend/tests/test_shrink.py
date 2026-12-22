@@ -78,10 +78,13 @@ def test_blocks_about_the_photo_are_copied_byte_for_byte():
         (0xE1, MORE_XMP + b"0" * 32 + struct.pack(">II", 5, 0) + b"<a/>\n"),
         (0xE2, b"ICC_PROFILE\x00\x01\x01" + icc),
         (0xED, b"Photoshop 3.0\x008BIM\x04\x04\x00\x00\x00\x00\x00\x00"),
+        (0xEC, b"OLYMPUS OPTICAL CO.,LTD.\x00[picture info]\r\nTimeDate=909698819"),  # from before EXIF
         (0xFE, b"Beach \xff at noon"),
     ]
-    made = list(segments(shrink(with_blocks(PHOTO, *kept), 1, 80)))
+    about_the_old_file = [(0xEA, b"AROT\x00\x00"), (0xEE, b"Adobe\x00d\x00\x00\x00\x00\x01")]
+    made = list(segments(shrink(with_blocks(PHOTO, *kept, *about_the_old_file), 1, 80)))
     assert [block for block in made if block in kept] == kept
+    assert not [block for block in made if block in about_the_old_file]
 
 
 def test_exif_changes_only_in_the_picture_size():
@@ -179,6 +182,14 @@ def several_heic() -> bytes:
     return out.getvalue()
 
 
+def heic_saying_something_else() -> bytes:
+    file = pillow_heif.from_pillow(read(PHOTO))
+    file.info["metadata"] = [{"type": "iptc", "content_type": "", "data": b"Beach at noon"}]
+    out = io.BytesIO()
+    file.save(out, quality=95)
+    return out.getvalue()
+
+
 def png() -> bytes:
     out = io.BytesIO()
     read(PHOTO).save(out, "PNG")
@@ -199,10 +210,11 @@ def png() -> bytes:
         (lambda: b"", "format"),
         (lambda: with_blocks(PHOTO, (0xE1, b"Exif\x00\x00MM\x00*\xff\xff\xff\xff")), "information"),
         (lambda: heic(xmp=xmp(" " * 70_000)), "information"),  # more than a block of a JPEG holds
+        (heic_saying_something_else, "information"),
     ],
     ids=[
         *("cmyk", "alpha", "several", "panorama", "png", "cut", "cut-heic", "broken", "empty", "bad-exif"),
-        "long-xmp",
+        *("long-xmp", "other-information"),
     ],
 )
 def test_what_cannot_be_shrunk_reliably_is_left_alone(make, why):

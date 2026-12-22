@@ -2,9 +2,11 @@
 
 ## Status
 
-Agreed with the owner in discussion on 2026-12-22, reviewed by a fresh agent, and updated from both. Steps 1 to 7 of the order of work are built. Next: step 8, the checks with the test account, which needs the owner's approval first.
+Agreed with the owner in discussion on 2026-12-22, reviewed by a fresh agent, and updated from both. Steps 1 to 7 of the order of work are built, and step 8's checks with the test account passed on 2026-12-22 (`tests/live/test_live_downsizing.py`), apart from the owner's look at the results in Gmail. Next: step 9, a short spec for videos.
 
-Not done yet: comparing photo information with ExifTool on real iPhone, Android and camera photos (step 8 is a good time), and trying the folder window on Windows.
+ExifTool compared 73 public sample photos from iPhones, Android phones and cameras with their smaller versions. Only what is meant to change did.
+
+Not done yet: motion photos from Google and Samsung phones, for which there were no samples, and trying the folder window on Windows.
 
 Building stage 5 of the [roadmap](../../roadmap.md). Features are in the [feature list](../../feature-list.md) (section 9), what we learned about picture formats is in the [API test results](../google-api-test/results.md), and the steps for cleaning one email are in the [stage 4 spec](../stage-4-removing/spec.md). Where the feature list and this spec differ, this spec wins.
 
@@ -106,14 +108,14 @@ Downsize is offered only for emails with a JPEG or HEIC over 300 KB, by the inde
 
 **Everything the original says about the photo is kept:** date, place, camera, lens, exposure, the camera maker's own notes, captions, keywords, ratings, copyright, and the color profile.
 
-- For a JPEG, its information blocks (EXIF, XMP, IPTC, ICC and comments) are copied into the new file byte for byte, not read and written again. Rewriting loses what a library doesn't understand, such as the maker's notes.
+- For a JPEG, its information blocks (EXIF, XMP, IPTC, ICC, comments and any a camera added) are copied into the new file byte for byte, not read and written again. Rewriting loses what a library doesn't understand, such as the maker's notes.
 - **The picture isn't rotated.** Its stored direction and its orientation tag both stay as they were, so they still agree, and so does the small preview inside the EXIF.
 - Only the tags giving the width and height in pixels are changed, in place, to the new ones: in EXIF, and in XMP if they are there too.
 - For a HEIC, the same blocks are taken from the file and written as JPEG holds them. pillow-heif turns the picture upright and sets the orientation tag to match.
 - **Left out:** a second picture or a video hidden in the file, such as an iPhone's HDR layer, and only the entries that point to it. The result is an ordinary, non-HDR photo.
 - **If any of the information can't be carried over** (a block too large for a JPEG, say), the picture is left as it is.
 
-For the builder: copy a fixed list of blocks and drop the rest, such as the index of hidden pictures and Apple's `AROT`. Never copy Adobe's APP14, which describes how the old file stored its colors and can make them wrong in the new one. Pillow writes the comment by itself, so don't add it twice.
+For the builder: copy every block except a fixed list, such as the index of hidden pictures and Apple's `AROT`. It was first the other way round, but cameras from before about 2000 keep their date and settings in blocks of their own, which were lost. Never copy Adobe's APP14, which describes how the old file stored its colors and can make them wrong in the new one. Pillow writes the comment by itself, so don't add it twice.
 
 ### In the email
 

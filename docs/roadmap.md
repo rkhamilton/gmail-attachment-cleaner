@@ -42,7 +42,7 @@ Each stage ends with something usable and gets a short spec before work starts. 
    **Status:** built, and cleaning and undo passed on the real test account. Cleaning is on.
    The interface was then redesigned, which replaces the layout and names in the specs of stages 2 to 4. Spec and mockup: [plans/interface-polish/spec.md](plans/interface-polish/spec.md). **Next: stage 5.**
 5. **Downsizing, and saving attachments to the computer:** the two features that download whole attachments, within a daily limit. Pictures first, then videos. Spec: [plans/stage-5-downsizing-and-saving/spec.md](plans/stage-5-downsizing-and-saving/spec.md).
-   **Status:** pictures and saving are built and tested with fakes (steps 1 to 7 of its order of work). Next: step 8, the checks with the test account, then a short spec for videos.
+   **Status:** pictures and saving are built, and passed on the real test account. Next: a short spec for videos (step 9 of its order of work).
 6. **Permanent delete and multiple accounts.**
 7. **Release:** finish the README with screenshots, and test installing on macOS and Windows, including the window for choosing a folder on Windows. Setup steps are added to the README as we learn them.
 
