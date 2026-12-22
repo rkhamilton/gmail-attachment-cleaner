@@ -728,9 +728,7 @@ describe("checking for new emails", () => {
   it("says when the app last checked, and checks again on request", async () => {
     await open();
     expect(screen.getByText(/Checked today at/)).toBeVisible();
-    await user.click(
-      screen.getByRole("button", { name: "Check for new emails" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Check Gmail" }));
     expect(server.asked.some((a) => a.path === "/api/scan")).toBe(true);
   });
 
@@ -753,9 +751,7 @@ describe("checking for new emails", () => {
     expect(
       screen.getByText(/today at 11:15/).closest("[role=status]"),
     ).toHaveTextContent(/today at 11:15/);
-    expect(
-      screen.getByRole("button", { name: "Check for new emails" }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Check Gmail" })).toBeVisible();
   });
 });
 

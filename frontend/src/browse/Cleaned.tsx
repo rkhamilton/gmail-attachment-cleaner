@@ -21,6 +21,7 @@ import {
 } from "../api/client";
 import { Icon } from "../components/Icon";
 import { count, day, shortDate, size, took, when } from "../format";
+import { Checked } from "./Banner";
 import { Folder } from "./CleaningOptions";
 import { emails, PROBLEMS } from "./marks";
 import { diskProblem, returnText } from "./runs";
@@ -78,7 +79,10 @@ export function Cleaned({
   const returning = returnText(runs);
   return (
     <>
-      <h1>Cleaned</h1>
+      <div className="title">
+        <h1>Cleaned</h1>
+        <Checked state={state} />
+      </div>
       <section className="card storage" aria-label="Storage">
         <p className="figure">
           {savings.in_trash > 0
@@ -88,9 +92,23 @@ export function Cleaned({
               : "No space freed yet"}
         </p>
         <p className="muted">
-          {returning
-            ? `${returning} To free the space sooner, empty your Gmail Trash. You can't undo after that.`
-            : "No originals are in Trash."}
+          {returning ? (
+            <>
+              {returning} To free the space sooner,{" "}
+              <a
+                className="link"
+                href={`https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}#trash`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                empty Trash in Gmail
+              </a>
+              . Emptying Trash permanently deletes everything in it, and you
+              can't undo after that. Then click Check Gmail to update this page.
+            </>
+          ) : (
+            "No originals are in Trash."
+          )}
         </p>
         <StorageBar
           savings={savings}
@@ -102,25 +120,12 @@ export function Cleaned({
       )}
       <WhereItGoes />
       <details className="trash-help">
-        <summary>Deleted messages in Gmail, and freeing space sooner</summary>
+        <summary>Why Gmail shows a deleted message</summary>
         <p>
           Gmail may show that a conversation has a deleted message. This is the
           original email in Trash. To restore it, use Undo on this page. If you
           move it out of Trash in Gmail instead, you will have both the original
           and the cleaned copy.
-        </p>
-        <p>
-          To free the space now,{" "}
-          <a
-            className="link"
-            href={`https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}#trash`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            empty Trash in Gmail
-          </a>
-          . This permanently deletes everything in Trash, and you will no longer
-          be able to undo.
         </p>
       </details>
 

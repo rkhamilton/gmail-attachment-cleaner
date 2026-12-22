@@ -210,11 +210,22 @@
 .checked {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 12px;
   min-height: 36px;
   margin-left: auto;
   color: var(--muted);
   font-size: 13px;
+}
+
+.checked > button {
+  gap: 6px;
+  border-color: var(--blue-line);
+  background: var(--blue-pale);
+  color: var(--blue);
+}
+
+.checked > button:hover {
+  background: #dce8fc;
 }
 
 .tip {

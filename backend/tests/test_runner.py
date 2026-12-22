@@ -961,14 +961,22 @@ def test_looking_in_trash_costs_nothing_when_nothing_waits_there(app):
     assert app.runner._thread is None
 
 
-def test_an_original_only_just_trashed_is_not_taken_for_gone(app, monkeypatch):
+def test_emptying_trash_straight_after_cleaning_counts_as_freed(app, monkeypatch):
     monkeypatch.setattr(runner, "NOT_YET", timedelta(hours=1))
     app.clean(A)
     app.mail.empty_trash()
+    app.runner._look_in_trash()
+    assert app.states() == {A: "freed"}
+
+
+def test_an_original_only_just_trashed_is_not_taken_for_restored(app, monkeypatch):
+    monkeypatch.setattr(runner, "NOT_YET", timedelta(hours=1))
+    app.clean(A)
+    app.mail.stored[A].labels.remove("TRASH")  # as if Gmail doesn't show it there yet
     app.runner._look_in_trash()
     assert app.states() == {A: "cleaned"}
     with Session(app.engine) as session:
         session.execute(update(Cleaned).values(cleaned_at=datetime.now(UTC) - timedelta(hours=2)))
         session.commit()
     app.runner._look_in_trash()
-    assert app.states() == {A: "freed"}
+    assert app.states() == {A: "restored"}

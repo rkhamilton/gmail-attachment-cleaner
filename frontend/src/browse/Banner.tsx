@@ -44,14 +44,17 @@ function Limit({ children }: { children: ReactNode }) {
   );
 }
 
-/** Beside the list's title: when the app last looked for new emails, and looking again. */
+/**
+ * Beside a page's title: when the app last checked Gmail, and checking again. It finds new emails, and
+ * which originals have left Trash.
+ */
 export function Checked({ state }: { state: AppState }) {
   const { scan, totals } = state;
   if (isScanProblem(scan) || state.paused_until) return null; // the banner says it
   if (scan) {
     return (
       <span className="checked" aria-live="polite">
-        Checking for new emails…{" "}
+        Checking Gmail…{" "}
         {scan.phase === "checking" &&
           scan.total != null &&
           `${count(scan.checked)} of ${count(scan.total)}`}
@@ -63,12 +66,12 @@ export function Checked({ state }: { state: AppState }) {
       {totals?.last_checked && `Checked ${when(totals.last_checked)}`}
       <button
         type="button"
-        className="icon-button"
-        aria-label="Check for new emails"
-        title="Check for new emails"
+        className="small-button"
+        title="Check Gmail for new emails and changes in Trash"
         onClick={() => void checkForNewEmails()}
       >
         <Icon name="refresh" />
+        Check Gmail
       </button>
     </span>
   );

@@ -15,7 +15,7 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
 ## Constraints
 - Runs on localhost only. Apart from calls to Google's APIs, no data leaves the machine.
 - Each user signs in with their own Google OAuth client, created in Google's Personal mode. A Personal mode client works only for the Google account that created it, so each connected account needs its own client. Clients and tokens are stored locally.
-- Nothing is permanently deleted without an explicit, plainly worded confirmation.
+- The app never permanently deletes an email. Gmail does, 30 days after cleaning or when the person empties Trash there.
 - **Plain-language UI:** large readable text, no jargon, and safe defaults throughout (originals go to Trash).
 - **Precise, neutral wording:** standard web app text, never conversational. It says exactly what happens to what, and uses one term for each thing: a **cleaned copy** replaces the **original**, space is **freed**, a paused clean **resumes**, and an undo **restores** emails.
 
@@ -115,7 +115,7 @@ Removing attachments without saving them never downloads them, so it is quick an
 
 ### 10. Safety and history
 - **See the result first:** pressing the text of a message in Ready to clean shows it as it will be, with the note, without changing anything.
-- Originals go to Trash, never straight to permanent deletion. A separate **Permanently delete processed originals** action requires its own confirmation and explains that storage is freed only after this step (or after Gmail empties Trash at 30 days).
+- Originals go to Trash, and the app never permanently deletes them. If it ever makes a mistake, the original is still there. Storage is freed when Gmail deletes them after 30 days, or sooner if the person empties Trash in Gmail. The Cleaned page links to it and warns that this deletes everything in Trash and ends undo.
 - **Undo:** for one message or a whole run, while the original is still in Trash: restore it, with any label changes made since, and move the cleaned copy to Trash.
 - A persistent local log of every processed message: original ID, new ID, action, files affected, space freed, and where the attachments were saved, if they were.
 - Handles Gmail API rate limits with automatic retry and backoff.
@@ -152,8 +152,8 @@ Removing attachments without saving them never downloads them, so it is quick an
 - **Cleaned page** for the current account:
   - **Where the storage is:** freed (counting only originals that have been permanently deleted), waiting in Trash, and still in the email. It leads with how much will be freed, and when.
   - **Each time emails were cleaned:** date, number of messages, how long it took, space, and until when it can be undone, or that it is freed or restored. Each opens to its emails, with what was removed or why it failed, and where the attachments were saved, if they were.
-  - **Permanently delete originals now:** requires its own confirmation, saying that this can't be undone.
-- When Gmail empties Trash on its own after 30 days, the app detects this on the next scan and marks those runs as Freed.
+  - **Check Gmail:** the same button as on Choose emails. It finds new emails, and which originals have left Trash.
+- When originals have been deleted from Trash, by Gmail or by the person, the app finds this at its next check and marks them as Freed.
 - Totals are calculated from the per-message log, so they stay correct across sessions and app updates.
 
 ## Acceptance criteria

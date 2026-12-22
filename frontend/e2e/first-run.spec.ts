@@ -50,10 +50,8 @@ test("first run: add the key, sign in, scan, see the list, sign out", async ({
   await expect(page.getByText(/Checked today at/)).toBeVisible();
   await page.screenshot({ path: "test-results/browse-after-first-scan.png" });
 
-  await page.getByRole("button", { name: "Check for new emails" }).click();
-  await expect(
-    page.getByRole("button", { name: "Check for new emails" }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Check Gmail" }).click();
+  await expect(page.getByRole("button", { name: "Check Gmail" })).toBeVisible();
 
   await page.getByRole("button", { name: /Account:/ }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();

@@ -43,7 +43,7 @@ Each stage ends with something usable and gets a short spec before work starts. 
    The interface was then redesigned, which replaces the layout and names in the specs of stages 2 to 4. Spec and mockup: [plans/interface-polish/spec.md](plans/interface-polish/spec.md). **Next: stage 5.**
 5. **Downsizing, and saving attachments to the computer:** the two features that download whole attachments, within a daily limit. Pictures first, then videos. Spec: [plans/stage-5-downsizing-and-saving/spec.md](plans/stage-5-downsizing-and-saving/spec.md).
    **Status:** pictures, saving and videos are built, and passed on the real test account. What is left to look at is in the status of the spec and of [videos.md](plans/stage-5-downsizing-and-saving/videos.md). **Next: stage 6.**
-6. **Permanent delete and multiple accounts.**
+6. **Multiple accounts.** Permanent delete was dropped: the app never permanently deletes an email, and people who want the space sooner empty Trash in Gmail.
 7. **Release:** finish the README with screenshots, and test installing on macOS and Windows, including the window for choosing a folder on Windows. Setup steps are added to the README as we learn them.
 
 ## To check on a real mailbox

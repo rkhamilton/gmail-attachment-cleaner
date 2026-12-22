@@ -94,7 +94,7 @@ OFFLINE_WAIT = 60
 REFUSED_WAITS = (60, 300, 900, 3600)  # seconds between tries while Gmail refuses to open the mailbox
 CLOCK_CHECK = 30  # seconds between looks at the clock while waiting, so sleep and wake don't matter
 BETWEEN_RUNS = timedelta(minutes=15)  # at least, before the app carries on by itself
-NOT_YET = timedelta(hours=1)  # an original trashed this recently may not be listed in Trash yet
+NOT_YET = timedelta(hours=1)  # Gmail may not show yet that an original trashed this recently is in Trash
 FIXED_LABELS = {"SENT", "DRAFT", "TRASH", "SPAM", "CHAT"}  # Gmail doesn't let anyone change these
 
 
@@ -942,25 +942,28 @@ class Runner:
 
     def _look_in_trash(self) -> None:
         try:
-            before = datetime.now(UTC) - NOT_YET
             with Session(self.engine) as session:
                 waiting = session.execute(
-                    select(Cleaned.id, Cleaned.message_id).where(
-                        Cleaned.state == "cleaned", Cleaned.cleaned_at < before
+                    select(Cleaned.id, Cleaned.message_id, Cleaned.cleaned_at).where(
+                        Cleaned.state == "cleaned"
                     )
                 ).all()
             if not waiting:
                 return
             trashed = self.gmail.trashed()
             changed = False
-            for row_id, message_id in waiting:
+            settled = datetime.now(UTC) - NOT_YET
+            for row_id, message_id, cleaned_at in waiting:
                 if message_id in trashed:
                     continue
                 if self._jobs or self._cancel.is_set():
                     break  # the person is waiting for something else; the next scan looks again
                 info = self.gmail.info(message_id)
-                if info is None or not info.in_trash:
-                    self._advance(self._row(row_id), "freed" if info is None else "restored")
+                if info is None:
+                    self._advance(self._row(row_id), "freed")
+                    changed = True
+                elif not info.in_trash and cleaned_at < settled:
+                    self._advance(self._row(row_id), "restored")
                     changed = True
             if changed:
                 self.on_change()
