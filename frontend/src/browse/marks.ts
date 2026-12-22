@@ -32,8 +32,8 @@ export const PROBLEMS: Record<Reason, string> = {
   deleted:
     "It, or its cleaned copy, was deleted in Gmail before the app had finished.",
   unexpected: "Something went wrong in the app.",
-  small: "Its pictures are already small.",
-  unshrinkable: "Its pictures couldn't be made smaller.",
+  small: "Downsizing would hardly make it smaller.",
+  unshrinkable: "Its pictures or videos couldn't be made smaller.",
 };
 
 const CANNOT = {
@@ -52,16 +52,42 @@ export function whyNot(row: Row, status: Status): string | null {
     return null;
   return row.cannot
     ? CANNOT[row.cannot]
-    : "This email has no large photos to make smaller.";
+    : "This email has no large photos or videos that can be made smaller.";
 }
 
 export function emails(n: number): string {
   return `${count(n)} ${n === 1 ? "email" : "emails"}`;
 }
 
-/** How small pictures become, in a few words: "2 MP, 80%". */
-export function downsizeText(settings: DownsizeSettings): string {
-  return `${settings.megapixels} MP, ${settings.quality}%`;
+export const VIDEO_SIZES: [DownsizeSettings["video_size"], string][] = [
+  ["same", "Same size"],
+  ["1080p", "1080p"],
+  ["720p", "720p"],
+];
+export const VIDEO_QUALITIES: [DownsizeSettings["video_quality"], string][] = [
+  ["best", "Best quality"],
+  ["balanced", "Balanced"],
+  ["smaller", "Smaller file"],
+];
+
+/** How small an email's files become, in a few words: "2 MP, 80%", "720p, balanced" or "2 MP and 720p". */
+export function downsizeText(
+  settings: DownsizeSettings,
+  shrinks: Row["shrinks"],
+): string {
+  const size = new Map(VIDEO_SIZES).get(settings.video_size)!;
+  if (!shrinks.includes("video"))
+    return `${settings.megapixels} MP, ${settings.quality}%`;
+  if (shrinks.includes("photo"))
+    return `${settings.megapixels} MP and ${size.toLowerCase()}`;
+  return `${size}, ${settings.video_quality}`;
+}
+
+/** What Downsize makes smaller in an email: "pictures", "videos", or "pictures and videos". */
+export function shrinkText({ shrinks }: Row): string {
+  return shrinks
+    .map((kind) => (kind === "photo" ? "pictures" : "videos"))
+    .join(" and ");
 }
 
 /** What a mark did, in a sentence or two. */
@@ -110,7 +136,7 @@ export function markedText(
         `${count(n)} ${n === 1 ? why.replace("have", "has").replace("are", "is") : why} and ${n === 1 ? "was" : "were"} left as ${n === 1 ? "it was" : "they were"}.`,
       );
   };
-  skipped(result.nothing_to_downsize, "have no large photos");
+  skipped(result.nothing_to_downsize, "have no large photos or videos");
   skipped(result.drafts, "are in Drafts");
   skipped(result.signed, "are signed or encrypted");
   skipped(result.running, "are being cleaned now");

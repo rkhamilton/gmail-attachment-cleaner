@@ -22,7 +22,7 @@ def photo(size=MB):
 
 EMAILS = [
     message(1, size=5 * MB, files=[photo(), ("report.pdf", "application/pdf", MB)]),
-    message(2, size=4 * MB, files=[("clip.mov", "video/quicktime", 2 * MB)]),
+    message(2, size=4 * MB, files=[("clip.avi", "video/x-msvideo", 2 * MB)]),
     message(3, size=3 * MB, files=[("report.pdf", "application/pdf", MB)]),
     message(4, size=2 * MB, files=[photo()], labels=["\\Draft"]),
     message(5, size=1 * MB, files=[photo()]),
@@ -98,9 +98,13 @@ def test_each_row_says_which_marks_can_apply(marks, index):
         (("photo", "image/jpeg", 300_001), True),
         (("logo.jpg", "image/jpeg", 300_000), False),
         (("screen.png", "image/png", 5 * MB), False),
+        (("IMG_2.MOV", "application/octet-stream", 1_000_001), True),
+        (("clip", "video/mp4", 1_000_001), True),
+        (("clip.mp4", "video/mp4", 1_000_000), False),
+        (("MVI_1.AVI", "video/x-msvideo", 5 * MB), False),
     ],
 )
-def test_downsize_is_offered_for_big_jpeg_and_heic_photos(engine, index, file, offered):
+def test_downsize_is_offered_for_big_files_of_the_kinds_it_can_shrink(engine, index, file, offered):
     add_messages(engine, [message(7, files=[file])])
     assert ("downsize" in index.rows(["70"])[0].marks) == offered
     assert Marks(engine).mark(["70"], "downsize").marked == offered  # the same rule, in the database
@@ -241,6 +245,28 @@ def test_an_estimate_covers_the_emails_that_can_be_downsized_and_marks_none(mark
     assert set(statuses(index).values()) == {"unreviewed"}
 
 
+@pytest.fixture
+def filmed(marks, engine):
+    add_messages(engine, [message(8, size=8 * MB, files=[photo(), ("a.mov", "video/quicktime", 5 * MB)])])
+    return "80"
+
+
+def test_a_video_is_expected_to_halve_beside_its_photo(marks, index, engine, filmed):
+    estimate = marks.estimate([filmed, A], TWO)
+    assert (estimate.photos, estimate.videos) == (2, 1)
+    video = 2_500_000 * 78 / 57  # at 1080p and Balanced
+    assert estimate.frees == pytest.approx(2 * 944_210 + video, abs=1)
+    marks.mark([filmed], "downsize", TWO)
+    assert index.rows([filmed])[0].frees == pytest.approx(944_210 + video, abs=1)
+    assert review(engine).queue.frees == pytest.approx(944_210 + video, abs=1)
+
+
+def test_the_daily_limits_are_planned_as_if_videos_stayed_as_large(marks, filmed):
+    marks.mark([filmed], "downsize", TWO)
+    [work] = marks.queued()
+    assert work.upload == 8 * MB - 944_210
+
+
 def test_other_settings_replace_the_ones_before_and_can_be_undone(marks, index):
     marks.mark([A], "downsize", FOUR)
     changed = marks.mark([A], "downsize", TWO)
@@ -266,7 +292,7 @@ def test_what_needs_no_download_goes_first_then_what_frees_most_for_it(engine):
     add_messages(
         engine,
         [
-            message(1, size=20 * MB, files=[photo(5 * MB), ("a.mov", "video/quicktime", 9 * MB)]),
+            message(1, size=20 * MB, files=[photo(5 * MB), ("a.avi", "video/x-msvideo", 9 * MB)]),
             message(2, size=8 * MB, files=[photo(5 * MB)]),
             message(3, size=1 * MB, files=[("a.pdf", "application/pdf", MB // 2)]),
             message(4, size=2 * MB, files=[("b.pdf", "application/pdf", MB)]),

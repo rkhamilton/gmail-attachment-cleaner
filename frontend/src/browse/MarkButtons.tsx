@@ -1,20 +1,25 @@
 import type { Choice, Mark, Row } from "../api/client";
-import { downsizeText, whyNot } from "./marks";
+import { downsizeText, shrinkText, whyNot } from "./marks";
 
-const MARKS: { mark: Mark; label: string; key: string; does: string }[] = [
+const MARKS: {
+  mark: Mark;
+  label: string;
+  key: string;
+  does: (row: Row) => string;
+}[] = [
   // First, because only some emails have it, and the others stay in line without it.
   {
     mark: "downsize",
     label: "Downsize",
     key: "D",
-    does: "Make the pictures smaller in",
+    does: (row) => `Make the ${shrinkText(row)} smaller in`,
   },
-  { mark: "keep", label: "Keep", key: "K", does: "Keep the files in" },
+  { mark: "keep", label: "Keep", key: "K", does: () => "Keep the files in" },
   {
     mark: "remove",
     label: "Remove files",
     key: "R",
-    does: "Remove the files from",
+    does: () => "Remove the files from",
   },
 ];
 
@@ -38,11 +43,11 @@ export function MarkButtons({
           <button
             type="button"
             className="small-button"
-            aria-label={`Change how small the pictures become in “${subject}”: ${downsizeText(row.downsize)}`}
-            title="Change how small its pictures become (D)"
+            aria-label={`Change how small the ${shrinkText(row)} become in “${subject}”: ${downsizeText(row.downsize, row.shrinks)}`}
+            title={`Change how small its ${shrinkText(row)} become (D)`}
             onClick={() => onMark("downsize")}
           >
-            {downsizeText(row.downsize)}
+            {downsizeText(row.downsize, row.shrinks)}
           </button>
         )}
         <button
@@ -71,8 +76,8 @@ export function MarkButtons({
             aria-pressed={row.status === mark}
             // Not `disabled`, so that pointing at it or reaching it by keyboard still says why.
             aria-disabled={reason !== null}
-            aria-label={`${does} “${subject}”`}
-            title={reason ?? `${does} this email (${key})`}
+            aria-label={`${does(row)} “${subject}”`}
+            title={reason ?? `${does(row)} this email (${key})`}
             onClick={() => onMark(row.status === mark ? "unreviewed" : mark)}
           >
             {mark === "remove" && row.status === "failed" ? "Try again" : label}

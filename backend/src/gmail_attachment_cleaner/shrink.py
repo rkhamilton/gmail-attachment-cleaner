@@ -25,12 +25,13 @@ pillow_heif.register_heif_opener()
 
 type Why = Literal[
     "small",  # it wouldn't come out enough smaller to be worth it
-    "format",  # not a JPEG or HEIC
+    "format",  # not a JPEG or HEIC, or not a video that video.py takes
     "damaged",
-    "colors",  # stored in a way a JPEG can't hold, or that would change how it looks
+    "colors",  # stored in a way the new file can't hold, or that would change how it looks
     "large",  # more pixels than a camera makes, which would take too much memory
-    "several",  # separate pictures in one file
-    "information",  # something it says about the photo couldn't be carried over
+    "several",  # separate pictures in one file, or tracks of a video
+    "information",  # something it says about itself couldn't be carried over
+    "slow",  # a video that would take too long
 ]
 
 

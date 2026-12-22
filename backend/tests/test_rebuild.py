@@ -283,6 +283,19 @@ def test_only_the_picture_and_the_note_change():
     assert text == "Look\r\n\r\n[Pictures made smaller:\r\ndog.jpg (2.4 MB to 1 KB)]\r\n"
 
 
+def test_a_video_stays_the_kind_of_file_it_was():
+    raw = in_mixed(TEXT, f"{picture('IMG_1.MOV', 'video/quicktime')}--B\n{picture('dog.jpg')}")
+    outline, _ = as_imap(raw)
+    film = Smaller(b"a smaller video", 9_000_000, video=True)
+    built = with_smaller(outline, split(raw), {"2": film}, "abc").raw
+    _, video, _ = message_from_bytes(built).get_payload()
+    assert (video.get_content_type(), video.get_filename()) == ("video/quicktime", "IMG_1.MOV")
+    assert video.get_payload(decode=True) == film.data
+    assert "[Videos made smaller:\r\nIMG_1.MOV (9.0 MB to 1 KB)]" in texts(built, "text/plain")[0]
+    both = with_smaller(outline, split(raw), {"2": film, "3": NEW}, "abc")
+    assert "[Pictures and videos made smaller:\nIMG_1.MOV" in both.text
+
+
 def test_a_heic_photo_is_renamed_because_it_is_now_a_jpeg():
     built = shrunk(in_mixed(TEXT, picture("IMG_1.HEIC", "image/heic")), "2")
     _, photo = message_from_bytes(built).get_payload()

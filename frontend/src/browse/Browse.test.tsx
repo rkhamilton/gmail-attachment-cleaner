@@ -72,6 +72,7 @@ function row(n: number, overrides: Partial<Row> = {}): Row {
     attachments: [tile(n * 10), tile(n * 10 + 1)],
     conversation: 0,
     status: "unreviewed",
+    shrinks: [],
     downsize: null,
     problem: null,
     cannot: null,
@@ -252,11 +253,14 @@ class FakeServer {
         ids: string[];
         settings: DownsizeSettings;
       };
-      const n = this.rows.filter(
+      const can = this.rows.filter(
         (r) => ids.includes(r.id) && r.marks.includes("downsize"),
-      ).length;
+      );
+      const n = can.length;
       return json({
         emails: n,
+        photos: can.filter((r) => r.shrinks.includes("photo")).length,
+        videos: can.filter((r) => r.shrinks.includes("video")).length,
         frees: (n * 1_000_000) / settings.megapixels,
         photo_size: settings.megapixels * 100_000,
       });
@@ -1202,32 +1206,65 @@ describe("keyboard", () => {
 describe("Downsize", () => {
   const dialog = () => screen.findByRole("dialog");
   const canDownsize = (...rows: Row[]) =>
-    rows.forEach((r) => (r.marks = ["keep", "remove", "downsize"]));
+    rows.forEach((r) => {
+      r.marks = ["keep", "remove", "downsize"];
+      r.shrinks = ["photo"];
+    });
+  const settings: DownsizeSettings = {
+    megapixels: 4,
+    quality: 90,
+    video_size: "720p",
+    video_quality: "best",
+  };
 
   it("offers the settings used last, and Enter accepts them", async () => {
     canDownsize(server.rows[0]);
     await open();
     act(() =>
-      FakeEventSource.send({
-        ...server.state(),
-        last_downsize: { megapixels: 4, quality: 90 },
-      }),
+      FakeEventSource.send({ ...server.state(), last_downsize: settings }),
     );
     await user.keyboard("{ArrowDown}d");
     expect(await dialog()).toHaveTextContent("Downsize 1 email");
-    expect(screen.getByRole("radio", { name: "4 MP" })).toBeChecked();
+    expect(await screen.findByRole("radio", { name: "4 MP" })).toBeChecked();
     expect(server.marks()).toEqual([]);
     await user.keyboard("{Enter}");
     await waitFor(() =>
       expect(server.marks()).toEqual([
-        {
-          ids: ["m1"],
-          status: "downsize",
-          downsize: { megapixels: 4, quality: 90 },
-        },
+        { ids: ["m1"], status: "downsize", downsize: settings },
       ]),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("asks only about videos if that is what the email holds", async () => {
+    canDownsize(server.rows[0]);
+    server.rows[0].shrinks = ["video"];
+    await open();
+    await user.keyboard("{ArrowDown}d");
+    expect(await screen.findByRole("group", { name: "Videos" })).toBeVisible();
+    expect(screen.queryByRole("group", { name: "Photos" })).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "720p" }));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Quality" }),
+      "Smaller file",
+    );
+    await user.click(screen.getByRole("button", { name: "Downsize" }));
+    await waitFor(() =>
+      expect(server.marks()).toMatchObject([
+        { downsize: { video_size: "720p", video_quality: "smaller" } },
+      ]),
+    );
+  });
+
+  it("asks about both if some emails hold photos and others videos", async () => {
+    canDownsize(server.rows[0], server.rows[1]);
+    server.rows[0].shrinks = ["video"];
+    await open();
+    await user.click(screen.getByRole("checkbox", { name: /Select all/ }));
+    const bar = screen.getByText(/emails selected/).closest("div")!;
+    await user.click(within(bar).getByRole("button", { name: /^Downsize/ }));
+    expect(await screen.findByRole("group", { name: "Videos" })).toBeVisible();
+    expect(screen.getByRole("group", { name: "Photos" })).toBeVisible();
   });
 
   it("says how many of the emails selected it applies to, and what other settings free", async () => {
@@ -1262,16 +1299,22 @@ describe("Downsize", () => {
     canDownsize(server.rows[0]);
     Object.assign(server.rows[0], {
       status: "downsize",
-      downsize: { megapixels: 1, quality: 60 },
+      downsize: { ...settings, megapixels: 1, quality: 60 },
+    });
+    Object.assign(server.rows[1], {
+      status: "downsize",
+      shrinks: ["video"],
+      downsize: settings,
     });
     render(<App />);
     act(() => FakeEventSource.send(server.state()));
     await user.click(
       await screen.findByRole("button", { name: /^Ready to clean/ }),
     );
+    expect(await screen.findByText("720p, best")).toBeVisible();
     await user.click(await screen.findByText("1 MP, 60%"));
     await dialog();
-    expect(screen.getByRole("radio", { name: "1 MP" })).toBeChecked();
+    expect(await screen.findByRole("radio", { name: "1 MP" })).toBeChecked();
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Quality" }),
       "90%",
@@ -1294,7 +1337,7 @@ describe("Downsize", () => {
     expect(server.marks()).toEqual([]);
   });
 
-  it("is offered only for emails with photos to make smaller, and D says why not", async () => {
+  it("is offered only for emails with something to make smaller, and D says why not", async () => {
     canDownsize(server.rows[1]);
     await open();
     expect(screen.getAllByRole("button", { name: /^Make the/ })).toHaveLength(
@@ -1302,7 +1345,7 @@ describe("Downsize", () => {
     );
     await user.keyboard("{ArrowDown}d");
     expect(
-      screen.getByText("This email has no large photos to make smaller."),
+      screen.getByText(/no large photos or videos that can be made smaller/),
     ).toBeVisible();
     expect(screen.queryByRole("dialog")).toBeNull();
     await user.keyboard("{ArrowDown}d");
@@ -1325,6 +1368,7 @@ const running = {
   total: 212,
   phase: "working" as const,
   stopping: false,
+  making_video: false,
   seconds_left: 300,
   retry_at: null,
 };
@@ -1441,9 +1485,17 @@ describe("cleaning", () => {
     expect(
       screen.getByRole("heading", { name: "2 emails cleaned" }),
     ).toBeVisible();
-    expect(screen.getByText(/already small/)).toHaveTextContent(
-      "3 emails stayed as they were, because their pictures are already small. 1 email stayed as it was, because its pictures couldn't be made smaller.",
+    expect(screen.getByText(/hardly make them smaller/)).toHaveTextContent(
+      "3 emails stayed as they were, because downsizing would hardly make them smaller. 1 email stayed as it was, because its pictures or videos couldn't be made smaller.",
     );
+  });
+
+  it("says when it is making a video smaller, because one email then takes minutes", async () => {
+    await open(server.state());
+    send({ run: { ...running, making_video: true } });
+    expect(screen.getByText(/Making a video smaller/)).toBeVisible();
+    send({ run: running });
+    expect(screen.queryByText(/Making a video smaller/)).toBeNull();
   });
 
   async function openReady(state: Partial<AppState> = {}) {
@@ -1725,7 +1777,7 @@ describe("Cleaned", () => {
         /Made smaller: dog.jpg \(2.4 MB to 310 KB\). Saved to this computer/,
       ),
     ).toBeVisible();
-    expect(screen.getByText(/Its pictures are already small/)).toBeVisible();
+    expect(screen.getByText(/would hardly make it smaller/)).toBeVisible();
   });
 
   it("doesn't offer to undo an email that was cleaned again later", async () => {

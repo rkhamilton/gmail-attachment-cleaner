@@ -37,7 +37,11 @@ export function progressText(run: RunProgress): string {
     );
   else if (run.phase === "offline")
     said.push("Gmail can't be reached. The app keeps trying.");
-  else if (run.seconds_left != null) said.push(timeLeft(run.seconds_left));
+  else {
+    if (run.making_video)
+      said.push("Making a video smaller, which can take a few minutes.");
+    if (run.seconds_left != null) said.push(timeLeft(run.seconds_left));
+  }
   return said.join(" ");
 }
 
@@ -92,11 +96,11 @@ function cleanEnding(
   }
   if (run.small)
     said.push(
-      `${emails(run.small)} stayed as ${run.small === 1 ? "it was, because its" : "they were, because their"} pictures are already small.`,
+      `${emails(run.small)} stayed as ${run.small === 1 ? "it was" : "they were"}, because downsizing would hardly make ${run.small === 1 ? "it" : "them"} smaller.`,
     );
   if (run.unshrinkable)
     said.push(
-      `${emails(run.unshrinkable)} stayed as ${run.unshrinkable === 1 ? "it was, because its" : "they were, because their"} pictures couldn't be made smaller.`,
+      `${emails(run.unshrinkable)} stayed as ${run.unshrinkable === 1 ? "it was, because its" : "they were, because their"} pictures or videos couldn't be made smaller.`,
     );
   if (ended === "daily_limit" && carryOn) said.push(carryOnText(carryOn));
   else if (left)

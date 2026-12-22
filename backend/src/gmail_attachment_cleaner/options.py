@@ -1,5 +1,5 @@
-"""The choices for cleaning: how small an email's pictures become, and whether files are saved to the computer
-first."""
+"""The choices for cleaning: how small an email's photos and videos become, and whether files are saved to the
+computer first."""
 
 from pathlib import Path
 from typing import Literal
@@ -10,12 +10,20 @@ from sqlalchemy.orm import Session
 
 from .database import Remembered
 
-SMALLER_BY = 0.2  # a picture is replaced only by one at least this much smaller
+SMALLER_BY = 0.2  # a photo or video is replaced only by one at least this much smaller
 
 # The size of a photo by megapixels, at quality 80, and how quality changes that. Measured on photos from
 # phones; it varies a lot with what is in the picture, so it's only ever "about".
 _PHOTO = {1: 190_000, 2: 310_000, 4: 530_000}
 _QUALITY = [(50, 0.55), (60, 0.64), (70, 0.77), (80, 1.0), (85, 1.2), (90, 1.6), (95, 2.4)]
+
+type VideoSize = Literal["same", "1080p", "720p"]  # the length of the short side
+type VideoQuality = Literal["best", "balanced", "smaller"]
+
+# How large a video becomes for its size, measured on ten from phones and cameras. It depends most on how
+# well it's compressed already, which its size doesn't tell, so this is a rough guess.
+_VIDEO: dict[VideoSize, float] = {"same": 0.6, "1080p": 0.5, "720p": 0.33}
+_VIDEO_QUALITY: dict[VideoQuality, float] = {"best": 1.4, "balanced": 1.0, "smaller": 0.7}
 
 
 class DownsizeSettings(BaseModel, frozen=True):
@@ -23,6 +31,8 @@ class DownsizeSettings(BaseModel, frozen=True):
 
     megapixels: Literal[1, 2, 4] = 2
     quality: int = Field(80, ge=50, le=95)
+    video_size: VideoSize = "1080p"
+    video_quality: VideoQuality = "balanced"
 
     def photo_size(self) -> int:
         """About how many bytes a photo made smaller has."""
@@ -31,10 +41,14 @@ class DownsizeSettings(BaseModel, frozen=True):
                 factor = less + (more - less) * (self.quality - low) / (high - low)
         return round(_PHOTO[self.megapixels] * factor)
 
-    def smaller(self, size: int) -> int:
+    def smaller_photo(self, size: int) -> int:
         """About how many bytes a photo of this size has afterwards: as many, if it would be left alone."""
         made = self.photo_size()
         return made if made <= size * (1 - SMALLER_BY) else size
+
+    def video_share(self) -> float:
+        """About what share of its size a video has afterwards."""
+        return min(1 - SMALLER_BY, _VIDEO[self.video_size] * _VIDEO_QUALITY[self.video_quality])
 
 
 class Options(BaseModel, frozen=True):

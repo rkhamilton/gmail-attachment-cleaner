@@ -679,6 +679,10 @@ export interface components {
        * @default 80
        */
       quality: number;
+      /** @default 1080p */
+      video_size: components["schemas"]["VideoSize"];
+      /** @default balanced */
+      video_quality: components["schemas"]["VideoQuality"];
     };
     /**
      * EmailList
@@ -707,6 +711,10 @@ export interface components {
     Estimate: {
       /** Emails */
       emails: number;
+      /** Photos */
+      photos: number;
+      /** Videos */
+      videos: number;
       /** Frees */
       frees: number;
       /** Photo Size */
@@ -1166,6 +1174,8 @@ export interface components {
       /** Conversation */
       conversation: number;
       status: components["schemas"]["Status"];
+      /** Shrinks */
+      shrinks: ("photo" | "video")[];
       downsize: components["schemas"]["DownsizeSettings"] | null;
       problem: components["schemas"]["Reason"] | null;
       /** Cannot */
@@ -1235,6 +1245,11 @@ export interface components {
        * @default false
        */
       stopping: boolean;
+      /**
+       * Making Video
+       * @default false
+       */
+      making_video: boolean;
       /** Seconds Left */
       seconds_left?: number | null;
       /** Retry At */
@@ -1342,6 +1357,10 @@ export interface components {
       /** Context */
       ctx?: Record<string, never>;
     };
+    /** @enum {string} */
+    VideoQuality: "best" | "balanced" | "smaller";
+    /** @enum {string} */
+    VideoSize: "same" | "1080p" | "720p";
     /** @enum {string} */
     View: "setup" | "sign_in_again" | "scanning" | "browse";
     /** ViewName */

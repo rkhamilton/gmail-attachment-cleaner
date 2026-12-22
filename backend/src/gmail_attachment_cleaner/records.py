@@ -3,6 +3,7 @@
 It stays in the account's database, on this computer. report.py prints counts from it.
 """
 
+import contextlib
 import json
 import logging
 import threading
@@ -14,7 +15,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from . import content
+from . import content, mp4
 from .database import Attachment, FileFacts, PushBack, Transfer
 from .options import DownsizeSettings
 
@@ -54,16 +55,25 @@ def note_downsized(
     why: str | None,
     seconds: float,
 ) -> None:
-    """Keep how making a picture smaller went. `why` it was left alone, if it was."""
+    """Keep how making a photo or video smaller went. `why` it was left alone, if it was."""
     attachment = session.scalar(
         select(Attachment).where(Attachment.message_id == message_id, Attachment.part == part)
     )
     if attachment is None:
         return
-    note_picture(session, attachment, data, whole=True)
-    session.flush()
-    facts = _facts(session, attachment)
-    facts.megapixels, facts.quality = settings.megapixels, settings.quality
+    if attachment.video:
+        facts = _facts(session, attachment)
+        facts.video_size, facts.video_quality = settings.video_size, settings.video_quality
+        with contextlib.suppress(mp4.Unreadable, mp4.Unknown):
+            movie = mp4.read(data)
+            facts.length = movie.seconds
+            for track in movie.of("vide"):
+                facts.format, facts.width, facts.height = track.codec, track.width, track.height
+    else:
+        note_picture(session, attachment, data, whole=True)
+        session.flush()
+        facts = _facts(session, attachment)
+        facts.megapixels, facts.quality = settings.megapixels, settings.quality
     facts.new_size, facts.why, facts.seconds = new_size, why, seconds
 
 

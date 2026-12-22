@@ -55,7 +55,12 @@ import { type Page, Steps } from "./Steps";
 import { useShortcuts } from "./useShortcuts";
 
 const TIP_HIDDEN = "tip-hidden"; // in the browser's storage, once the first tip is dismissed
-const DEFAULT_DOWNSIZE: DownsizeSettings = { megapixels: 2, quality: 80 };
+const DEFAULT_DOWNSIZE: DownsizeSettings = {
+  megapixels: 2,
+  quality: 80,
+  video_size: "1080p",
+  video_quality: "balanced",
+};
 const NOTHING_QUEUED: Queue = {
   remove: 0,
   downsize: 0,
@@ -114,7 +119,7 @@ interface Done {
   size: number;
 }
 
-/** Emails to downsize, while the person chooses how small their pictures become. */
+/** Emails to downsize, while the person chooses how small their pictures and videos become. */
 interface Downsizing {
   ids: string[];
   initial: DownsizeSettings | null; // null for those used last

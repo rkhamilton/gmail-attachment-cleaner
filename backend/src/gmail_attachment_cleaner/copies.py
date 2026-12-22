@@ -3,19 +3,23 @@
 What an email's copy is made of comes from rebuild.py. When it is added, and what happens to the original,
 is up to runner.py.
 
-An email whose files are only removed is never downloaded, apart from its text. One whose pictures are made
-smaller, or whose files are saved first, is downloaded whole through the API, and kept on the disk until it
-is done, so an interruption never downloads it twice.
+An email whose files are only removed is never downloaded, apart from its text. One whose photos and videos
+are made smaller, or whose files are saved first, is downloaded whole through the API, and kept on the disk
+until it is done, so an interruption never downloads it twice. So is each video made smaller, which takes too
+long to do again whenever the copy is compared.
 """
 
 import imaplib
 import json
 import logging
+import shutil
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email import message_from_bytes
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 from typing import Literal
 
 from sqlalchemy import Engine, select
@@ -41,9 +45,10 @@ from .rebuild import (
     without_attachments,
 )
 from .records import note_downsized
-from .saving import DiskProblem
+from .saving import SPARE, DiskProblem
 from .shrink import LeftAlone, shrink
 from .storage import write_private
+from .video import shrink_video
 
 log = logging.getLogger(__name__)
 
@@ -66,7 +71,7 @@ class Failure(Exception):
 
 
 class NothingSmaller(Exception):
-    """None of the email's pictures came out smaller, so it stays as it is. Not a failure."""
+    """None of the email's photos and videos came out smaller, so it stays as it is. Not a failure."""
 
     def __init__(self, reason: Reason):
         super().__init__(reason)
@@ -101,15 +106,29 @@ class _Email:
     size: int
     files: list[tuple[str, str, int]]  # part, name and size of each attachment in the index
     photos: set[str]  # the parts that Downsize is tried on
+    videos: set[str]
 
 
 class Copies:
-    """Reads the parts of emails that are kept, several emails at a time, and builds their copies."""
+    """Reads the parts of emails that are kept, several emails at a time, and builds their copies.
 
-    def __init__(self, engine: Engine, reader: GmailReader, gmail: Gmail):
+    Making a video smaller can take minutes. `check` is called often meanwhile, and what it raises ends it.
+    `on_video` is told when one begins and ends.
+    """
+
+    def __init__(
+        self,
+        engine: Engine,
+        reader: GmailReader,
+        gmail: Gmail,
+        check: Callable[[], None] = lambda: None,
+        on_video: Callable[[bool], None] = lambda making: None,
+    ):
         self.engine = engine
         self.reader = reader
         self.gmail = gmail
+        self.check = check
+        self.on_video = on_video
         self.folder = gmail.folder / "cleaning"
         self._found: dict[str, tuple[Outline, Parts]] = {}  # an email's contents never change
         # The latest that took a whole email:
@@ -159,12 +178,15 @@ class Copies:
         return self._file(message_id).exists()
 
     def clear(self) -> None:
-        """Remove what was downloaded, once its email is done."""
+        """Remove what was downloaded and made, once its email is done."""
         self._built = None
         if self.folder.is_dir():
             for path in self.folder.iterdir():
                 try:
-                    path.unlink(missing_ok=True)
+                    if path.is_dir():  # a video's, if the app ended while making it
+                        shutil.rmtree(path)
+                    else:
+                        path.unlink(missing_ok=True)
                 except OSError as error:
                     log.info("Couldn't remove a download: %r", error)
 
@@ -188,12 +210,7 @@ class Copies:
             answer = self.gmail.raw(message_id, email.size)
             if answer is None:
                 raise Failure("changed")
-            try:
-                self.folder.mkdir(parents=True, exist_ok=True)
-                write_private(path, answer[1])
-            except OSError as error:
-                log.warning("Couldn't keep a download: %r", error)
-                raise DiskProblem("no_room") from error
+            _keep(path, answer[1])
         parts = split(path.read_bytes())
         if not agrees(outline, parts):
             log.warning("An email's parts aren't as Gmail describes them")
@@ -203,27 +220,72 @@ class Copies:
     def _smaller(
         self, message_id: str, settings: DownsizeSettings, outline: Outline, parts: Parts
     ) -> dict[str, Smaller]:
-        photos = self._emails([message_id])[message_id].photos
+        email = self._emails([message_id])[message_id]
+        if "" not in outline.groups:  # an email that is one file has nowhere for a note
+            raise NothingSmaller("unshrinkable")
         smaller, reasons = {}, set()
         for a in outline.attachments:
-            if a.part not in photos:
+            if a.part not in email.photos | email.videos:
                 continue
-            data, began = _contents(a, parts), time.monotonic()
-            made, why = None, None
+            data, video = _contents(a, parts), a.part in email.videos
+            make = self._video if video else self._photo
             try:
-                made = shrink(data, settings.megapixels, settings.quality)
-                smaller[a.part] = Smaller(made, len(data))
+                smaller[a.part] = Smaller(make(message_id, a.part, data, settings), len(data), video)
             except LeftAlone as left:
-                why = left.why
-                reasons.add(why)
-            with Session(self.engine) as session:
-                took = time.monotonic() - began
-                size = len(made) if made else None
-                note_downsized(session, message_id, a.part, data, settings, size, why, took)
-                session.commit()
-        if not smaller or "" not in outline.groups:  # an email that is one file has nowhere for a note
-            raise NothingSmaller("small" if reasons <= {"small"} and not smaller else "unshrinkable")
+                reasons.add(left.why)
+        if not smaller:
+            raise NothingSmaller("small" if reasons <= {"small"} else "unshrinkable")
         return smaller
+
+    def _photo(self, message_id: str, part: str, data: bytes, settings: DownsizeSettings) -> bytes:
+        def make() -> bytes:
+            return shrink(data, settings.megapixels, settings.quality)
+
+        return self._noted(message_id, part, data, settings, make)
+
+    def _video(self, message_id: str, part: str, data: bytes, settings: DownsizeSettings) -> bytes:
+        """Made only once, or found to be better left alone only once. Either is kept until its email is
+        done."""
+        kept = self.folder / f"{message_id}.{part}.{settings.video_size}.{settings.video_quality}.video"
+        left_alone = kept.with_suffix(".left")
+        if left_alone.exists():
+            raise LeftAlone(left_alone.read_text())
+        if kept.exists():
+            return kept.read_bytes()
+        if shutil.disk_usage(self.folder).free < 3 * len(data) + SPARE:  # or ffmpeg would only seem to fail
+            raise DiskProblem("no_room")
+
+        def make() -> bytes:
+            return shrink_video(data, settings.video_size, settings.video_quality, self.folder, self.check)
+
+        self.on_video(True)
+        try:
+            made = self._noted(message_id, part, data, settings, make)
+        except LeftAlone as left:
+            _keep(left_alone, left.why.encode())
+            raise
+        finally:
+            self.on_video(False)
+        _keep(kept, made)
+        return made
+
+    def _noted(
+        self, message_id: str, part: str, data: bytes, settings: DownsizeSettings, make: Callable[[], bytes]
+    ) -> bytes:
+        """Make a file smaller, and keep a record of how it went."""
+        began, made, why = time.monotonic(), None, None
+        try:
+            made = make()
+            return made
+        except LeftAlone as left:
+            why = left.why
+            raise
+        finally:
+            if made or why:  # not if the person stopped it
+                with Session(self.engine) as session:
+                    size, took = len(made) if made else None, time.monotonic() - began
+                    note_downsized(session, message_id, part, data, settings, size, why, took)
+                    session.commit()
 
     # Only the parts that are kept
 
@@ -257,7 +319,8 @@ class Copies:
                     m.uid,
                     m.size,
                     [(a.part, a.name, a.size) for a in m.attachments],
-                    {a.part for a in m.attachments if a.shrinkable},
+                    {a.part for a in m.attachments if a.photo},
+                    {a.part for a in m.attachments if a.video},
                 )
                 for m in session.scalars(
                     select(Message).where(Message.id.in_(ids)).options(selectinload(Message.attachments))
@@ -293,6 +356,15 @@ class Copies:
         except imaplib.IMAP4.error as error:
             log.warning("Gmail refused to read emails for a run: %r", error)
         return found
+
+
+def _keep(path: Path, data: bytes) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_private(path, data)
+    except OSError as error:
+        log.warning("Couldn't keep an email's files: %r", error)
+        raise DiskProblem("no_room") from error
 
 
 def _contents(attachment: Attachment, parts: Parts) -> bytes:

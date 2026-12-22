@@ -28,6 +28,7 @@ from gmail_attachment_cleaner.scan import add_messages
 
 from .fakes import FakeGmail, message
 from .pictures import photo
+from .videos import video
 
 
 def rows(engine, table):
@@ -228,6 +229,18 @@ def test_the_report_compares_smaller_pictures_with_what_was_expected(used):
         ["2 MP, 80%", "1 of 2", "5.7 MB", "0.4 MB", "0.3 MB", "0.30 s"]
     ]
     assert section(text, "Pictures left alone") == [["damaged", "JPEG", "1"]]
+
+
+def test_the_report_compares_smaller_videos_with_what_was_expected(engine):
+    add_messages(engine, [message(1, files=[("a.mov", "video/quicktime", 5_000_000)])])
+    with Session(engine) as session:
+        note_downsized(session, "10", "2", video("640x360"), DownsizeSettings(), 1_000_000, None, 4)
+        text = report(session)
+    # At 1080p and Balanced it is expected to halve.
+    assert section(text, "Videos made smaller") == [
+        ["1080p, balanced, from avc1 360", "1 of 1", "5.0 MB", "1.0 MB", "2.5 MB", "4.00 s"]
+    ]
+    assert "none" in text[text.index("Pictures read") :].splitlines()[1]
 
 
 def test_the_report_holds_nothing_personal(used):

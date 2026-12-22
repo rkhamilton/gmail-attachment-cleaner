@@ -16,7 +16,7 @@ const SHORTCUTS: [string, string][] = [
   ["Esc", "Close what's open, or clear the selection"],
   ["K", "Keep files"],
   ["R", "Remove files"],
-  ["D", "Downsize: make the pictures smaller"],
+  ["D", "Downsize: make pictures and videos smaller"],
   ["U", "Not decided yet"],
   ["G", "Open in Gmail"],
   ["/", "Search"],

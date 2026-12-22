@@ -40,8 +40,10 @@ The decisions behind how the app is built, and why. What it does is in [feature-
 ## Changing emails
 
 - **Nothing is lost at any interruption.** Each step is recorded before the next begins, the copy is read back and compared before the original goes to Trash, and files to be saved are on the disk, and checked, before that too.
-- **The download is kept until its email is done, not the finished copy.** The copy is built from it, always the same, so one file serves for building, comparing and saving.
-- **Only JPEG and HEIC are made smaller,** because only those can be shrunk simply and reliably. All photo information is carried over as the original bytes, not rewritten, since a library drops what it doesn't understand. A picture that wouldn't come out at least 20% smaller, or whose information can't all be kept, is left as it is.
+- **The download is kept until its email is done, not the finished copy.** The copy is built from it, always the same, so one file serves for building, comparing and saving. Videos made smaller are kept beside it, because making one again takes minutes.
+- **Videos keep their codec** (H.265 stays H.265, with its HDR), because converting HDR to ordinary color looked wrong. ffmpeg makes the picture and sound, but its date, place and camera information isn't readable by Apple's software, so the app copies the original's bytes in (`mp4.py`). Each new video is played through and compared with the original before it is used.
+- **ffmpeg reads files from strangers,** so it is told the format and may open only that one file.
+- **Of pictures, only JPEG and HEIC are made smaller,** because only those can be shrunk simply and reliably. All photo information is carried over as the original bytes, not rewritten, since a library drops what it doesn't understand. A picture that wouldn't come out at least 20% smaller, or whose information can't all be kept, is left as it is.
 - **Open question for a later stage:** re-scans could use the API's `history.list`, Google's recommended way to keep a local copy in sync, to keep routine re-scans off IMAP.
 
 ## Signing in and stored secrets

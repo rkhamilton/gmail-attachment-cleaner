@@ -115,7 +115,9 @@ def _grouped[T](items: Iterable[T], key: Callable[[T], str]) -> list[list[str]]:
 def _pictures(session: Session, message_ids: set[str]) -> list[str]:
     read = [
         p
-        for p in session.scalars(select(FileFacts).where(FileFacts.format.is_not(None)))
+        for p in session.scalars(
+            select(FileFacts).where(FileFacts.format.is_not(None), FileFacts.video_size.is_(None))
+        )
         if p.message_id in message_ids
     ]
 
@@ -135,32 +137,47 @@ def _pictures(session: Session, message_ids: set[str]) -> list[str]:
 
 
 def _downsized(session: Session) -> list[str]:
-    """How making pictures smaller went, against what the app told the person to expect."""
-    tried = session.scalars(select(FileFacts).where(FileFacts.megapixels.is_not(None))).all()
-    by_settings = defaultdict(list)
-    for p in tried:
-        by_settings[p.megapixels, p.quality].append(p)
-    rows = []
-    for (megapixels, quality), pictures in sorted(by_settings.items()):
-        made = [p for p in pictures if p.new_size]
-        settings = DownsizeSettings(megapixels=megapixels, quality=quality)
-        rows.append(
-            [
-                f"{megapixels} MP, {quality}%",
-                f"{len(made):,} of {len(pictures):,}",
-                _mb(sum(p.size for p in made)),
-                _mb(sum(p.new_size for p in made)),
-                _mb(sum(settings.smaller(p.size) for p in made)),
-                f"{sum(p.seconds for p in pictures) / len(pictures):.2f} s",
-            ]
-        )
-    why = Counter((p.why, p.format or "not a picture") for p in tried if p.why)
-    return [
-        _section("Pictures made smaller",
-                 ["settings", "worked", "were", "are", "expected", "each took"], rows),
-        _section("Pictures left alone", ["why", "format", "files"],
-                 [[reason, format, f"{n:,}"] for (reason, format), n in why.most_common()]),
-    ]  # fmt: skip
+    """How making photos and videos smaller went, against what the app told the person to expect."""
+
+    def photo(p: FileFacts) -> tuple[str, int]:
+        settings = DownsizeSettings(megapixels=p.megapixels, quality=p.quality)
+        return f"{p.megapixels} MP, {p.quality}%", settings.smaller_photo(p.size)
+
+    def video(p: FileFacts) -> tuple[str, int]:
+        settings = DownsizeSettings(video_size=p.video_size, video_quality=p.video_quality)
+        shape = f"{p.format} {min(p.width, p.height)}" if p.format else "unknown"
+        return f"{p.video_size}, {p.video_quality}, from {shape}", round(p.size * settings.video_share())
+
+    sections = []
+    for title, column, expected in (
+        ("Pictures", FileFacts.megapixels, photo),
+        ("Videos", FileFacts.video_size, video),
+    ):
+        tried = session.scalars(select(FileFacts).where(column.is_not(None))).all()
+        by_settings = defaultdict(list)
+        for p in tried:
+            by_settings[expected(p)[0]].append(p)
+        rows = []
+        for settings, files in sorted(by_settings.items()):
+            made = [p for p in files if p.new_size]
+            rows.append(
+                [
+                    settings,
+                    f"{len(made):,} of {len(files):,}",
+                    _mb(sum(p.size for p in made)),
+                    _mb(sum(p.new_size for p in made)),
+                    _mb(sum(expected(p)[1] for p in made)),
+                    f"{sum(p.seconds for p in files) / len(files):.2f} s",
+                ]
+            )
+        why = Counter((p.why, p.format or "unknown") for p in tried if p.why)
+        sections += [
+            _section(f"{title} made smaller",
+                     ["settings", "worked", "were", "are", "expected", "each took"], rows),
+            _section(f"{title} left alone", ["why", "format", "files"],
+                     [[reason, format, f"{n:,}"] for (reason, format), n in why.most_common()]),
+        ]  # fmt: skip
+    return sections
 
 
 def _repeats(files: list[_File]) -> list[str]:

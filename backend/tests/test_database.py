@@ -67,7 +67,8 @@ def test_emails_queued_before_each_had_settings_keep_those_chosen_for_all(tmp_pa
     engine = open_database(tmp_path / "index.sqlite3")
     with Session(engine) as session:
         kept = {d.message_id: d.settings for d in session.scalars(select(Decision))}
-    assert kept == {"a": settings.model_dump_json(), "b": None}
+    assert DownsizeSettings.model_validate_json(kept.pop("a")) == settings
+    assert kept == {"b": None}
     assert last_downsize(engine).get() == settings
     assert saved_options(engine).get().save == (chosen is not None)
 

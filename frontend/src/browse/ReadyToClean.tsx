@@ -234,6 +234,6 @@ function Confirm({
 
 function question({ remove, downsize }: Queue): string {
   if (!downsize) return `Remove the files from ${emails(remove)}?`;
-  if (!remove) return `Make the pictures in ${emails(downsize)} smaller?`;
-  return `Remove the files from ${emails(remove)}, and make the pictures in ${emails(downsize)} smaller?`;
+  if (!remove) return `Downsize ${emails(downsize)}?`;
+  return `Remove the files from ${emails(remove)}, and downsize ${emails(downsize)}?`;
 }

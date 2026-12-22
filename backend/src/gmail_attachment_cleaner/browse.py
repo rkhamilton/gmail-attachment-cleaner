@@ -115,7 +115,8 @@ class Row(BaseModel):
     attachments: list[Tile]
     conversation: int  # how many other emails with attachments its conversation has
     status: Status
-    downsize: DownsizeSettings | None  # how small its pictures become, if it's marked Downsize
+    shrinks: list[Literal["photo", "video"]]  # what Downsize would make smaller in it
+    downsize: DownsizeSettings | None  # how small they become, if it's marked Downsize
     problem: Reason | None  # why the app couldn't clean it, if it failed: see marks.Reason
     cannot: Literal["draft", "signed", "running"] | None  # why its attachments can't be removed
     marks: list[Mark]  # the marks that can apply to it
@@ -354,6 +355,10 @@ class Index:
             ],
             conversation=conversation,
             status=status,
+            shrinks=[
+                *(["photo"] if any(a.photo for a in message.attachments) else []),
+                *(["video"] if any(a.video for a in message.attachments) else []),
+            ],
             downsize=downsize,
             problem=decision.reason if decision else None,
             cannot="running"

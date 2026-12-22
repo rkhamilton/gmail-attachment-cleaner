@@ -186,7 +186,7 @@ export const getConversation = (threadId: string) =>
 
 // Marking: recorded on this computer only.
 
-/** `downsize` is how small the pictures become, for Downsize. */
+/** `downsize` is how small the pictures and videos become, for Downsize. */
 export const markEmails = (
   ids: string[],
   status: Choice,

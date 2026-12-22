@@ -101,7 +101,7 @@ For each message in Ready to clean:
 1. Optionally, save the original attachments to the computer, in a folder for each sender inside `Gmail Attachments` in the home folder, which can be changed. This is off by default. One file can also be saved from its preview.
 2. Build a copy of the message with all original headers unchanged:
    - **Remove attachments:** drop every attachment, including inline images, and add a short note to the body listing each removed file's name and size.
-   - **Downsize:** replace each JPEG and HEIC photo with a smaller JPEG that keeps all its photo information. Settings: size in megapixels, and quality. Everything else stays unchanged. The note lists what was made smaller and the size before and after. Later, videos can optionally be re-encoded smaller (presets: e.g. 720p or 480p), off by default and labelled as slow.
+   - **Downsize:** replace each JPEG and HEIC photo with a smaller JPEG, and each MP4, MOV, M4V and 3GP video with a smaller one of the same kind, keeping their information (date, place, camera). Settings, chosen for the emails being marked: for photos, megapixels and quality; for videos, same size, 1080p or 720p, and one of three qualities. Everything else stays unchanged. The note lists what was made smaller and the size before and after.
 3. Insert the copy into Gmail so that it keeps:
    - the original date (internal date taken from the `Date` header), so date-range searches still find it
    - the original thread

@@ -16,7 +16,7 @@ import {
 } from "./display";
 import type { EmailListStore } from "./list";
 import { MarkButtons } from "./MarkButtons";
-import { PROBLEMS, STATUS_NAMES } from "./marks";
+import { PROBLEMS, STATUS_NAMES, shrinkText } from "./marks";
 import { MoreTile, Tile } from "./Tile";
 import { isTyping } from "./useShortcuts";
 
@@ -142,8 +142,8 @@ function Folded({
           ? "Files will be removed next time you clean."
           : "Files will be removed when you clean.",
         downsize: cleaning
-          ? "Pictures will be made smaller next time you clean."
-          : "Pictures will be made smaller when you clean.",
+          ? `Its ${shrinkText(row)} will be made smaller next time you clean.`
+          : `Its ${shrinkText(row)} will be made smaller when you clean.`,
         keep: "Keeping the files.",
         failed: "Couldn't be cleaned.",
         unreviewed: "Not decided yet.",

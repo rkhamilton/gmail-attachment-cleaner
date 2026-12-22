@@ -1,4 +1,4 @@
-"""Building the copy of an email without its attachments, or with smaller pictures, from the parts it keeps.
+"""Building the copy of an email without its attachments, or with smaller ones, from the parts it keeps.
 
 Works on bytes and never touches Gmail. What is removed is never needed: only its name and size, for the
 note. Everything kept goes into the copy exactly as Gmail stores it, apart from the text the note is added
@@ -61,10 +61,11 @@ class Built:
 
 @dataclass(frozen=True)
 class Smaller:
-    """A picture made smaller, as a JPEG."""
+    """A picture made smaller, as a JPEG, or a video, as the kind of file it was."""
 
     data: bytes
     was: int  # bytes
+    video: bool = False
 
 
 def sections(outline: Outline) -> list[Section]:
@@ -129,11 +130,13 @@ def without_attachments(outline: Outline, parts: dict[Section, bytes], mark: str
 def with_smaller(
     outline: Outline, parts: dict[Section, bytes], smaller: dict[str, Smaller], mark: str
 ) -> Built:
-    """The message with some of its pictures replaced, by part number. Needs every part of it."""
+    """The message with some of its pictures and videos replaced, by part number. Needs every part of it."""
     _check(outline)
     if "" not in outline.groups or not smaller or not agrees(outline, parts):
         raise CannotRebuild("unreadable")
-    return _Builder(outline, parts, "Pictures made smaller:", smaller).build(mark)
+    kinds = {new.video for new in smaller.values()}
+    what = "Pictures and videos" if len(kinds) == 2 else "Videos" if True in kinds else "Pictures"
+    return _Builder(outline, parts, f"{what} made smaller:", smaller).build(mark)
 
 
 def _check(outline: Outline) -> None:
@@ -255,7 +258,7 @@ class _Builder:
         return b"".join(lines) + b"\r\n" + _base64(data)
 
     def _file(self, part: str) -> bytes:
-        """A file, header and all: untouched, unless it is a picture made smaller."""
+        """A file, header and all: untouched, unless it was made smaller."""
         header, stored = self.parts[Section(f"{part}.MIME")], self.parts[Section(part)]
         new = self.smaller.get(part)
         if new is None:

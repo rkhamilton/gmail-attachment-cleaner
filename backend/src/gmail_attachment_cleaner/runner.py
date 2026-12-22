@@ -1,4 +1,4 @@
-"""Running the queue: replacing each email with a copy without its attachments, or with smaller pictures, and
+"""Running the queue: replacing each email with a copy without its attachments, or with smaller ones, and
 undoing that.
 
 The original goes to Trash only after its copy has been read back from Gmail and matches, and any files to
@@ -55,7 +55,7 @@ type State = Literal[
     "undoing",
     "cleaned",  # done, with the original in Trash
     "failed",  # the original wasn't touched
-    "kept",  # nor here: none of its pictures came out smaller
+    "kept",  # nor here: none of its photos and videos came out smaller
     "freed",  # the original is gone from Trash, so its space is free
     "undone",
     "restored",  # the person took the original out of Trash in Gmail
@@ -106,6 +106,7 @@ class RunProgress:
     total: int
     phase: RunPhase = "working"
     stopping: bool = False
+    making_video: bool = False  # smaller, which can take minutes for one email
     seconds_left: int | None = None
     retry_at: datetime | None = None
 
@@ -122,8 +123,8 @@ class RunEnded:
     size: int  # freed, once the originals leave Trash
     seconds: int | None = None  # how long it took, waiting included
     freed_by: datetime | None = None  # about when Gmail deletes the last of the originals
-    small: int = 0  # left as they were, because their pictures are small already
-    unshrinkable: int = 0  # or because their pictures couldn't be made smaller
+    small: int = 0  # left as they were, because their photos and videos are small already
+    unshrinkable: int = 0  # or because they couldn't be made smaller
     skipped: int = 0  # not undone, because they were cleaned again since
 
 
@@ -147,7 +148,7 @@ class _Rest:
 
 
 class _Stopped(Exception):
-    """The person pressed Stop while the app was waiting between emails."""
+    """The person pressed Stop while no email was half done in Gmail."""
 
 
 class _DayOver(Exception):
@@ -194,7 +195,9 @@ class Runner:
         self.on_change = on_change
         self.on_sign_in_expired = on_sign_in_expired
         self.on_undone = on_undone
-        self.copies = Copies(engine, reader, gmail)
+        self.copies = Copies(
+            engine, reader, gmail, self._check_stop, lambda making: self._show(making_video=making)
+        )
         self.progress: RunProgress | None = None
         self.ended: RunEnded | None = None
         self._jobs: deque[Callable[[], None]] = deque()
@@ -307,7 +310,7 @@ class Runner:
         self.on_change()
 
     def stop_run(self) -> None:
-        """Stop after the email in progress. The rest stay as they are."""
+        """Stop after the email in progress, or at once if only its video is being made. The rest stay."""
         with self._condition:
             if not self.progress:
                 return
@@ -562,6 +565,12 @@ class Runner:
         if self._cancel.is_set():
             raise Cancelled()
 
+    def _check_stop(self) -> None:
+        """End what is going on if the app is closing, or on Stop unless an email is half done."""
+        self._check_cancel()
+        if self._stop.is_set() and self._unfinished() is None:
+            raise _Stopped()
+
     def _wait_until(self, when: datetime, phase: RunPhase) -> None:
         """Wait for a time on the clock. Stop cuts it short only if no email is half done."""
         if phase != "working":
@@ -569,8 +578,7 @@ class Runner:
         began = time.monotonic()
         try:
             while (remaining := (when - datetime.now(UTC)).total_seconds()) > 0:
-                if self._stop.is_set() and self._unfinished() is None:
-                    raise _Stopped()
+                self._check_stop()
                 # Short steps against the wall clock, because a sleeping computer stops the waiting timer.
                 self._wake.wait(min(CLOCK_CHECK, remaining))
                 self._wake.clear()

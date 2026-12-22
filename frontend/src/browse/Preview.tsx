@@ -20,7 +20,7 @@ import {
 import { Icon } from "../components/Icon";
 import { clockTime, shortDate, size } from "../format";
 import { KIND_ICONS, extension, personName, tileName } from "./display";
-import { whyNot } from "./marks";
+import { shrinkText, whyNot } from "./marks";
 import { diskProblem } from "./runs";
 import { MARK_KEYS } from "./useShortcuts";
 
@@ -217,7 +217,7 @@ function Decide({
           (status === "remove"
             ? "The files in this email will be removed when you clean."
             : status === "downsize"
-              ? "The pictures in this email will be made smaller when you clean."
+              ? `The ${shrinkText(row)} in this email will be made smaller when you clean.`
               : status === "keep"
                 ? "You're keeping the files in this email."
                 : "Your choice applies to the whole email.")}
@@ -235,7 +235,7 @@ function Decide({
           )}
           {whyNot(row, "downsize") === null && (
             <Button onPress={() => onMark("downsize")}>
-              Make the pictures smaller
+              Make the {shrinkText(row)} smaller
             </Button>
           )}
           {!cannot && (

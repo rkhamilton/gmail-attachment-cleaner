@@ -272,8 +272,9 @@ test("make pictures smaller, saving the full-size ones first", async ({
 }) => {
   await openApp(page);
   await goTo(page, /Choose emails/);
+  await page.getByRole("checkbox", { name: /^1 to 5 MB/ }).check(); // too small to hold a video
   await page
-    .getByRole("button", { name: /^Make the pictures/ })
+    .getByRole("button", { name: /^Make the pictures smaller/ })
     .first()
     .click();
   const dialog = page.getByRole("dialog");
@@ -312,6 +313,45 @@ test("make pictures smaller, saving the full-size ones first", async ({
   ).toBeVisible();
 });
 
+test("make a video smaller", async ({ page }) => {
+  await openApp(page);
+  await goTo(page, /Choose emails/);
+  await page.getByRole("checkbox", { name: /^5 to 10 MB/ }).check(); // mostly a video by itself
+  await page.getByRole("checkbox", { name: /^Videos/ }).check();
+  await page
+    .getByRole("button", { name: /^Make the videos smaller/ })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio", { name: "720p" }).click();
+  await expect(dialog.getByText(/frees about/)).toBeVisible();
+  await page.screenshot({ path: "test-results/downsize-video.png" });
+  await dialog.getByRole("button", { name: "Downsize" }).click();
+  await goTo(page, /Ready to clean/);
+  await expect(page.getByText("720p, balanced")).toBeVisible();
+  await page.getByRole("button", { name: "Clean 1 email" }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Clean 1 email" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "1 email cleaned" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "See what was cleaned" }).click();
+  await page
+    .getByRole("button", { name: /^Emails cleaned/ })
+    .first()
+    .click();
+  await expect(page.getByText(/Made smaller: clip_/)).toBeVisible();
+  await page
+    .getByRole("button", { name: /^Undo “/ })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "1 email put back" }),
+  ).toBeVisible();
+});
+
 test("downsize one email after another with D and Enter", async ({ page }) => {
   await openApp(page);
   const state = async () =>
@@ -322,7 +362,7 @@ test("downsize one email after another with D and Enter", async ({ page }) => {
   for (let i = 0; i < 12 && done < 2; i++) {
     const row = rowAt(page, i);
     await expect(row).toBeFocused(); // the dialog gave the keyboard on to the next email
-    if (await row.getByRole("button", { name: /^Make the pictures/ }).count()) {
+    if (await row.getByRole("button", { name: /^Make the/ }).count()) {
       await page.keyboard.press("d");
       await expect(page.getByRole("dialog")).toBeVisible();
       await page.keyboard.press("Enter");

@@ -1425,6 +1425,14 @@
             "minimum": 50.0,
             "title": "Quality",
             "default": 80
+          },
+          "video_size": {
+            "$ref": "#/components/schemas/VideoSize",
+            "default": "1080p"
+          },
+          "video_quality": {
+            "$ref": "#/components/schemas/VideoQuality",
+            "default": "balanced"
           }
         },
         "type": "object",
@@ -1472,6 +1480,14 @@
             "type": "integer",
             "title": "Emails"
           },
+          "photos": {
+            "type": "integer",
+            "title": "Photos"
+          },
+          "videos": {
+            "type": "integer",
+            "title": "Videos"
+          },
           "frees": {
             "type": "integer",
             "title": "Frees"
@@ -1482,7 +1498,7 @@
           }
         },
         "type": "object",
-        "required": ["emails", "frees", "photo_size"],
+        "required": ["emails", "photos", "videos", "frees", "photo_size"],
         "title": "Estimate",
         "description": "What marking emails Downsize would do, for the person to see while choosing the settings."
       },
@@ -2478,6 +2494,14 @@
           "status": {
             "$ref": "#/components/schemas/Status"
           },
+          "shrinks": {
+            "items": {
+              "type": "string",
+              "enum": ["photo", "video"]
+            },
+            "type": "array",
+            "title": "Shrinks"
+          },
           "downsize": {
             "anyOf": [
               {
@@ -2545,6 +2569,7 @@
           "attachments",
           "conversation",
           "status",
+          "shrinks",
           "downsize",
           "problem",
           "cannot",
@@ -2668,6 +2693,11 @@
           "stopping": {
             "type": "boolean",
             "title": "Stopping",
+            "default": false
+          },
+          "making_video": {
+            "type": "boolean",
+            "title": "Making Video",
             "default": false
           },
           "seconds_left": {
@@ -2954,6 +2984,14 @@
         "type": "object",
         "required": ["loc", "msg", "type"],
         "title": "ValidationError"
+      },
+      "VideoQuality": {
+        "type": "string",
+        "enum": ["best", "balanced", "smaller"]
+      },
+      "VideoSize": {
+        "type": "string",
+        "enum": ["same", "1080p", "720p"]
       },
       "View": {
         "type": "string",

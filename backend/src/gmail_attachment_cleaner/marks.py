@@ -37,8 +37,8 @@ type Reason = Literal[
     "deleted",  # the person deleted one version of it before the app had finished
     "unexpected",
     # Downsize left these alone, and they became Keep:
-    "small",  # its pictures are small already
-    "unshrinkable",  # its pictures couldn't be made smaller
+    "small",  # its photos and videos are small already
+    "unshrinkable",  # they couldn't be made smaller
 ]
 
 
@@ -68,7 +68,7 @@ class Marked(BaseModel):
     drafts: int  # skipped: unfinished, so not the app's to change
     signed: int  # skipped: signed or encrypted, which a change would break
     running: int  # skipped: a run is cleaning them
-    nothing_to_downsize: int  # skipped: no photos that are worth making smaller
+    nothing_to_downsize: int  # skipped: no photos or videos that are worth making smaller
     undo: int | None  # pass to Marks.undo; None if nothing changed
     queue: Queue
 
@@ -77,6 +77,8 @@ class Estimate(BaseModel):
     """What marking emails Downsize would do, for the person to see while choosing the settings."""
 
     emails: int  # those it can apply to
+    photos: int  # in them, that it is tried on
+    videos: int
     frees: int  # bytes, about
     photo_size: int  # about how many bytes a photo made smaller has
 
@@ -122,7 +124,9 @@ def frees(status: Status, attachments: list[Attachment], settings: DownsizeSetti
         case "remove":
             return sum(a.stored for a in attachments)
         case "downsize":
-            return sum((a.size - settings.smaller(a.size)) * 78 // 57 for a in attachments if a.shrinkable)
+            photos = sum((a.size - settings.smaller_photo(a.size)) * 78 // 57 for a in attachments if a.photo)
+            videos = sum(a.size * (1 - settings.video_share()) * 78 / 57 for a in attachments if a.video)
+            return round(photos + videos)
     return None
 
 
@@ -224,10 +228,20 @@ class Marks:
         """What marking these emails Downsize would do. Changes nothing."""
         with Session(self.engine) as session:
             emails = self._sort(session, ids, "downsize").can
-            freed = session.scalar(
-                select(func.sum(plan.shrinking_frees(settings))).where(among(Attachment.message_id, emails))
-            )
-        return Estimate(emails=len(emails), frees=freed or 0, photo_size=settings.photo_size())
+            photos, videos, freed = session.execute(
+                select(
+                    func.count().filter(Attachment.photo),
+                    func.count().filter(Attachment.video),
+                    func.sum(plan.shrinking_frees(settings)),
+                ).where(among(Attachment.message_id, emails))
+            ).one()
+        return Estimate(
+            emails=len(emails),
+            photos=photos,
+            videos=videos,
+            frees=round(freed or 0),
+            photo_size=settings.photo_size(),
+        )
 
     def mark(self, ids: list[str], status: Choice, settings: DownsizeSettings | None = None) -> Marked:
         """Decide on emails. `settings` are for Downsize: without them, it uses the latest ones again."""

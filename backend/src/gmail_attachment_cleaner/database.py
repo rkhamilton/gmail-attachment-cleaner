@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -102,9 +103,33 @@ def kind_of(content_type: str, name: str) -> Kind:
     return "other"
 
 
-PHOTO_TYPES = ("image/jpeg", "image/jpg", "image/pjpeg", "image/heic", "image/heif")
-PHOTO_NAMES = (".jpg", ".jpeg", ".heic", ".heif")
-SMALL_PHOTO = 300_000  # bytes: below this there is little to gain, and it's often a signature's logo
+@dataclass(frozen=True)
+class Shrinks:
+    """A kind of file that Downsize is tried on, by its label."""
+
+    types: tuple[str, ...]
+    names: tuple[str, ...]
+    over: int  # bytes: a smaller file is left alone, because there is little to gain
+
+    def includes(self, a: Attachment) -> bool:
+        labelled = a.content_type in self.types or a.name.lower().endswith(self.names)
+        return labelled and a.size > self.over
+
+    def sql(self, a: type[Attachment]) -> ColumnElement[bool]:
+        names = (func.lower(a.name).endswith(name) for name in self.names)
+        return and_(or_(a.content_type.in_(self.types), *names), a.size > self.over)
+
+
+PHOTOS = Shrinks(
+    ("image/jpeg", "image/jpg", "image/pjpeg", "image/heic", "image/heif"),
+    (".jpg", ".jpeg", ".heic", ".heif"),
+    over=300_000,  # those below are often a signature's logo
+)
+VIDEOS = Shrinks(
+    ("video/mp4", "video/quicktime", "video/x-m4v", "video/3gpp", "video/3gpp2"),
+    (".mp4", ".mov", ".m4v", ".3gp", ".3g2"),
+    over=1_000_000,
+)
 
 
 class Attachment(Base):
@@ -137,16 +162,33 @@ class Attachment(Base):
         return case((cls.encoding == "base64", cls.size * 78 // 57), else_=cls.size)
 
     @hybrid_property
+    def photo(self) -> bool:
+        """Whether it's a photo that Downsize is tried on."""
+        return PHOTOS.includes(self)
+
+    @photo.inplace.expression
+    @classmethod
+    def _photo(cls) -> ColumnElement[bool]:
+        return PHOTOS.sql(cls)
+
+    @hybrid_property
+    def video(self) -> bool:
+        """Whether it's a video that Downsize is tried on."""
+        return VIDEOS.includes(self) and not self.photo
+
+    @video.inplace.expression
+    @classmethod
+    def _video(cls) -> ColumnElement[bool]:
+        return and_(VIDEOS.sql(cls), ~cls.photo)
+
+    @hybrid_property
     def shrinkable(self) -> bool:
-        """Whether Downsize is tried on it: a JPEG or HEIC, by its label, that isn't small already."""
-        photo = self.content_type in PHOTO_TYPES or self.name.lower().endswith(PHOTO_NAMES)
-        return photo and self.size > SMALL_PHOTO
+        return self.photo or self.video
 
     @shrinkable.inplace.expression
     @classmethod
     def _shrinkable(cls) -> ColumnElement[bool]:
-        names = (func.lower(cls.name).endswith(name) for name in PHOTO_NAMES)
-        return and_(or_(cls.content_type.in_(PHOTO_TYPES), *names), cls.size > SMALL_PHOTO)
+        return or_(cls.photo, cls.video)
 
 
 class Recipient(Base):
@@ -263,15 +305,20 @@ class FileFacts(Base):
     size: Mapped[int]
     stored: Mapped[int]  # the space it takes in Gmail
     inline: Mapped[bool]
-    # For a picture that was read, what it really is: see content.Look. None until then.
+    # For a picture that was read, what it really is: see content.Look. None until then. For a video that
+    # Downsize was tried on, `format` is its codec, and `length` how many seconds it plays.
     format: Mapped[str | None]
     width: Mapped[int | None]
     height: Mapped[int | None]
     mode: Mapped[str | None]
     holds: Mapped[str | None]  # JSON
-    # For a picture that Downsize was tried on. `new_size` is None if it was left alone: `why` says why.
+    length: Mapped[float | None]
+    # For a file that Downsize was tried on: a photo's settings or a video's, and what came of it. `new_size`
+    # is None if it was left alone: `why` says why.
     megapixels: Mapped[int | None]
     quality: Mapped[int | None]
+    video_size: Mapped[str | None]
+    video_quality: Mapped[str | None]
     new_size: Mapped[int | None]
     why: Mapped[str | None]  # see shrink.Why
     seconds: Mapped[float | None]

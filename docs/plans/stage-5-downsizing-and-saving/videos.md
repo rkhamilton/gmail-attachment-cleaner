@@ -2,7 +2,15 @@
 
 ## Status
 
-Proposed on 2026-12-22, not agreed yet. This is step 9 of the [stage 5 spec](spec.md). Everything there about downloading, saving, undoing, the note in the email and the 20% rule applies to videos too. This says only what is different.
+Agreed with the owner on 2026-12-22. Steps 1 to 4 of the order of work are built. **Next: step 5, the check with the test account,** and looking at the quality numbers not measured yet.
+
+Checked without Google on public samples from Canon, Sony, Nokia and iPhone, and one iPhone 17 Pro Max clip:
+
+- Apple's software reads the same date, place, camera and upright size from the new files. ExifTool found nothing missing but technical entries.
+- Average colors, drawn by Apple's software, were the same within 1 of 255 on seven videos, two of them HDR.
+- Old sound in AMR can't be copied into the new file, so it becomes AAC.
+
+This is step 9 of the [stage 5 spec](spec.md). Everything there about downloading, saving, undoing, the note in the email and the 20% rule applies to videos too. This says only what is different.
 
 ## The settings
 

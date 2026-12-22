@@ -14,6 +14,7 @@ from .options import SMALLER_BY, DownsizeSettings, Options
 
 SECONDS_EACH = 1.8  # an email takes at least 1.5 at the pace Google allows
 FAST = 5_000_000  # bytes a second: about what a home connection gets from Gmail
+ENCODING = 1_500_000  # bytes of video a second that a fast computer makes smaller
 
 
 @dataclass(frozen=True)
@@ -28,17 +29,22 @@ class Work:
     frees: int
     whole: bool  # it is downloaded, files included
     settings: str | None  # JSON: for "downsize", its DownsizeSettings
+    videos: int = 0  # bytes of video to make smaller
 
     @property
     def seconds(self) -> float:
-        return SECONDS_EACH + self.download / FAST
+        return SECONDS_EACH + self.download / FAST + self.videos / ENCODING
 
 
-def shrinking_frees(settings: DownsizeSettings) -> ColumnElement[int]:
+def shrinking_frees(settings: DownsizeSettings) -> ColumnElement[float]:
     """The space that Downsize frees in Gmail for one attachment, in SQL."""
     made = settings.photo_size()
-    shrinks = and_(Attachment.shrinkable, Attachment.size * (1 - SMALLER_BY) >= made)
-    return case((shrinks, (Attachment.size - made) * 78 // 57), else_=0)
+    shrinks = and_(Attachment.photo, Attachment.size * (1 - SMALLER_BY) >= made)
+    return case(
+        (shrinks, (Attachment.size - made) * 78 // 57),
+        (Attachment.video, Attachment.size * (1 - settings.video_share()) * 78 / 57),
+        else_=0,
+    )
 
 
 def _frees(session: Session) -> ColumnElement[int]:
@@ -72,15 +78,18 @@ def queued(
     chosen = [Decision.status.in_(("remove", "downsize")), ~among(Decision.message_id, without)]
     if confirmed_at:
         chosen.append(Decision.marked_at <= confirmed_at)
+    encodes = and_(Decision.status == "downsize", Attachment.video)
     with Session(engine) as session:
+        frees = _frees(session)
         found = session.execute(
             select(
                 Message.id,
                 Decision.status,
                 Message.size,
-                func.sum(Attachment.stored),
-                func.sum(_frees(session)),
+                func.sum(frees),
+                func.sum(case((encodes, 0), else_=frees)),
                 Decision.settings,
+                func.sum(case((encodes, Attachment.size), else_=0)),
             )
             .join(Decision, Decision.message_id == Message.id)
             .join(Attachment, Attachment.message_id == Message.id)
@@ -92,12 +101,20 @@ def queued(
 
 
 def _work(
-    options: Options, message_id: str, action: str, size: int, stored: int, freed: float, settings: str | None
+    options: Options,
+    message_id: str,
+    action: str,
+    size: int,
+    frees: float,
+    without_videos: float,
+    settings: str | None,
+    videos: int,
 ) -> Work:
-    upload = max(0, size - (stored if action == "remove" else round(freed)))  # the copy
+    # The copy, as if its videos stayed as large: a wrong guess mustn't go over what the app allows itself.
+    upload = max(0, size - round(without_videos))
     whole = action == "downsize" or options.save
     download = as_sent(upload) + (as_sent(size) if whole else 0)  # the copy is read back to check it
-    return Work(message_id, action, size, download, upload, round(freed), whole, settings)
+    return Work(message_id, action, size, download, upload, round(frees), whole, settings, videos)
 
 
 def seconds(work: list[Work]) -> int:

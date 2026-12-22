@@ -27,6 +27,7 @@ from gmail_attachment_cleaner.storage import Settings, Storage
 
 from .fakes import ADDRESS, KEY_FILE, FakeGmail, FakeGoogle, message
 from .pictures import jpeg, photo
+from .videos import video
 
 TOKEN = "e2e-token"
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
@@ -61,6 +62,7 @@ def mailbox(count: int) -> FakeGmail:
     """A varied mailbox. The same few pictures are shared, so it stays small in memory."""
     rng = random.Random(7)
     pictures = [stored(photo(2400, 1800, preview=True)) for _ in range(3)] + [stored(jpeg(300, 200))]
+    film = stored(video("640x480"))
     messages: list[MessageDetails] = []
     contents: dict[int, dict[str, bytes]] = {}
     start = datetime(2012, 1, 1, tzinfo=UTC)
@@ -100,6 +102,8 @@ def mailbox(count: int) -> FakeGmail:
         for attachment in details.attachments:
             if attachment.content_type == "image/jpeg":
                 contents[uid][attachment.part] = pictures[uid % len(pictures)]
+            elif attachment.content_type == "video/quicktime":
+                contents[uid][attachment.part] = film
             else:
                 contents[uid][attachment.part] = stored(b"%PDF-1.4 a test file")
         if uid % 25 == 0:  # the reply repeats the files of the message before it
