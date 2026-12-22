@@ -54,7 +54,7 @@ export function QueueBanner({
           disabled={run.stopping}
           onClick={() => void stopRun().catch(() => {})}
         >
-          {run.stopping ? "Stopping…" : "Stop"}
+          {run.stopping ? "Stopping…" : "Stop the run"}
         </button>
       ) : (
         <button
@@ -121,8 +121,10 @@ function Confirm({
               from Trash.
             </li>
             <li>
-              It takes {duration(queue.remove * SECONDS_EACH)}. You can keep
-              using the app, or stop at any time.
+              It takes {duration(queue.remove * SECONDS_EACH)} and runs in the
+              background. You can keep using the app or close this tab, but keep
+              the app itself running. If you stop, the emails not yet cleaned
+              stay in the Queue.
             </li>
           </ul>
           {failed && (

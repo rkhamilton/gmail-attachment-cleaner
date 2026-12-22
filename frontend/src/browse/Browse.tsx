@@ -428,6 +428,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
             page={page}
             review={state.review ?? null}
             savings={state.savings ?? null}
+            run={run?.kind === "clean" ? run : null}
             onPage={changePage}
           />
           {page === "review" && (

@@ -1115,6 +1115,9 @@ describe("running the queue", () => {
       "aria-valuenow",
       "38",
     );
+    expect(screen.getByRole("button", { name: /^Queue/ })).toHaveTextContent(
+      "Cleaning 38 of 212…",
+    );
     await user.click(screen.getByRole("button", { name: "Stop the run" }));
     expect(server.actions()).toEqual(["/api/runs/stop"]);
     send({ run: { ...running, stopping: true } });

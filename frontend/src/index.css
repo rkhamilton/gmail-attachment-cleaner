@@ -714,6 +714,7 @@ div.problem p {
 
 .run-status p {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 0.25rem 1rem;
   margin: 0;
@@ -725,6 +726,10 @@ div.problem p {
   flex-wrap: wrap;
   align-items: center;
   background: #eef6f1;
+}
+
+.run-status .stop {
+  padding: 0.2rem 0.75rem;
 }
 
 .run-actions {

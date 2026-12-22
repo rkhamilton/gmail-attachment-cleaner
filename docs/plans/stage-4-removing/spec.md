@@ -146,7 +146,7 @@ This replaces the dry run. The Queue already lists every email a run would chang
 > - The original goes to Gmail's Trash. So for 30 days Gmail has both: the copy where the email was, and the original in Trash in case you want to undo. Then Gmail deletes the original for good.
 > - **Attachments aren't saved to this computer.** Open any you want to keep first.
 > - This frees about 1.8 GB, once Gmail deletes the originals from Trash.
-> - It takes about 6 minutes. You can keep using the app, or stop at any time.
+> - It takes about 6 minutes and runs in the background. You can keep using the app or close this tab, but keep the app itself running. If you stop, the emails not yet cleaned stay in the Queue.
 >
 > Cancel · Clean 212 emails
 

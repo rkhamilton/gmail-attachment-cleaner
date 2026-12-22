@@ -33,13 +33,14 @@ Pick the language, local database, image and video tools, and install method. Si
 Each stage ends with something usable and gets a short spec before work starts. In stages 1 to 3, the app never changes anything in Gmail.
 
 1. **Setup, sign-in and scanning:** connect an account and build the local index. Includes a developer tool that fills a spare Gmail account with realistic test messages. Spec: [plans/stage-1-setup-and-scanning/spec.md](plans/stage-1-setup-and-scanning/spec.md).
-   **Status:** built and tested with fakes. Next: the checks with the real test account and on other computers, listed in the spec under "To check during this stage".
+   **Status:** built, and scanning passed on the real test account. Next: the checks on other computers, listed in the spec under "To check during this stage".
 2. **Browsing:** message list, filters, search, previews and thumbnails. Spec: [plans/stage-2-browsing/spec.md](plans/stage-2-browsing/spec.md).
-   **Status:** built and tested with fakes, including a fake mailbox of 3,000 emails. Next: the checks with the real test account, listed in the spec under "Remaining", once a check shows Gmail isn't throttling it.
+   **Status:** built and tested with fakes, including a fake mailbox of 3,000 emails. Thumbnails passed on the real test account. Next: what is left in the spec under "Remaining".
 3. **Marking:** review statuses, selection, keyboard controls and the queue. Spec: [plans/stage-3-marking/spec.md](plans/stage-3-marking/spec.md).
    **Status:** built and tested with fakes.
 4. **Removing attachments:** run the queue, with a preview of the result, history and undo. Spec: [plans/stage-4-removing/spec.md](plans/stage-4-removing/spec.md).
-   **Status:** built and tested with a fake Gmail. Run queue stays disabled in the app until the checks with the real test account pass, listed in the spec under "With the test account".
+   **Status:** built, and cleaning and undo passed on the real test account. Run queue is on.
+   **Then a polish pass over the whole interface,** before stage 5 adds more to it.
 5. **Downsizing, and saving attachments to the computer:** the two features that download whole attachments, within a daily limit. Images first, then videos.
 6. **Permanent delete and multiple accounts.**
 7. **Release:** finish the README with screenshots, and test installing on macOS and Windows. Setup steps are added to the README as we learn them.

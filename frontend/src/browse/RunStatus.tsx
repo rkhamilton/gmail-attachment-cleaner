@@ -42,7 +42,7 @@ export function RunStatus({
           {!run.stopping && (
             <button
               type="button"
-              className="link-button"
+              className="stop"
               onClick={() => void stopRun().catch(() => {})}
             >
               {run.kind === "clean" ? "Stop the run" : "Stop undoing"}
