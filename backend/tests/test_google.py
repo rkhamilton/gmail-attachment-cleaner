@@ -40,13 +40,24 @@ def reply(monkeypatch):
 
 def test_sign_in_address_asks_for_full_gmail_access_offline_with_pkce():
     verifier, challenge = new_pkce()
-    url = RealGoogle().authorization_url(KEY, "http://127.0.0.1:1/oauth/callback", "state1", challenge)
+    url = RealGoogle().authorization_url(KEY, "http://127.0.0.1:1/oauth/callback", "state1", challenge, None)
     query = parse_qs(urlparse(url).query)
     assert query["scope"] == ["https://mail.google.com/"]
     assert query["access_type"] == ["offline"]
     assert query["code_challenge_method"] == ["S256"]
     expected = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     assert query["code_challenge"] == [expected]
+
+
+def test_google_offers_the_account_signing_in_again_and_a_choice_for_a_new_one():
+    def asked(account):
+        url = RealGoogle().authorization_url(KEY, "http://127.0.0.1:1/oauth/callback", "s", "c", account)
+        query = parse_qs(urlparse(url).query)
+        return query["prompt"], query.get("login_hint")
+
+    assert asked("pat@example.com") == (["consent"], ["pat@example.com"])
+    # Otherwise, Google could go straight on with an account that is in the app already.
+    assert asked(None) == (["select_account consent"], None)
 
 
 def test_sign_in_with_full_access_is_accepted(reply):

@@ -56,9 +56,10 @@ class Options(BaseModel, frozen=True):
 
     save: bool = False  # save files to the computer before they are removed
     folder: str | None = None  # where; None for the usual folder
+    account: str = ""  # whose usual folder. Runs from when the app had one account don't say, and had no more
 
     def save_folder(self) -> Path:
-        return Path(self.folder) if self.folder else Path.home() / "Gmail Attachments"
+        return Path(self.folder) if self.folder else Path.home() / "Gmail Attachments" / self.account
 
 
 class Saved[Choices: BaseModel]:

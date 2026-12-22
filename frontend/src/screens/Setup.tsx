@@ -4,9 +4,9 @@ import {
   type AppState,
   type KeyProblem,
   addKey,
-  retrySignIn,
-  signInAddress,
+  cancelAdding,
 } from "../api/client";
+import { SignInWithGoogle, gmailApiPage } from "./SignInWithGoogle";
 
 const keyProblems: Record<KeyProblem, string> = {
   not_a_key:
@@ -17,19 +17,33 @@ const keyProblems: Record<KeyProblem, string> = {
 
 const googleSetupPage =
   "https://console.cloud.google.com/auth/overview/personal";
-const gmailApiPage =
-  "https://console.cloud.google.com/apis/library/gmail.googleapis.com";
 
 export function Setup({ state }: { state: AppState }) {
+  const another = state.accounts.length > 0;
   return (
     <>
-      <h1>Set up Gmail Attachment Cleaner</h1>
-      <p>
-        Free up Google storage by removing or downsizing the attachments in
-        emails you choose. The emails are kept. The app runs only on this
-        computer, and nothing in Gmail changes until you clean the emails you
-        chose.
-      </p>
+      {another ? (
+        <>
+          <h1>Add another account</h1>
+          <p>
+            Each account needs its own Google key. Its emails, choices and
+            history are kept separate from your other accounts.
+          </p>
+          <Button onPress={() => void cancelAdding().catch(() => {})}>
+            Cancel
+          </Button>
+        </>
+      ) : (
+        <>
+          <h1>Set up Gmail Attachment Cleaner</h1>
+          <p>
+            Free up Google storage by removing or downsizing the attachments in
+            emails you choose. The emails are kept. The app runs only on this
+            computer, and nothing in Gmail changes until you clean the emails
+            you chose.
+          </p>
+        </>
+      )}
       <ol className="setup-steps">
         <KeyStep done={state.key_added} />
         <SignInStep active={state.key_added} problem={state.sign_in_problem} />
@@ -155,49 +169,9 @@ function SignInStep({
             The app needs this to remove files from emails later. Allow all of
             it.
           </p>
-          {problem === "api_not_enabled" ? (
-            <ApiNotEnabled />
-          ) : (
-            <>
-              {problem && (
-                <p className="problem" role="alert">
-                  {problem === "cancelled"
-                    ? "Google didn't finish signing you in. Check that you're signing in with the account you used to create the key, then try again."
-                    : "The app wasn't given full access to your email. Sign in again and allow everything Google asks for."}
-                </p>
-              )}
-              <Link className="primary button" href={signInAddress}>
-                Sign in with Google
-              </Link>
-            </>
-          )}
+          <SignInWithGoogle problem={problem} />
         </>
       )}
     </li>
-  );
-}
-
-function ApiNotEnabled() {
-  return (
-    <div className="problem" role="alert">
-      <p>
-        Gmail access isn't turned on for your key yet. Open the Gmail API page,
-        check that your project is selected at the top, and click{" "}
-        <strong>Enable</strong>. It can take a few minutes to start working.
-      </p>
-      <div className="problem-actions">
-        <Link
-          className="button"
-          href={gmailApiPage}
-          target="_blank"
-          rel="noreferrer"
-        >
-          Open the Gmail API page
-        </Link>
-        <Button className="primary" onPress={retrySignIn}>
-          Try again
-        </Button>
-      </div>
-    </div>
   );
 }

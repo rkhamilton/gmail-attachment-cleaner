@@ -8,7 +8,7 @@ from gmail_attachment_cleaner.server import Broadcaster, ServerConfig, create_ap
 from gmail_attachment_cleaner.storage import Storage
 
 from .conftest import wait_for
-from .fakes import KEY_FILE, FakeGmail, FakeGoogle, message
+from .fakes import ADDRESS, KEY_FILE, FakeGmail, FakeGoogle, message
 from .pictures import jpeg
 
 PORT = 8765
@@ -73,7 +73,10 @@ def test_sign_in_goes_to_google_and_comes_back(client):
 
 
 def test_sign_in_callback_needs_a_state_the_app_issued(client):
-    assert client.get("/oauth/callback?state=made-up&code=c", follow_redirects=False).status_code == 400
+    open_session(client)
+    assert client.get("/oauth/callback?state=made-up&code=c", follow_redirects=False).status_code == 303
+    state = client.get("/api/state").json()
+    assert (state["view"], state["accounts"]) == ("setup", [])
 
 
 @pytest.fixture
@@ -105,7 +108,25 @@ def signed_in(tmp_path):
         state = client.get("/api/sign-in", follow_redirects=False).headers["location"].split("state=")[1]
         client.get(f"/oauth/callback?state={state.split('&')[0]}&code=c", follow_redirects=False)
         wait_for(lambda: client.get("/api/state").json()["view"] == "browse")
+        client.headers["x-account"] = ADDRESS
         yield client
+
+
+def test_a_page_still_showing_another_account_is_refused(signed_in):
+    photo = first_row(signed_in)["attachments"][0]["id"]
+    signed_in.headers["x-account"] = "other@example.com"
+    headers = {"origin": ORIGIN}
+    mark = {"ids": ["10"], "status": "remove"}
+    assert signed_in.post("/api/marks", json=mark, headers=headers).status_code == 409
+    assert signed_in.post("/api/runs", headers=headers).status_code == 409
+    assert signed_in.post("/api/sign-out", headers=headers).status_code == 409
+    del signed_in.headers["x-account"]
+    assert signed_in.post("/api/marks", json=mark, headers=headers).status_code == 409  # it doesn't say
+    # A picture's address says it, because the browser asks for that by itself.
+    assert signed_in.get(f"/api/attachments/{photo}?account=other@example.com").status_code == 409
+    assert signed_in.get(f"/api/attachments/{photo}?account={ADDRESS}").status_code == 200
+    state = signed_in.get("/api/state").json()
+    assert (state["account"], state["review"]["reviewed"]) == (ADDRESS, 0)
 
 
 def test_browsing_needs_a_signed_in_account(client):
@@ -175,7 +196,7 @@ def test_choices_are_remembered_and_files_saved_where_they_say(signed_in, tmp_pa
     assert changed.status_code == 204
     assert signed_in.post("/api/options/folder", headers={"origin": ORIGIN}).status_code == 204
     state = signed_in.get("/api/state").json()
-    assert state["options"] == {"save": True, "folder": str(folder)}
+    assert (state["options"]["save"], state["options"]["folder"]) == (True, str(folder))
     assert state["save_folder"] == str(folder)
 
     photo = first_row(signed_in)["attachments"][0]["id"]

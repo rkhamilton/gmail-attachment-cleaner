@@ -4,7 +4,7 @@ import { Header } from "./components/Header";
 import { Message } from "./screens/Message";
 import { Scanning } from "./screens/Scanning";
 import { Setup } from "./screens/Setup";
-import { SignInAgain } from "./screens/SignInAgain";
+import { SignIn } from "./screens/SignIn";
 
 export function App() {
   const connection = useAppState();
@@ -29,15 +29,15 @@ export function App() {
   }
 
   const { state } = connection;
-  if (state.view === "browse")
-    return <Browse key={state.account} state={state} />;
+  if (state.view === "browse") return <Browse state={state} />;
   return (
     <>
-      <Header account={state.view === "scanning" ? state.account : null} />
+      <Header state={state} />
       <main className="page">
         {state.view === "setup" && <Setup state={state} />}
-        {state.view === "sign_in_again" && (
-          <SignInAgain account={state.account} />
+        {state.view === "sign_in" && <SignIn state={state} />}
+        {state.view === "opening" && (
+          <p role="status">Opening {state.account}…</p>
         )}
         {state.view === "scanning" && <Scanning progress={state.scan} />}
       </main>

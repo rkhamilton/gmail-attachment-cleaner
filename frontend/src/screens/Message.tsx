@@ -11,7 +11,7 @@ export function Message({
 }) {
   return (
     <>
-      <Header account={null} />
+      <Header />
       <main className="page">
         <h1>{title}</h1>
         <p>{children}</p>

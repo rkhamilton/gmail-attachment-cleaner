@@ -111,6 +111,7 @@
 
 .react-aria-Popover {
   min-width: 200px;
+  max-width: 340px;
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -138,6 +139,22 @@
 
 .react-aria-MenuItem[data-focused] {
   background: var(--hover);
+}
+
+.react-aria-MenuItem[data-disabled] {
+  color: var(--muted);
+  cursor: default;
+}
+
+.react-aria-MenuSection + .react-aria-MenuSection {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.menu-note {
+  color: var(--muted);
+  font-weight: 400;
 }
 
 /* Dialogs */

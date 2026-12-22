@@ -89,6 +89,44 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/account": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Switch */
+    put: operations["switch_api_account_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/accounts/new": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add Account
+     * @description Start adding another account. Signing in finishes it.
+     */
+    post: operations["add_account_api_accounts_new_post"];
+    /** Cancel Adding */
+    delete: operations["cancel_adding_api_accounts_new_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/scan": {
     parameters: {
       query?: never;
@@ -610,6 +648,8 @@ export interface components {
       key_added: boolean;
       /** Account */
       account: string | null;
+      /** Accounts */
+      accounts: components["schemas"]["KnownAccount"][];
       sign_in_problem: components["schemas"]["SignInProblemCode"] | null;
       scan: components["schemas"]["ScanProgress"] | null;
       totals: components["schemas"]["Totals"] | null;
@@ -652,6 +692,11 @@ export interface components {
     };
     /** @enum {string} */
     Choice: "unreviewed" | "keep" | "remove" | "downsize";
+    /** ChosenAccount */
+    ChosenAccount: {
+      /** Address */
+      address: string;
+    };
     /** Count */
     Count: {
       /** Value */
@@ -852,6 +897,13 @@ export interface components {
     };
     /** @enum {string} */
     Kind: "picture" | "video" | "document" | "other";
+    /** KnownAccount */
+    KnownAccount: {
+      /** Address */
+      address: string;
+      /** Signed In */
+      signed_in: boolean;
+    };
     /** ListRequest */
     ListRequest: {
       /**
@@ -944,6 +996,11 @@ export interface components {
       save: boolean;
       /** Folder */
       folder?: string | null;
+      /**
+       * Account
+       * @default
+       */
+      account: string;
     };
     /** PastEmail */
     PastEmail: {
@@ -1364,7 +1421,7 @@ export interface components {
     /** @enum {string} */
     VideoSize: "same" | "1080p" | "720p";
     /** @enum {string} */
-    View: "setup" | "sign_in_again" | "scanning" | "browse";
+    View: "setup" | "sign_in" | "opening" | "scanning" | "browse";
     /** ViewName */
     ViewName: {
       /** Name */
@@ -1530,6 +1587,109 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  switch_api_account_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChosenAccount"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_account_api_accounts_new_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  cancel_adding_api_accounts_new_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   scan_api_scan_post: {
@@ -1547,6 +1707,15 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
       };
     };
   };
@@ -1729,6 +1898,15 @@ export interface operations {
           "application/json": components["schemas"]["NamedView"][];
         };
       };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
   };
   save_view_api_views_post: {
@@ -1842,6 +2020,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Place"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };
@@ -2050,6 +2237,15 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
   };
   open_folder_api_options_folder_open_post: {
@@ -2067,6 +2263,15 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
       };
       /** @description Insufficient Storage */
       507: {
@@ -2097,6 +2302,15 @@ export interface operations {
           "application/json": components["schemas"]["PastRun"][];
         };
       };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
   };
   run_queue_api_runs_post: {
@@ -2122,6 +2336,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
       /** @description Insufficient Storage */
@@ -2160,6 +2383,15 @@ export interface operations {
           "application/json": components["schemas"]["Problem"];
         };
       };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
       /** @description Insufficient Storage */
       507: {
         headers: {
@@ -2187,6 +2419,15 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
   };
   stop_run_api_runs_stop_post: {
@@ -2205,6 +2446,15 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
     };
   };
   run_seen_api_runs_seen_post: {
@@ -2222,6 +2472,15 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
       };
     };
   };

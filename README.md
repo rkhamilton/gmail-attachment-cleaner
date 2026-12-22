@@ -2,7 +2,7 @@
 
 Free up Google storage by removing or shrinking old email attachments, while keeping the emails themselves.
 
-> **Status: in development.** The app isn't ready for everyday use yet. It can find your emails with attachments, remove the files from the ones you choose or make their photos smaller, save the files to your computer first, and undo it all for 30 days. Removing files has been tried only on a test account, and the rest not yet on a real one. The Google setup steps below have been tried and work. The install steps have been tried only on a Mac.
+> **Status: in development.** The app isn't ready for everyday use yet. It can find your emails with attachments, remove the files from the ones you choose or make their photos and videos smaller, save the files to your computer first, and undo it all for 30 days. All of this has been tried only on a test Gmail account. Using several accounts hasn't been tried with real ones yet. The Google setup steps below have been tried and work. The install steps have been tried only on a Mac.
 
 ## What it will do
 
@@ -57,7 +57,11 @@ The app's setup page walks you through this:
 2. **Sign in to Google:** click **Sign in with Google** and sign in with the Gmail account you want to clean up. Google asks to let the app read, change and delete your email. Allow all of it: the app needs this to clean up attachments, and it changes nothing until you choose to.
 3. The app then finds your emails with attachments. This takes a few minutes for a large mailbox. If you close the app before it finishes, it resumes the next time you open it.
 
-If Google signs the app out later, the app shows a **Sign in again** button. Nothing is lost.
+If Google signs the app out later, the app asks you to sign in again. Nothing is lost.
+
+### Adding another account
+
+Click your account in the top right corner, then **Add another account**. Each account needs its own key, so follow part 1 again, signed in to Google with the other account. The app keeps each account's emails, choices and history separate. To switch between accounts, use the same menu.
 
 ## Google's limits
 

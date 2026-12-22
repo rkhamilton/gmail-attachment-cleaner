@@ -3,7 +3,7 @@
 import json
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import IO
 
@@ -57,8 +57,7 @@ def hold(path: Path) -> IO | None:
 @dataclass
 class Settings:
     current_account: str | None = None
-    # Set when Google withdrew the sign-in, so the app asks the person to sign in again.
-    sign_in_expired: bool = False
+    accounts: list[str] = field(default_factory=list)  # every one added, signed in or not, oldest first
 
 
 class Storage:
@@ -67,7 +66,7 @@ class Storage:
 
     @property
     def pending_key_file(self) -> Path:
-        """A key chosen before any account has signed in with it."""
+        """The key chosen for an account being added, until it has signed in with it."""
         return self.root / "pending-key.json"
 
     @property
@@ -111,7 +110,12 @@ class Storage:
         path = self.root / "settings.json"
         if not path.exists():
             return Settings()
-        return Settings(**json.loads(path.read_text()))
+        saved, known = json.loads(path.read_text()), {field.name for field in fields(Settings)}
+        settings = Settings(**{name: value for name, value in saved.items() if name in known})
+        # Settings from when the app had only one account don't list it.
+        if settings.current_account and settings.current_account not in settings.accounts:
+            settings.accounts.append(settings.current_account)
+        return settings
 
     def save_settings(self, settings: Settings) -> None:
         write_private(self.root / "settings.json", json.dumps(settings.__dict__, indent=2).encode())

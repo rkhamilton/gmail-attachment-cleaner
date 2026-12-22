@@ -3,7 +3,8 @@
     uv run python -m tests.e2e_server --port 8799
     uv run python -m tests.e2e_server --port 8798 --signed-in
 
-Google's sign-in page is skipped: "Sign in with Google" comes straight back to the app, signed in.
+Google's sign-in page is skipped: "Sign in with Google" comes straight back to the app, signed in to the
+account the key belongs to. There are two.
 With --signed-in, the app starts already signed in to a mailbox of a few thousand varied emails,
 received and sent, with pictures that carry camera previews.
 """
@@ -21,6 +22,7 @@ from pathlib import Path
 import uvicorn
 
 from gmail_attachment_cleaner.core import Core
+from gmail_attachment_cleaner.google import PendingSignIn
 from gmail_attachment_cleaner.imap import MessageDetails
 from gmail_attachment_cleaner.server import Broadcaster, ServerConfig, create_app
 from gmail_attachment_cleaner.storage import Settings, Storage
@@ -48,9 +50,24 @@ LABELS = ["Family", "Receipts", "Travel", "Work"]
 SUBJECTS = ["Photos from Sunday", "Birthday party", "Scans", "Trip", "Documents", "Video", "Report", "Hello"]
 
 
+SECOND = "second@example.com"
+SECOND_KEY = "second.apps.googleusercontent.com"  # the client ID in the second account's key
+
+
 class SignInAtOnce(FakeGoogle):
-    def authorization_url(self, key, redirect_uri, state, code_challenge):
+    """A key signs in to the account it belongs to, and that account's address is its access token."""
+
+    def authorization_url(self, key, redirect_uri, state, code_challenge, account):
         return f"{redirect_uri}?state={state}&code=fake-code"
+
+    def exchange_code(self, key, code, redirect_uri, code_verifier):
+        return PendingSignIn(key, "refresh-token", self.access_token(key, "refresh-token"))
+
+    def address(self, access_token):
+        return access_token
+
+    def access_token(self, key, refresh_token):
+        return SECOND if key.client_id == SECOND_KEY else ADDRESS
 
 
 def stored(data: bytes) -> bytes:
@@ -138,12 +155,13 @@ def main() -> None:
     else:
         gmail = FakeGmail([message(uid, attachments=1 + uid % 3, size=1_000_000) for uid in range(1, 1501)])
         gmail.on_fetch = lambda: time.sleep(0.3)  # slow enough to see progress
+    accounts = {ADDRESS: gmail, SECOND: mailbox(20)}
     broadcaster = Broadcaster()
     core = Core(
         storage,
         SignInAtOnce(),
-        gmail.open,
-        gmail.send,
+        lambda address, token: accounts[address].open(address, token),
+        lambda request: accounts[request.token].send(request),
         notify=broadcaster.notify,
         publish=broadcaster.publish,
     )

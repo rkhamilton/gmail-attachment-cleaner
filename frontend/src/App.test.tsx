@@ -9,6 +9,7 @@ const firstRun: AppState = {
   view: "setup",
   key_added: false,
   account: null,
+  accounts: [],
   sign_in_problem: null,
   scan: null,
   totals: null,
@@ -94,9 +95,23 @@ describe("setup", () => {
     );
     reply(204);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(fetchMock).toHaveBeenCalledWith("/api/sign-in/retry", {
-      method: "POST",
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/sign-in/retry",
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("offers a way back when adding another account", async () => {
+    show({ accounts: [{ address: "pat@example.com", signed_in: true }] });
+    expect(
+      screen.getByRole("heading", { name: "Add another account" }),
+    ).toBeVisible();
+    reply(204);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/accounts/new",
+      expect.objectContaining({ method: "DELETE" }),
+    );
   });
 });
 
@@ -211,21 +226,73 @@ describe("account", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
+
+  const two = {
+    view: "scanning",
+    account: "pat@example.com",
+    accounts: [
+      { address: "pat@example.com", signed_in: true },
+      { address: "work@example.com", signed_in: false },
+    ],
+  } as const;
+  const openMenu = () =>
+    userEvent.click(
+      screen.getByRole("button", { name: "Account: pat@example.com" }),
+    );
+
+  it("switches to another account", async () => {
+    show({ ...two, accounts: [...two.accounts] });
+    await openMenu();
+    const other = await screen.findByRole("menuitem", {
+      name: /work@example.com/,
+    });
+    expect(other).toHaveTextContent("(signed out)");
+    reply(204);
+    await userEvent.click(other);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/account",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({ address: "work@example.com" }),
+      }),
+    );
+  });
+
+  it("can't be changed while cleaning, and says why", async () => {
+    show({
+      ...two,
+      accounts: [...two.accounts],
+      run: {
+        kind: "clean",
+        done: 0,
+        failed: 0,
+        total: 5,
+        seconds_left: 60,
+      } as AppState["run"],
+    });
+    await openMenu();
+    expect(
+      await screen.findByText(/when the current task finishes/),
+    ).toBeVisible();
+    for (const item of screen.getAllByRole("menuitem"))
+      expect(item).toHaveAttribute("aria-disabled", "true");
+  });
 });
 
 describe("connection", () => {
-  it("asks to sign in again when Google ended the sign-in", () => {
+  it("asks to sign in again when signed out, and explains a failed sign-in", () => {
     show({
-      view: "sign_in_again",
+      view: "sign_in",
       account: "pat@example.com",
-      key_added: true,
+      sign_in_problem: "cancelled",
     });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Google didn't finish signing you in.",
+    );
     expect(
       screen.getByRole("heading", { name: "Sign in again" }),
     ).toBeVisible();
-    expect(
-      screen.getByText(/signed the app out of pat@example.com/),
-    ).toBeVisible();
+    expect(screen.getByText(/signed out of pat@example.com/)).toBeVisible();
   });
 
   it("explains a page opened without the start command", async () => {

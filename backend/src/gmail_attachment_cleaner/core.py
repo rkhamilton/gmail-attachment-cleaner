@@ -1,4 +1,4 @@
-"""What the app is doing, and the actions the interface can take. The web server is a thin layer over this."""
+"""The accounts, signing in to them, and which one is open. The web server is a thin layer over this."""
 
 import json
 import logging
@@ -38,15 +38,24 @@ from .storage import Storage, write_private
 
 log = logging.getLogger(__name__)
 
-type View = Literal["setup", "sign_in_again", "scanning", "browse"]
+# "setup" adds an account, the first or another. "sign_in" is for one that is signed out, and "opening" is
+# for the moment while another account closes.
+type View = Literal["setup", "sign_in", "opening", "scanning", "browse"]
 type OpenMailbox = Callable[[str, str], Mailbox]  # (address, access token) to an open All Mail folder
+
+
+@dataclass(frozen=True)
+class KnownAccount:
+    address: str
+    signed_in: bool
 
 
 @dataclass(frozen=True)
 class AppState:
     view: View
-    key_added: bool
-    account: str | None
+    key_added: bool  # for the account being added
+    account: str | None  # the one shown, or None while adding one
+    accounts: list[KnownAccount]  # every one added
     sign_in_problem: SignInProblemCode | None
     scan: ScanProgress | None
     totals: Totals | None
@@ -72,11 +81,19 @@ class _Flow:
 
 
 class NotSignedIn(Exception):
+    """No account is open, or it isn't the one a request is about."""
+
+
+class Busy(Exception):
+    """An account can't be left while it is cleaning or undoing."""
+
+
+class UnknownAccount(Exception):
     pass
 
 
 class Account:
-    """A signed-in account: its index, its one connection to Gmail, and what reads from it."""
+    """The open account: its index, its one connection to Gmail, and what reads from it."""
 
     def __init__(
         self,
@@ -91,12 +108,16 @@ class Account:
     ):
         folder = storage.account_dir(address)
         self.address = address
+        self.notify = notify
         self.engine = open_database(storage.database_file(address))
         records = Records(self.engine)
         self.reader = GmailReader(
             open_mailbox, PauseFile(folder / "gmail-pause.json"), on_change=notify, records=records
         )
         self.marks = Marks(self.engine, on_change=notify)
+        options = self.marks.options
+        if options.get().account != address:
+            options.set(options.get().model_copy(update={"account": address}))
         self.index = Index(self.engine, address, self.marks)
         self.files = Files(self.engine, self.reader, folder, on_preview=publish)
         self.previews = Previews(
@@ -153,6 +174,34 @@ class Account:
         self.scanner.stop()
         self.engine.dispose()
 
+    # Where and whether files are saved
+
+    def choose_options(self, **chosen) -> None:
+        """Change some of the choices for cleaning. A run in progress keeps the ones it started with."""
+        options = self.marks.options
+        options.set(options.get().model_copy(update=chosen))
+        self.notify()
+
+    def choose_folder(self) -> None:
+        """Ask the person, in the computer's own window, where files are saved."""
+        if folder := saving.ask_for_folder():
+            self.choose_options(folder=str(folder))
+
+    def open_folder(self) -> None:
+        options = self.marks.options.get()
+        folder = options.save_folder()
+        if not options.folder:
+            folder.mkdir(parents=True, exist_ok=True)
+        elif not folder.is_dir():
+            raise saving.DiskProblem("folder_gone")
+        open_with_system(folder)
+
+    def save_file(self, attachment_id: int) -> Path:
+        """Save one file on the person's computer, as it was attached."""
+        file = self.files.original(attachment_id)
+        options, data = self.marks.options.get(), file.path.read_bytes()
+        return saving.save(options, file.sender, file.sent, file.date, file.name, data)
+
 
 class Core:
     def __init__(
@@ -174,22 +223,30 @@ class Core:
         self._flows: dict[str, _Flow] = {}  # sign-ins in progress, by OAuth state
         self._pending: PendingSignIn | None = None  # a sign-in waiting for the Gmail API to be enabled
         self._account: Account | None = None
-        self._lock = threading.RLock()
+        self._adding = False  # the person is adding another account, so none is open
+        self._lock = threading.Lock()  # for the fields above, held only for a moment
+        # Held while one account is closed and another opened. An account's own threads never take it,
+        # because closing waits for them.
+        self._changing = threading.Lock()
 
     # Starting and stopping
 
     def startup(self) -> None:
         """Pick up the saved sign-in, and check for new emails."""
         clear_temporary_folder()  # files opened in the computer's apps last time
-        address = self.storage.load_settings().current_account
-        if address and self.storage.refresh_token(address):
-            self._open_account(address)
+        if address := self.storage.load_settings().current_account:
+            with self._changing:
+                self._open_account(address)
 
     def shutdown(self) -> None:
-        self._close_account()
+        with self._changing:
+            self._close_account()
 
     def _open_account(self, address: str) -> None:
+        """Open this account in place of any other, if it is signed in."""
         self._close_account()
+        if not self.storage.refresh_token(address):
+            return
         account = Account(
             address,
             self.storage,
@@ -204,14 +261,20 @@ class Core:
         account.start()
 
     def _close_account(self) -> None:
-        account, self._account = self._account, None
+        with self._lock:
+            account, self._account = self._account, None
         if account:
+            self.notify()  # closing can take a moment, while a request to Gmail finishes
             account.close()
 
-    def account(self) -> Account:
-        """The signed-in account. Raises NotSignedIn if there isn't one."""
+    def account(self, address: str | None = None) -> Account:
+        """The open account. Raises NotSignedIn if there is none, or it isn't the one named.
+
+        A page still showing another account may ask for something just after a switch. Its numbers for
+        attachments, runs and so on would mean something else here.
+        """
         account = self._account
-        if account is None:
+        if account is None or address not in (None, account.address):
             raise NotSignedIn()
         return account
 
@@ -229,10 +292,8 @@ class Core:
 
     def state(self) -> AppState:
         settings = self.storage.load_settings()
-        address = settings.current_account
-        key_added = self.storage.pending_key_file.exists() or bool(
-            address and self.storage.key_file(address).exists()
-        )
+        accounts = [KnownAccount(a, self.storage.refresh_token(a) is not None) for a in settings.accounts]
+        key_added = self.storage.pending_key_file.exists()
         # The scan thread can sign the account out at any moment, so work from one snapshot.
         if account := self._account:
             index = totals(account.engine)
@@ -243,24 +304,76 @@ class Core:
                 view,
                 key_added,
                 account.address,
+                accounts,
                 None,
                 progress,
                 index,
-                account.marks.review(),
-                paused_until,
-                account.previews.downloads.resume(),
-                account.runner.progress,
-                account.runner.ended,
-                savings(account.engine),
-                account.runner.carry_on,
-                options,
-                str(options.save_folder()),
-                account.marks.last_downsize.get(),
+                review=account.marks.review(),
+                paused_until=paused_until,
+                thumbnails_resume=account.previews.downloads.resume(),
+                run=account.runner.progress,
+                run_ended=account.runner.ended,
+                savings=savings(account.engine),
+                carry_on=account.runner.carry_on,
+                options=options,
+                save_folder=str(options.save_folder()),
+                last_downsize=account.marks.last_downsize.get(),
             )
-        view = "sign_in_again" if address and settings.sign_in_expired else "setup"
-        return AppState(view, key_added, address, self.sign_in_problem, None, None)
+        address = None if self._adding else settings.current_account
+        view = "setup"
+        if address:
+            view = "opening" if self.storage.refresh_token(address) else "sign_in"
+        return AppState(view, key_added, address, accounts, self.sign_in_problem, None, None)
 
-    # Actions
+    # Changing accounts
+
+    def switch(self, address: str) -> None:
+        """Show another account, or go back to one from adding another."""
+        if address not in self.storage.load_settings().accounts:
+            raise UnknownAccount()
+        with self._changing:
+            self._check_idle()
+            self._forget_sign_in()
+            if self._account and self._account.address == address:
+                return
+            self._show(address)
+        self.notify()
+
+    def add_account(self) -> None:
+        """Start setting up another account. The current one is closed until then, so nothing runs unseen."""
+        with self._changing:
+            self._check_idle()
+            self._forget_sign_in()
+            self._adding = True
+            self._close_account()
+        self.notify()
+
+    def cancel_adding(self) -> None:
+        address = self.storage.load_settings().current_account
+        if self._adding and address:
+            self.switch(address)
+
+    def _check_idle(self) -> None:
+        if self._account and self._account.runner.progress:
+            raise Busy()
+
+    def _forget_sign_in(self) -> None:
+        """Drop what an earlier sign-in, or one not finished, left behind."""
+        self._adding = False
+        self._flows.clear()
+        self._pending = None
+        self.sign_in_problem = None
+        self.storage.pending_key_file.unlink(missing_ok=True)
+
+    def _show(self, address: str) -> None:
+        settings = self.storage.load_settings()
+        settings.current_account = address
+        if address not in settings.accounts:
+            settings.accounts.append(address)
+        self.storage.save_settings(settings)
+        self._open_account(address)
+
+    # Signing in and out
 
     def add_key(self, data: bytes) -> None:
         """Keep a Google key file chosen by the person. Raises KeyProblem if it isn't the right file."""
@@ -271,18 +384,14 @@ class Core:
 
     def begin_sign_in(self, redirect_uri: str) -> str:
         """The Google address to send the person to."""
-        key = self._key_for_sign_in()
+        address = None if self._adding else self.storage.load_settings().current_account
+        file = self.storage.key_file(address) if address else self.storage.pending_key_file
+        key = Key.parse(file.read_bytes())
         state = secrets.token_urlsafe(32)
         verifier, challenge = new_pkce()
         with self._lock:
             self._flows[state] = _Flow(key, verifier, redirect_uri)
-        return self.google.authorization_url(key, redirect_uri, state, challenge)
-
-    def _key_for_sign_in(self) -> Key:
-        if self.storage.pending_key_file.exists():
-            return Key.parse(self.storage.pending_key_file.read_bytes())
-        account = self.storage.load_settings().current_account
-        return Key.parse(self.storage.key_file(account).read_bytes())
+        return self.google.authorization_url(key, redirect_uri, state, challenge, address)
 
     def finish_sign_in(self, state: str | None, code: str | None, error: str | None) -> bool:
         """Complete a sign-in when Google sends the person back. False if the state isn't one we issued."""
@@ -320,72 +429,34 @@ class Core:
     def _complete(self, pending: PendingSignIn) -> None:
         address = self.google.address(pending.access_token)
         write_private(self.storage.key_file(address), _key_bytes(pending.key))
-        self.storage.pending_key_file.unlink(missing_ok=True)
-        self.storage.save_refresh_token(address, pending.refresh_token)
-        settings = self.storage.load_settings()
-        settings.current_account, settings.sign_in_expired = address, False
-        self.storage.save_settings(settings)
-        self._pending = None
-        log.info("Signed in")
-        self._open_account(address)
+        with self._changing:
+            # Before the new sign-in is saved, because an old one that ends now would delete it.
+            self._close_account()
+            self.storage.save_refresh_token(address, pending.refresh_token)
+            self._forget_sign_in()
+            log.info("Signed in")
+            self._show(address)
 
-    def sign_out(self) -> None:
-        account = self._account
-        self._close_account()
-        if account:
-            self.storage.delete_refresh_token(account.address)
-        settings = self.storage.load_settings()
-        settings.sign_in_expired = False
-        self.storage.save_settings(settings)
+    def sign_out(self, address: str) -> None:
+        """Sign out of the open account. Its key and data stay, for signing in again."""
+        with self._changing:
+            self.account(address)
+            self._check_idle()
+            self.storage.delete_refresh_token(address)
+            self._close_account()
         log.info("Signed out")
         self.notify()
 
-    def check_for_new_emails(self) -> None:
-        if account := self._account:
-            account.scanner.start()
-
-    def run_queue(self) -> None:
-        self.account().runner.run()
-
-    def choose_options(self, **chosen) -> None:
-        """Change some of the choices for cleaning. A run in progress keeps the ones it started with."""
-        options = self.account().marks.options
-        options.set(options.get().model_copy(update=chosen))
-        self.notify()
-
-    def choose_folder(self) -> None:
-        """Ask the person, in the computer's own window, where files are saved."""
-        self.account()
-        if folder := saving.ask_for_folder():
-            self.choose_options(folder=str(folder))
-
-    def open_folder(self) -> None:
-        options = self.account().marks.options.get()
-        folder = options.save_folder()
-        if not options.folder:
-            folder.mkdir(parents=True, exist_ok=True)
-        elif not folder.is_dir():
-            raise saving.DiskProblem("folder_gone")
-        open_with_system(folder)
-
-    def save_file(self, attachment_id: int) -> Path:
-        """Save one file on the person's computer, as it was attached."""
-        account = self.account()
-        file = account.files.original(attachment_id)
-        options, data = account.marks.options.get(), file.path.read_bytes()
-        return saving.save(options, file.sender, file.sent, file.date, file.name, data)
-
     def _sign_in_expired(self, address: str) -> None:
-        # Called from the scan's, previews' or run's thread, which is finishing. Several may notice at once.
+        # Called from the scan's, previews' or run's thread, which is finishing. Several may notice at once,
+        # and the person may have switched to another account by now.
         with self._lock:
-            account, self._account = self._account, None
-        if account is None:
-            return
+            account = self._account
+            if account is None or account.address != address:
+                return
+            self._account = None
+            self.storage.delete_refresh_token(address)
         account.close()
-        self.storage.delete_refresh_token(address)
-        settings = self.storage.load_settings()
-        settings.sign_in_expired = True
-        self.storage.save_settings(settings)
         self.notify()
 
 

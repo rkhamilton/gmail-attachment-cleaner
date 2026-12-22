@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 
 import requests
 
-# Full Gmail access is the only permission that allows permanent delete.
+# Full Gmail access is the only permission that allows IMAP.
 SCOPE = "https://mail.google.com/"
 PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile"
 TIMEOUT = 30
@@ -95,7 +95,9 @@ def new_pkce() -> tuple[str, str]:
 class Google(Protocol):
     """Google's sign-in service and the Gmail profile. Replaced by a fake in tests."""
 
-    def authorization_url(self, key: Key, redirect_uri: str, state: str, code_challenge: str) -> str: ...
+    def authorization_url(
+        self, key: Key, redirect_uri: str, state: str, code_challenge: str, account: str | None
+    ) -> str: ...
 
     def exchange_code(self, key: Key, code: str, redirect_uri: str, code_verifier: str) -> PendingSignIn: ...
 
@@ -105,7 +107,10 @@ class Google(Protocol):
 
 
 class RealGoogle:
-    def authorization_url(self, key: Key, redirect_uri: str, state: str, code_challenge: str) -> str:
+    def authorization_url(
+        self, key: Key, redirect_uri: str, state: str, code_challenge: str, account: str | None
+    ) -> str:
+        """Google's sign-in page, for this account if given, or for the person to choose one."""
         params = {
             "client_id": key.client_id,
             "redirect_uri": redirect_uri,
@@ -115,8 +120,9 @@ class RealGoogle:
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
             "access_type": "offline",
-            # Without this, Google returns a refresh token only the first time.
-            "prompt": "consent",
+            # Without "consent", Google returns a refresh token only the first time.
+            "prompt": "consent" if account else "select_account consent",
+            **({"login_hint": account} if account else {}),
         }
         return f"{key.auth_uri}?{urlencode(params)}"
 

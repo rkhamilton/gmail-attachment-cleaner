@@ -32,6 +32,7 @@ const browsing: AppState = {
   view: "browse",
   key_added: true,
   account: "pat@example.com",
+  accounts: [{ address: "pat@example.com", signed_in: true }],
   sign_in_problem: null,
   scan: null,
   totals: {
@@ -162,7 +163,7 @@ class FakeServer {
 
   constructor() {
     fetchMock.mockImplementation(async (input, init) => {
-      const path = String(input);
+      const path = String(input).replace("?account=pat%40example.com", "");
       const method = init?.method ?? "GET";
       const body = init?.body
         ? (JSON.parse(String(init.body)) as unknown)
@@ -419,7 +420,7 @@ describe("message list", () => {
       within(first)
         .getByRole("button", { name: /photo10.jpg/ })
         .querySelector("img"),
-    ).toHaveAttribute("src", "/api/thumbnails/10");
+    ).toHaveAttribute("src", "/api/thumbnails/10?account=pat%40example.com");
   });
 
   it("shows the whole message as plain text on request, with the way to Gmail", async () => {
@@ -1407,7 +1408,7 @@ const queue = (some: Partial<Queue>): Queue => ({
 
 describe("cleaning", () => {
   const saving = {
-    options: { save: true, folder: null },
+    options: { save: true, folder: null, account: "pat@example.com" },
     save_folder: "/Users/pat/Gmail Attachments",
   };
   const notSaving = { ...saving, options: { ...saving.options, save: false } };

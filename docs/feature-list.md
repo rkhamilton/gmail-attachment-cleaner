@@ -147,8 +147,8 @@ Removing attachments without saving them never downloads them, so it is quick an
   - review statuses
   - saved views
   - processing log and history
-  - saved attachments, when saving is on (each account in its own `<account email>` folder)
-- **Account switcher** in the header: shows the current account and can switch to another account or add one. Adding an account includes the steps for creating that account's own OAuth client. Data for one account is never shown while another is selected.
+  - saved attachments, when saving is on (each account in its own `<account email>` folder, unless the user chose another folder)
+- **Account switcher** in the header: shows the current account and can switch to another account or add one, except while emails are being cleaned or restored. Adding an account includes the steps for creating that account's own OAuth client. Data for one account is never shown while another is selected.
 - **Cleaned page** for the current account:
   - **Where the storage is:** freed (counting only originals that have been permanently deleted), waiting in Trash, and still in the email. It leads with how much will be freed, and when.
   - **Each time emails were cleaned:** date, number of messages, how long it took, space, and until when it can be undone, or that it is freed or restored. Each opens to its emails, with what was removed or why it failed, and where the attachments were saved, if they were.

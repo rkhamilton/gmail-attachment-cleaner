@@ -15,8 +15,9 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import FastAPI, Request, UploadFile
+from fastapi import Depends, FastAPI, Header, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -36,7 +37,7 @@ from .browse import (
 )
 from .content import BROWSER_PICTURES
 from .copies import Failure
-from .core import AppState, Core, NotSignedIn
+from .core import Account, AppState, Busy, Core, NotSignedIn, UnknownAccount
 from .files import NotFound
 from .google import KeyProblem, KeyProblemCode, NetworkError, SignInExpired
 from .history import PastEmails, PastRun, emails, runs
@@ -133,6 +134,10 @@ class KeyResult(BaseModel):
     problem: KeyProblemCode | None = None
 
 
+class ChosenAccount(BaseModel):
+    address: str
+
+
 class Health(BaseModel):
     app: str
     pid: int
@@ -221,6 +226,22 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
             return JSONResponse({"detail": "Unknown origin"}, status_code=403)
         return await call_next(request)
 
+    def opened(
+        x_account: Annotated[str | None, Header(include_in_schema=False)] = None,
+        account: Annotated[str | None, Query(include_in_schema=False)] = None,
+    ) -> Account:
+        """The open account, if it is the one the page is showing.
+
+        Every request says which that is, so one from a page that hasn't caught up with a switch can't read or
+        change the other account. In a picture's address, it also keeps the browser from showing one
+        account's saved picture in the other: attachments are numbered from 1 in each.
+        """
+        if not (address := account or x_account):
+            raise NotSignedIn()
+        return core.account(address)
+
+    Open = Annotated[Account, Depends(opened)]
+
     @app.get("/api/health")
     def health() -> Health:
         return Health(app=APP_NAME, pid=os.getpid())
@@ -271,9 +292,9 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
 
     @app.get("/oauth/callback", include_in_schema=False)
     def oauth_callback(state: str | None = None, code: str | None = None, error: str | None = None):
-        # Google's redirect can't carry the session cookie, so the OAuth state value is the check here.
-        if not core.finish_sign_in(state, code, error):
-            return JSONResponse({"detail": "Unknown sign-in"}, status_code=400)
+        # Google's redirect can't carry the session cookie, so the OAuth state value is the check here. One
+        # the app didn't issue, or has dropped since, changes nothing.
+        core.finish_sign_in(state, code, error)
         return RedirectResponse(config.app_url, status_code=303)
 
     @app.post("/api/sign-in/retry", status_code=204)
@@ -281,151 +302,166 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
         core.retry_sign_in()
 
     @app.post("/api/sign-out", status_code=204)
-    def sign_out() -> None:
-        core.sign_out()
+    def sign_out(account: Open) -> None:
+        core.sign_out(account.address)
+
+    # Changing accounts
+
+    @app.put("/api/account", status_code=204, responses={404: {"model": Problem}, 409: {"model": Problem}})
+    def switch(chosen: ChosenAccount) -> None:
+        core.switch(chosen.address)
+
+    @app.post("/api/accounts/new", status_code=204, responses={409: {"model": Problem}})
+    def add_account() -> None:
+        """Start adding another account. Signing in finishes it."""
+        core.add_account()
+
+    @app.delete("/api/accounts/new", status_code=204)
+    def cancel_adding() -> None:
+        core.cancel_adding()
 
     @app.post("/api/scan", status_code=204)
-    def scan() -> None:
-        core.check_for_new_emails()
+    def scan(account: Open) -> None:
+        account.scanner.start()
 
     # Browsing: answered from the index
 
     @app.post("/api/list")
-    def list_emails(request: ListRequest) -> EmailList:
+    def list_emails(account: Open, request: ListRequest) -> EmailList:
         """Every email in the list, in order, by ID."""
-        return core.account().index.list(request)
+        return account.index.list(request)
 
     @app.post("/api/rows")
-    def rows(request: RowsRequest) -> list[Row]:
+    def rows(account: Open, request: RowsRequest) -> list[Row]:
         """What the list shows for some emails."""
-        return core.account().index.rows(request.ids)
+        return account.index.rows(request.ids)
 
     @app.get("/api/conversations/{thread_id}")
-    def conversation(thread_id: str) -> EmailList:
-        return core.account().index.conversation(thread_id)
+    def conversation(account: Open, thread_id: str) -> EmailList:
+        return account.index.conversation(thread_id)
 
     @app.post("/api/facets")
-    def facets(request: FacetsRequest) -> Facets:
-        return core.account().index.facets(request)
+    def facets(account: Open, request: FacetsRequest) -> Facets:
+        return account.index.facets(request)
 
     @app.post("/api/window", status_code=204)
-    def window(window: Window) -> None:
+    def window(account: Open, window: Window) -> None:
         """What the person is looking at, so the app fetches its text and thumbnails first."""
-        core.account().previews.show(window)
+        account.previews.show(window)
 
     @app.get("/api/views")
-    def views() -> list[NamedView]:
-        return core.account().index.views()
+    def views(account: Open) -> list[NamedView]:
+        return account.index.views()
 
     @app.post("/api/views")
-    def save_view(view: NewView) -> NamedView:
-        return core.account().index.save_view(view.name, view.filters)
+    def save_view(account: Open, view: NewView) -> NamedView:
+        return account.index.save_view(view.name, view.filters)
 
     @app.patch("/api/views/{view_id}", status_code=204)
-    def rename_view(view_id: int, view: ViewName) -> None:
-        core.account().index.rename_view(view_id, view.name)
+    def rename_view(account: Open, view_id: int, view: ViewName) -> None:
+        account.index.rename_view(view_id, view.name)
 
     @app.delete("/api/views/{view_id}", status_code=204)
-    def delete_view(view_id: int) -> None:
-        core.account().index.delete_view(view_id)
+    def delete_view(account: Open, view_id: int) -> None:
+        account.index.delete_view(view_id)
 
     @app.get("/api/place")
-    def place() -> Place:
-        return core.account().index.place()
+    def place(account: Open) -> Place:
+        return account.index.place()
 
     @app.put("/api/place", status_code=204)
-    def save_place(place: Place) -> None:
-        core.account().index.save_place(place)
+    def save_place(account: Open, place: Place) -> None:
+        account.index.save_place(place)
 
     # Marking: recorded on this computer only
 
     @app.post("/api/marks")
-    def mark(mark: NewMark) -> Marked:
-        return core.account().marks.mark(mark.ids, mark.status, mark.downsize)
+    def mark(account: Open, mark: NewMark) -> Marked:
+        return account.marks.mark(mark.ids, mark.status, mark.downsize)
 
     @app.post("/api/marks/estimate")
-    def estimate(wanted: ToDownsize) -> Estimate:
+    def estimate(account: Open, wanted: ToDownsize) -> Estimate:
         """What marking these emails Downsize would do, without marking them."""
-        return core.account().marks.estimate(wanted.ids, wanted.settings)
+        return account.marks.estimate(wanted.ids, wanted.settings)
 
     @app.post("/api/marks/{mark_id}/undo", status_code=204)
-    def undo(mark_id: int) -> None:
-        core.account().marks.undo(mark_id)
+    def undo(account: Open, mark_id: int) -> None:
+        account.marks.undo(mark_id)
 
     # Running the queue: the only part that changes anything in Gmail
 
     @app.get("/api/messages/{message_id}/result")
-    def result(message_id: str) -> Result:
+    def result(account: Open, message_id: str) -> Result:
         try:
-            return Result(text=core.account().runner.result(message_id))
+            return Result(text=account.runner.result(message_id))
         except Failure as failure:
             return Result(problem=failure.reason)
 
     @app.patch("/api/options", status_code=204)
-    def choose_options(options: NewOptions) -> None:
+    def choose_options(account: Open, options: NewOptions) -> None:
         """Whether files are saved to the computer first, from the next run on."""
-        core.choose_options(save=options.save)
+        account.choose_options(save=options.save)
 
     @app.post("/api/options/folder", status_code=204)
-    def choose_folder() -> None:
+    def choose_folder(account: Open) -> None:
         """Open the computer's own window for choosing the folder to save files in, and wait for it."""
-        core.choose_folder()
+        account.choose_folder()
 
     @app.post("/api/options/folder/open", status_code=204, responses={507: {"model": Problem}})
-    def open_folder() -> None:
-        core.open_folder()
+    def open_folder(account: Open) -> None:
+        account.open_folder()
 
     @app.post("/api/runs", status_code=204, responses={409: {"model": Problem}, 507: {"model": Problem}})
-    def run_queue() -> None:
-        core.run_queue()
+    def run_queue(account: Open) -> None:
+        account.runner.run()
 
     @app.post(
         "/api/runs/carry-on", status_code=204, responses={409: {"model": Problem}, 507: {"model": Problem}}
     )
-    def carry_on() -> None:
+    def carry_on(account: Open) -> None:
         """Clean what an earlier run left when it had downloaded or uploaded enough for a day."""
-        core.account().runner.carry_on_now()
+        account.runner.carry_on_now()
 
     @app.delete("/api/runs/carry-on", status_code=204)
-    def dont_carry_on() -> None:
-        core.account().runner.dont_carry_on()
+    def dont_carry_on(account: Open) -> None:
+        account.runner.dont_carry_on()
 
     @app.post("/api/runs/stop", status_code=204)
-    def stop_run() -> None:
-        core.account().runner.stop_run()
+    def stop_run(account: Open) -> None:
+        account.runner.stop_run()
 
     @app.post("/api/runs/seen", status_code=204)
-    def run_seen() -> None:
+    def run_seen(account: Open) -> None:
         """The person has read how the latest run ended."""
-        core.account().runner.seen()
+        account.runner.seen()
 
     @app.get("/api/runs")
-    def past_runs() -> list[PastRun]:
-        return runs(core.account().engine)
+    def past_runs(account: Open) -> list[PastRun]:
+        return runs(account.engine)
 
     @app.get("/api/runs/{run_id}/emails")
-    def past_emails(run_id: int, offset: int = 0) -> PastEmails:
-        return emails(core.account().engine, run_id, offset)
+    def past_emails(account: Open, run_id: int, offset: int = 0) -> PastEmails:
+        return emails(account.engine, run_id, offset)
 
     @app.post("/api/runs/{run_id}/undo", status_code=204, responses={409: {"model": Problem}})
-    def undo_run(run_id: int) -> None:
-        core.account().runner.undo(run_id=run_id)
+    def undo_run(account: Open, run_id: int) -> None:
+        account.runner.undo(run_id=run_id)
 
     @app.post("/api/cleaned/{cleaned_id}/undo", status_code=204, responses={409: {"model": Problem}})
-    def undo_email(cleaned_id: int) -> None:
-        core.account().runner.undo(cleaned_id=cleaned_id)
+    def undo_email(account: Open, cleaned_id: int) -> None:
+        account.runner.undo(cleaned_id=cleaned_id)
 
     # Thumbnails, files and whole messages
 
     @app.get("/api/thumbnails/{attachment_id}", responses={404: {"model": Problem}})
-    def thumbnail(attachment_id: int) -> FileResponse:
-        path = core.account().files.thumbnail(attachment_id)
+    def thumbnail(account: Open, attachment_id: int) -> FileResponse:
+        path = account.files.thumbnail(attachment_id)
         return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": _YEAR})
 
     @app.get("/api/attachments/{attachment_id}", responses={403: {"model": Problem}, 404: {"model": Problem}})
-    def attachment(attachment_id: int):
+    def attachment(account: Open, attachment_id: int):
         """The whole file, for the preview. Downloaded from Gmail the first time."""
-        download = core.account().files.attachment(attachment_id)
+        download = account.files.attachment(attachment_id)
         if not _shown_in_browser(download.media_type):
             return JSONResponse({"detail": "Open this file in the computer's app"}, status_code=403)
         return FileResponse(
@@ -441,25 +477,30 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
         )
 
     @app.post("/api/attachments/{attachment_id}/open", status_code=204)
-    def open_attachment(attachment_id: int) -> None:
-        core.account().files.open_in_app(attachment_id)
+    def open_attachment(account: Open, attachment_id: int) -> None:
+        account.files.open_in_app(attachment_id)
 
     @app.post(
         "/api/attachments/{attachment_id}/save",
         responses={404: {"model": Problem}, 507: {"model": Problem}},
     )
-    def save_attachment(attachment_id: int) -> SavedFile:
-        path = core.save_file(attachment_id)
+    def save_attachment(account: Open, attachment_id: int) -> SavedFile:
+        path = account.save_file(attachment_id)
         return SavedFile(name=path.name, folder=path.parent.name)
 
     @app.get("/api/messages/{message_id}/text")
-    def message_text(message_id: str) -> MessageText:
-        return MessageText(text=core.account().files.message_text(message_id))
+    def message_text(account: Open, message_id: str) -> MessageText:
+        return MessageText(text=account.files.message_text(message_id))
 
     @app.exception_handler(NotSignedIn)
     def not_signed_in(_request, _error) -> JSONResponse:
         return JSONResponse({"detail": "Not signed in"}, status_code=409)
 
+    @app.exception_handler(Busy)
+    def busy(_request, _error) -> JSONResponse:
+        return JSONResponse({"detail": "Cleaning or undoing"}, status_code=409)
+
+    @app.exception_handler(UnknownAccount)
     @app.exception_handler(NotFound)
     def not_found(_request, _error) -> JSONResponse:
         return JSONResponse({"detail": "Not found"}, status_code=404)

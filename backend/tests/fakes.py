@@ -43,7 +43,9 @@ class FakeGoogle:
         self.api_enabled = True
         self.sign_in_expired = False
 
-    def authorization_url(self, key: Key, redirect_uri: str, state: str, code_challenge: str) -> str:
+    def authorization_url(
+        self, key: Key, redirect_uri: str, state: str, code_challenge: str, account: str | None
+    ) -> str:
         return f"https://accounts.example/auth?state={state}&redirect_uri={redirect_uri}"
 
     def exchange_code(self, key: Key, code: str, redirect_uri: str, code_verifier: str) -> PendingSignIn:

@@ -1,11 +1,15 @@
 import json
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 from gmail_attachment_cleaner import reader
-from gmail_attachment_cleaner.core import Core
+from gmail_attachment_cleaner.browse import ListRequest
+from gmail_attachment_cleaner.core import Busy, Core, KnownAccount, NotSignedIn, UnknownAccount
 from gmail_attachment_cleaner.google import KeyProblem
+from gmail_attachment_cleaner.options import Options
+from gmail_attachment_cleaner.runner import RunProgress
 from gmail_attachment_cleaner.storage import Storage
 
 from .conftest import wait_for
@@ -124,10 +128,11 @@ def test_signing_out_keeps_the_key_and_the_index(app):
     app.core.add_key(KEY_FILE)
     app.sign_in()
     app.wait_for_scan()
-    app.core.sign_out()
+    app.core.sign_out(ADDRESS)
 
     state = app.core.state()
-    assert (state.view, state.key_added, state.account) == ("setup", True, ADDRESS)
+    assert (state.view, state.account) == ("sign_in", ADDRESS)
+    assert state.accounts == [KnownAccount(ADDRESS, signed_in=False)]
     assert app.storage.refresh_token(ADDRESS) is None
     assert app.storage.database_file(ADDRESS).exists()
 
@@ -144,8 +149,8 @@ def test_withdrawn_sign_in_asks_to_sign_in_again(app, monkeypatch):
     # Google is asked for access again when the next connection opens, once the idle one has closed.
     wait_for(lambda: app.core.account().reader._mailbox is None)
     app.google.sign_in_expired = True
-    app.core.check_for_new_emails()
-    wait_for(lambda: app.core.state().view == "sign_in_again")
+    app.core.account().scanner.start()
+    wait_for(lambda: app.core.state().view == "sign_in")
     assert app.core.state().account == ADDRESS
 
     app.google.sign_in_expired = False
@@ -153,18 +158,127 @@ def test_withdrawn_sign_in_asks_to_sign_in_again(app, monkeypatch):
     app.wait_for_scan()
 
 
-def test_choosing_a_different_key_after_signing_out_uses_the_new_one(app):
+# Several accounts
+
+OTHER = "other@example.com"
+
+
+def add_other(app) -> None:
+    other = json.loads(KEY_FILE)
+    other["installed"]["client_id"] = "other.apps.googleusercontent.com"
+    app.core.add_account()
+    app.core.add_key(json.dumps(other).encode())
+    app.google.address_of_account = OTHER
+    app.sign_in()
+    app.wait_for_scan()
+
+
+@pytest.fixture
+def two(app):
+    """The first account, and another added after it, which is open."""
     app.core.add_key(KEY_FILE)
     app.sign_in()
     app.wait_for_scan()
-    app.core.sign_out()
+    add_other(app)
+    return app
 
-    other = json.loads(KEY_FILE)
-    other["installed"]["client_id"] = "other.apps.googleusercontent.com"
-    app.core.add_key(json.dumps(other).encode())
-    app.google.address_of_account = "other@example.com"
-    app.sign_in()
-    app.wait_for_scan()
-    assert app.core.state().account == "other@example.com"
-    saved_key = json.loads(app.storage.key_file("other@example.com").read_text())
-    assert saved_key["installed"]["client_id"] == "other.apps.googleusercontent.com"
+
+def test_an_added_account_opens_with_its_own_key_and_the_first_keeps_its_own(two):
+    state = two.core.state()
+    assert state.account == OTHER
+    assert state.accounts == [KnownAccount(ADDRESS, True), KnownAccount(OTHER, True)]
+
+    def client_id(address):
+        return json.loads(two.storage.key_file(address).read_text())["installed"]["client_id"]
+
+    assert client_id(OTHER) == "other.apps.googleusercontent.com"
+    assert client_id(ADDRESS) == json.loads(KEY_FILE)["installed"]["client_id"]
+
+
+def test_choices_belong_to_the_account_they_were_made_in(two):
+    message_id = two.core.account().index.list(ListRequest()).ids[0]
+    two.core.account().marks.mark([message_id], "keep")
+    assert two.core.state().review.reviewed == 1
+
+    two.core.switch(ADDRESS)
+    two.wait_for_scan()
+    assert (two.core.state().account, two.core.state().review.reviewed) == (ADDRESS, 0)
+
+    two.core.switch(OTHER)
+    two.wait_for_scan()
+    assert two.core.state().review.reviewed == 1
+
+
+def test_the_account_shown_last_opens_after_a_restart(two):
+    two.core.switch(ADDRESS)
+    two.core.shutdown()
+    two.restart()
+    assert two.core.state().account == ADDRESS
+
+
+def test_a_request_about_another_account_than_the_open_one_is_refused(two):
+    assert two.core.account(OTHER).address == OTHER
+    with pytest.raises(NotSignedIn):
+        two.core.account(ADDRESS)
+
+
+def test_accounts_stay_as_they_are_while_one_is_cleaning(two):
+    two.core.account().runner.progress = RunProgress("clean", 0, 0, 1)
+    for change in (
+        lambda: two.core.switch(ADDRESS),
+        two.core.add_account,
+        lambda: two.core.sign_out(OTHER),
+    ):
+        with pytest.raises(Busy):
+            change()
+    two.core.account().runner.progress = None
+    assert two.core.state().account == OTHER
+    assert two.storage.refresh_token(OTHER)
+
+
+def test_cancelling_goes_back_to_the_account_and_drops_the_key_chosen(two):
+    two.core.add_account()
+    two.core.add_key(KEY_FILE)
+    state = two.core.state()
+    assert (state.view, state.account) == ("setup", None)
+
+    two.core.cancel_adding()
+    assert two.core.state().account == OTHER
+    two.core.add_account()
+    assert not two.core.state().key_added
+
+
+def test_signing_out_of_one_account_leaves_the_other_signed_in(two):
+    two.core.sign_out(OTHER)
+    assert two.core.state().view == "sign_in"
+    two.core.switch(ADDRESS)
+    two.wait_for_scan()
+    assert two.core.state().accounts == [KnownAccount(ADDRESS, True), KnownAccount(OTHER, False)]
+
+
+def test_only_an_account_that_was_added_can_be_switched_to(two):
+    with pytest.raises(UnknownAccount):
+        two.core.switch("../elsewhere")
+    assert two.core.state().account == OTHER
+
+
+def test_settings_from_when_the_app_had_one_account_still_open_it(app):
+    old = {"current_account": ADDRESS, "sign_in_expired": True}
+    (app.storage.root / "settings.json").write_text(json.dumps(old))
+    state = app.core.state()
+    assert (state.view, state.account) == ("sign_in", ADDRESS)
+    assert state.accounts == [KnownAccount(ADDRESS, signed_in=False)]
+
+
+def test_each_account_saves_files_in_its_own_folder_unless_another_was_chosen(two, tmp_path):
+    assert Path(two.core.state().save_folder).parts[-2:] == ("Gmail Attachments", OTHER)
+    two.core.account().choose_options(folder=str(tmp_path))
+    two.core.switch(ADDRESS)
+    assert Path(two.core.state().save_folder).parts[-2:] == ("Gmail Attachments", ADDRESS)
+    two.core.switch(OTHER)
+    assert two.core.state().save_folder == str(tmp_path)
+
+
+def test_runs_from_before_there_were_accounts_still_say_where_their_files_are():
+    before = Options.model_validate_json('{"save": true, "folder": null}')
+    assert before.save_folder().name == "Gmail Attachments"

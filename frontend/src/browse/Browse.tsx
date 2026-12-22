@@ -666,7 +666,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
           Skip to emails
         </button>
       )}
-      <Header account={account} help={<Help open={help} onOpen={setHelp} />}>
+      <Header state={state} help={<Help open={help} onOpen={setHelp} />}>
         <Steps page={page} ready={ready} onPage={changePage} />
       </Header>
       <Banner state={state} />

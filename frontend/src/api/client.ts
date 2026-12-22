@@ -69,6 +69,19 @@ export function onPreviews(listener: PreviewListener): () => void {
   return () => previewListeners.delete(listener);
 }
 
+// The account this page shows. Every request says so, and the server refuses those about another one.
+let shownAccount: string | null = null;
+
+/**
+ * Whether the app has moved on to another account. The page then starts again from nothing, so nothing
+ * still under way for the old account can show or change anything in the new one.
+ */
+function accountChanged(state: AppState): boolean {
+  const before = shownAccount;
+  shownAccount = state.account ?? before;
+  return before !== null && before !== shownAccount;
+}
+
 /** The app's state, kept current by the server's event stream. */
 export function useAppState(): Connection {
   const [connection, setConnection] = useState<Connection>({
@@ -78,10 +91,11 @@ export function useAppState(): Connection {
   useEffect(() => {
     const events = new EventSource("/api/events");
     events.onmessage = (event) => {
-      setConnection({
-        status: "ready",
-        state: JSON.parse(event.data as string) as AppState,
-      });
+      const state = JSON.parse(event.data as string) as AppState;
+      if (accountChanged(state)) {
+        events.close();
+        window.location.reload();
+      } else setConnection({ status: "ready", state });
     };
     events.addEventListener("previews", (event) => {
       const previews = JSON.parse(
@@ -120,6 +134,11 @@ export const signInAddress = "/api/sign-in";
 
 export const retrySignIn = () => post("/api/sign-in/retry");
 export const signOut = () => post("/api/sign-out");
+export const switchAccount = (address: string) =>
+  send<void>("PUT", "/api/account", { address });
+/** Start adding another account, which closes the current one until it's added or cancelled. */
+export const addAccount = () => send<void>("POST", "/api/accounts/new");
+export const cancelAdding = () => send<void>("DELETE", "/api/accounts/new");
 export const checkForNewEmails = () => post("/api/scan");
 
 /** A request the server refused: why, and when Gmail can be read again if the app is paused. */
@@ -149,7 +168,10 @@ async function send<T>(
   const response = await fetch(path, {
     method,
     signal,
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    headers: {
+      ...ofAccount(),
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
@@ -167,8 +189,11 @@ async function send<T>(
 }
 
 async function post(path: string): Promise<void> {
-  await fetch(path, { method: "POST" });
+  await fetch(path, { method: "POST", headers: ofAccount() });
 }
+
+const ofAccount = (): Record<string, string> =>
+  shownAccount ? { "X-Account": shownAccount } : {};
 
 // Browsing: answered from the index on this computer.
 
@@ -249,10 +274,13 @@ export const savePlace = (place: Place) =>
 
 // Downloads from Gmail, only when the person asks.
 
+// The browser keeps these by address, and each account numbers its attachments from 1.
 export const thumbnailUrl = (attachmentId: number) =>
-  `/api/thumbnails/${attachmentId}`;
+  `/api/thumbnails/${attachmentId}?${inAccount()}`;
 export const attachmentUrl = (attachmentId: number) =>
-  `/api/attachments/${attachmentId}`;
+  `/api/attachments/${attachmentId}?${inAccount()}`;
+const inAccount = () =>
+  new URLSearchParams({ account: shownAccount ?? "" }).toString();
 
 export const getMessageText = (messageId: string) =>
   send<Schemas["MessageText"]>("GET", `/api/messages/${messageId}/text`).then(
