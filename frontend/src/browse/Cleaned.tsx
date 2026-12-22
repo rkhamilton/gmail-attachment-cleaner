@@ -76,6 +76,7 @@ export function Cleaned({
       </>
     );
 
+  const returning = returnText(runs);
   return (
     <>
       <h1>Cleaned</h1>
@@ -88,7 +89,9 @@ export function Cleaned({
               : "Nothing freed yet"}
         </p>
         <p className="muted">
-          {returnText(runs) ?? "No originals are waiting in Trash."}
+          {returning
+            ? `${returning} Or you can empty your Gmail Trash when you're ready. After that, you can't undo.`
+            : "No originals are in Trash."}
         </p>
         <StorageBar
           savings={savings}
@@ -226,7 +229,7 @@ export function Cleaned({
   );
 }
 
-/** Where all the storage taken by attachments is: freed, waiting in Trash, or still in the email. */
+/** Where all the storage taken by attachments is: freed, in Trash, or still in the email. */
 function StorageBar({
   savings,
   stillInEmail,
@@ -238,7 +241,7 @@ function StorageBar({
     { key: "freed", name: "Freed", bytes: savings.freed, none: "None yet" },
     {
       key: "trash",
-      name: "Waiting in Trash",
+      name: "In Trash",
       bytes: savings.in_trash,
       none: "None",
     },

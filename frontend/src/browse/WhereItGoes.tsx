@@ -21,7 +21,7 @@ export function WhereItGoes() {
           <Icon name="trash" size={20} />
         </span>
         <div>
-          <strong>The original waits in Gmail's Trash</strong>
+          <strong>The original goes to Gmail's Trash</strong>
           <p>
             It still has its files, in case you undo. Gmail deletes it after 30
             days, and the space comes back.
