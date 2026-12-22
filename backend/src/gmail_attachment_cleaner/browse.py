@@ -36,7 +36,7 @@ from .database import (
     among,
 )
 from .marks import QUEUED, Mark, Marks, Reason, Status, frees, is_signed, possible_marks
-from .options import SavedOptions
+from .options import DownsizeSettings
 
 type Who = Literal["others", "me"]
 type SizeRange = Literal["over_25", "10_25", "5_10", "1_5", "under_1"]
@@ -115,6 +115,7 @@ class Row(BaseModel):
     attachments: list[Tile]
     conversation: int  # how many other emails with attachments its conversation has
     status: Status
+    downsize: DownsizeSettings | None  # how small its pictures become, if it's marked Downsize
     problem: Reason | None  # why the app couldn't clean it, if it failed: see marks.Reason
     cannot: Literal["draft", "signed", "running"] | None  # why its attachments can't be removed
     marks: list[Mark]  # the marks that can apply to it
@@ -195,7 +196,6 @@ class Index:
     def __init__(self, engine: Engine, account: str, marks: Marks | None = None):
         self.engine = engine
         self.marks = marks
-        self.options = marks.options if marks else SavedOptions(engine)
         self.account = account.lower()
 
     # Building blocks
@@ -309,27 +309,22 @@ class Index:
                 ).all()
             )
             decisions = {
-                message_id: (status, reason)
-                for message_id, status, reason in session.execute(
-                    select(Decision.message_id, Decision.status, Decision.reason).where(
-                        Decision.message_id.in_(ids)
-                    )
-                )
+                d.message_id: d for d in session.scalars(select(Decision).where(Decision.message_id.in_(ids)))
             }
             return [
                 self._row(
                     m,
                     repeats,
                     max(0, conversations.get(m.thread_id, 0) - 1),
-                    *decisions.get(m.id, ("unreviewed", None)),
+                    decisions.get(m.id),
                 )
                 for message_id in ids
                 if (m := messages.get(message_id))
             ]
 
-    def _row(
-        self, message: Message, repeats: set[int], conversation: int, status: Status, problem: str | None
-    ) -> Row:
+    def _row(self, message: Message, repeats: set[int], conversation: int, decision: Decision | None) -> Row:
+        status: Status = decision.status if decision else "unreviewed"
+        downsize = DownsizeSettings.model_validate_json(decision.settings) if status == "downsize" else None
         labels = {label.label for label in message.labels}
         draft = DRAFT in labels
         running = self.marks is not None and message.id in self.marks.running
@@ -359,7 +354,8 @@ class Index:
             ],
             conversation=conversation,
             status=status,
-            problem=problem,
+            downsize=downsize,
+            problem=decision.reason if decision else None,
             cannot="running"
             if running
             else "draft"
@@ -368,7 +364,7 @@ class Index:
             if is_signed(message.attachments)
             else None,
             marks=[] if running else possible_marks(draft, message.attachments),
-            frees=frees(status, message.attachments, self.options.get()),
+            frees=frees(status, message.attachments, downsize),
         )
 
     # The filter panels

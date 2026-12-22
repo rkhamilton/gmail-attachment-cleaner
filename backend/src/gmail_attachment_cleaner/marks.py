@@ -5,8 +5,9 @@ Marking only records the decision here. Nothing is sent to Gmail until the queue
 
 import threading
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from pydantic import BaseModel
 from sqlalchemy import Engine, delete, func, insert, select
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from . import plan
 from .database import DRAFT, Attachment, Cleaned, Decision, Message, MessageLabel, among
-from .options import Options, SavedOptions
+from .options import DownsizeSettings, Options, last_downsize, saved_options
 from .rebuild import SIGNATURES
 
 type Mark = Literal["keep", "remove", "downsize"]
@@ -72,7 +73,30 @@ class Marked(BaseModel):
     queue: Queue
 
 
-type _Decided = tuple[str, datetime, str | None]  # status, when, and why it failed
+class Estimate(BaseModel):
+    """What marking emails Downsize would do, for the person to see while choosing the settings."""
+
+    emails: int  # those it can apply to
+    frees: int  # bytes, about
+    photo_size: int  # about how many bytes a photo made smaller has
+
+
+class _Decided(NamedTuple):
+    status: str
+    marked_at: datetime
+    reason: str | None  # why it failed
+    settings: str | None
+
+
+@dataclass(frozen=True)
+class _Sorted:
+    """The emails asked for that a mark can apply to, and those it can't, by why."""
+
+    can: set[str]
+    drafts: set[str]
+    signed: set[str]
+    running: set[str]
+    nothing: set[str]  # to downsize
 
 
 class CantUndo(Exception):
@@ -92,13 +116,13 @@ def is_signed(attachments: list[Attachment]) -> bool:
     return any(a.content_type in SIGNATURES for a in attachments)
 
 
-def frees(status: Status, attachments: list[Attachment], options: Options) -> int | None:
-    """The space running the queue would free for one email. None if it isn't queued. See plan.frees."""
+def frees(status: Status, attachments: list[Attachment], settings: DownsizeSettings | None) -> int | None:
+    """The space running the queue would free for one email. None if it isn't queued. See plan._frees."""
     match status:
         case "remove":
             return sum(a.stored for a in attachments)
         case "downsize":
-            return sum((a.size - options.smaller(a.size)) * 78 // 57 for a in attachments if a.shrinkable)
+            return sum((a.size - settings.smaller(a.size)) * 78 // 57 for a in attachments if a.shrinkable)
     return None
 
 
@@ -125,7 +149,7 @@ def review(engine: Engine, running: Iterable[str] = (), options: Options | None 
                 good, Cleaned.message_id.not_in(copies)
             )
         )
-    work = plan.queued(engine, options or SavedOptions(engine).get(), without=running)
+    work = plan.queued(engine, options or saved_options(engine).get(), without=running)
     downsize = sum(w.action == "downsize" for w in work)
     return Review(
         reviewed=marked - kept_copies + cleaned,
@@ -149,10 +173,11 @@ class Marks:
         self.on_change = on_change
         self._lock = threading.Lock()
         self._marks = 0  # how many so far, which numbers them for undo
-        # The latest mark's emails, with the status each had, when it was set and why (None: Unreviewed).
+        # The latest mark's emails, with the decision each had (None: Unreviewed).
         self._before: dict[str, _Decided | None] = {}
         self.running: set[str] = set()  # emails a run is working through, which can't be marked
-        self.options = SavedOptions(engine)
+        self.options = saved_options(engine)
+        self.last_downsize = last_downsize(engine)
 
     def queued(self, options: Options | None = None, confirmed_at: datetime | None = None) -> list[plan.Work]:
         """The emails to clean, in order. See plan.queued."""
@@ -172,59 +197,73 @@ class Marks:
     def review(self) -> Review:
         return review(self.engine, self.running, self.options.get())
 
-    def mark(self, ids: list[str], status: Choice) -> Marked:
+    def _sort(self, session: Session, ids: list[str], status: Choice) -> _Sorted:
+        asked = set(session.scalars(select(Message.id).where(among(Message.id, ids))))
+        emails = asked - self.running
+        drafts: set[str] = set()
+        signed: set[str] = set()
+        nothing: set[str] = set()
+        if status in QUEUED:
+            drafts = emails & set(
+                session.scalars(select(MessageLabel.message_id).where(MessageLabel.label == DRAFT))
+            )
+            signed = (emails - drafts) & set(
+                session.scalars(select(Attachment.message_id).where(Attachment.content_type.in_(SIGNATURES)))
+            )
+        if status == "downsize":
+            nothing = (emails - drafts - signed) - set(
+                session.scalars(
+                    select(Attachment.message_id).where(
+                        among(Attachment.message_id, ids), Attachment.shrinkable
+                    )
+                )
+            )
+        return _Sorted(emails - drafts - signed - nothing, drafts, signed, asked - emails, nothing)
+
+    def estimate(self, ids: list[str], settings: DownsizeSettings) -> Estimate:
+        """What marking these emails Downsize would do. Changes nothing."""
+        with Session(self.engine) as session:
+            emails = self._sort(session, ids, "downsize").can
+            freed = session.scalar(
+                select(func.sum(plan.shrinking_frees(settings))).where(among(Attachment.message_id, emails))
+            )
+        return Estimate(emails=len(emails), frees=freed or 0, photo_size=settings.photo_size())
+
+    def mark(self, ids: list[str], status: Choice, settings: DownsizeSettings | None = None) -> Marked:
+        """Decide on emails. `settings` are for Downsize: without them, it uses the latest ones again."""
+        if status == "downsize" and settings:
+            self.last_downsize.set(settings)
+        chosen = self.last_downsize.get().model_dump_json() if status == "downsize" else None
         with self._lock, Session(self.engine) as session:
-            asked = set(session.scalars(select(Message.id).where(among(Message.id, ids))))
-            emails = asked - self.running
-            drafts: set[str] = set()
-            signed: set[str] = set()
-            nothing: set[str] = set()
-            if status in QUEUED:
-                drafts = emails & set(
-                    session.scalars(select(MessageLabel.message_id).where(MessageLabel.label == DRAFT))
-                )
-                signed = (emails - drafts) & set(
-                    session.scalars(
-                        select(Attachment.message_id).where(Attachment.content_type.in_(SIGNATURES))
-                    )
-                )
-            if status == "downsize":
-                nothing = (emails - drafts - signed) - set(
-                    session.scalars(
-                        select(Attachment.message_id).where(
-                            among(Attachment.message_id, ids), Attachment.shrinkable
-                        )
-                    )
-                )
-            marked = emails - drafts - signed - nothing
+            emails = self._sort(session, ids, status)
             before = {
-                d.message_id: (d.status, d.marked_at, d.reason)
-                for d in session.scalars(select(Decision).where(among(Decision.message_id, marked)))
+                d.message_id: _Decided(d.status, d.marked_at, d.reason, d.settings)
+                for d in session.scalars(select(Decision).where(among(Decision.message_id, emails.can)))
             }
+            decision = None if status == "unreviewed" else _Decided(status, datetime.now(UTC), None, chosen)
             # Only what changes, so that pressing a mark twice leaves the first one undoable.
-            changes = {i for i in marked if before.get(i, ("unreviewed",))[0] != status}
+            changes = {i for i in emails.can if not _same(before.get(i), decision)}
             undo = None
             if changes:
-                decision = None if status == "unreviewed" else (status, datetime.now(UTC), None)
                 _record(session, dict.fromkeys(changes, decision))
                 session.commit()
                 self._before = {message_id: before.get(message_id) for message_id in changes}
                 self._marks += 1
                 undo = self._marks
-        if changes:
+        if changes or settings:
             self.on_change()
         return Marked(
-            marked=len(marked),
-            drafts=len(drafts),
-            signed=len(signed),
-            running=len(asked) - len(emails),
-            nothing_to_downsize=len(nothing),
+            marked=len(emails.can),
+            drafts=len(emails.drafts),
+            signed=len(emails.signed),
+            running=len(emails.running),
+            nothing_to_downsize=len(emails.nothing),
             undo=undo,
             queue=self.review().queue,
         )
 
     def undo(self, mark: int) -> None:
-        """Give every email in the latest mark the status it had before. Raises CantUndo otherwise."""
+        """Give every email in the latest mark the decision it had before. Raises CantUndo otherwise."""
         with self._lock:
             if mark != self._marks or not self._before:
                 raise CantUndo()
@@ -235,10 +274,15 @@ class Marks:
         self.on_change()
 
 
+def _same(a: _Decided | None, b: _Decided | None) -> bool:
+    """Whether two decisions are to do the same, whenever they were made."""
+    return a == b if a is None or b is None else (a.status, a.settings) == (b.status, b.settings)
+
+
 def _record(session: Session, decisions: dict[str, _Decided | None]) -> None:
     session.execute(delete(Decision).where(among(Decision.message_id, decisions)))
     rows = [
-        {"message_id": message_id, "status": decision[0], "marked_at": decision[1], "reason": decision[2]}
+        {"message_id": message_id, **decision._asdict()}
         for message_id, decision in decisions.items()
         if decision
     ]

@@ -1,4 +1,12 @@
-import type { Mark, Marked, Queue, Reason, Row, Status } from "../api/client";
+import type {
+  DownsizeSettings,
+  Mark,
+  Marked,
+  Queue,
+  Reason,
+  Row,
+  Status,
+} from "../api/client";
 import { count, size } from "../format";
 
 export const STATUS_NAMES: Record<Status, string> = {
@@ -51,6 +59,11 @@ export function emails(n: number): string {
   return `${count(n)} ${n === 1 ? "email" : "emails"}`;
 }
 
+/** How small pictures become, in a few words: "2 MP, 80%". */
+export function downsizeText(settings: DownsizeSettings): string {
+  return `${settings.megapixels} MP, ${settings.quality}%`;
+}
+
 /** What a mark did, in a sentence or two. */
 export function markedText(
   status: Status,
@@ -59,12 +72,17 @@ export function markedText(
 ): string {
   const { marked, queue } = result;
   const said: string[] = [];
-  if (marked === 0) said.push("Nothing changed.");
+  if (marked === 0 || (where.ready && result.undo == null))
+    said.push("Nothing changed.");
   else if (where.ready && status === "unreviewed")
     said.push(
       marked === 1
         ? "Taken out. The files stay."
         : `${emails(marked)} taken out. The files stay.`,
+    );
+  else if (where.ready && (status === "remove" || status === "downsize"))
+    said.push(
+      `${emails(marked)} changed. Ready to clean now has ${emails(queued(queue))}, ${size(queue.frees)}.`,
     );
   else if (where.cleaning && (status === "remove" || status === "downsize"))
     said.push(

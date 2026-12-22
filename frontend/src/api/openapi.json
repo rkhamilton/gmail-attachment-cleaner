@@ -518,6 +518,45 @@
         }
       }
     },
+    "/api/marks/estimate": {
+      "post": {
+        "summary": "Estimate",
+        "description": "What marking these emails Downsize would do, without marking them.",
+        "operationId": "estimate_api_marks_estimate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToDownsize"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Estimate"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/marks/{mark_id}/undo": {
       "post": {
         "summary": "Undo",
@@ -592,7 +631,7 @@
     "/api/options": {
       "patch": {
         "summary": "Choose Options",
-        "description": "How small pictures become, and whether files are saved first, from the next run on.",
+        "description": "Whether files are saved to the computer first, from the next run on.",
         "operationId": "choose_options_api_options_patch",
         "requestBody": {
           "content": {
@@ -1289,16 +1328,15 @@
             ],
             "title": "Save Folder"
           },
-          "photo_size": {
+          "last_downsize": {
             "anyOf": [
               {
-                "type": "integer"
+                "$ref": "#/components/schemas/DownsizeSettings"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Photo Size"
+            ]
           }
         },
         "type": "object",
@@ -1373,6 +1411,26 @@
         "required": ["value", "label", "messages", "size"],
         "title": "Count"
       },
+      "DownsizeSettings": {
+        "properties": {
+          "megapixels": {
+            "type": "integer",
+            "enum": [1, 2, 4],
+            "title": "Megapixels",
+            "default": 2
+          },
+          "quality": {
+            "type": "integer",
+            "maximum": 95.0,
+            "minimum": 50.0,
+            "title": "Quality",
+            "default": 80
+          }
+        },
+        "type": "object",
+        "title": "DownsizeSettings",
+        "description": "How small the files of one email become. Chosen with the mark, and kept with it."
+      },
       "EmailList": {
         "properties": {
           "ids": {
@@ -1407,6 +1465,26 @@
           "folder_gone",
           "no_room"
         ]
+      },
+      "Estimate": {
+        "properties": {
+          "emails": {
+            "type": "integer",
+            "title": "Emails"
+          },
+          "frees": {
+            "type": "integer",
+            "title": "Frees"
+          },
+          "photo_size": {
+            "type": "integer",
+            "title": "Photo Size"
+          }
+        },
+        "type": "object",
+        "required": ["emails", "frees", "photo_size"],
+        "title": "Estimate",
+        "description": "What marking emails Downsize would do, for the person to see while choosing the settings."
       },
       "Facets": {
         "properties": {
@@ -1827,6 +1905,16 @@
           },
           "status": {
             "$ref": "#/components/schemas/Choice"
+          },
+          "downsize": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DownsizeSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -1835,46 +1923,14 @@
       },
       "NewOptions": {
         "properties": {
-          "megapixels": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "enum": [1, 2, 4]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Megapixels"
-          },
-          "quality": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 95.0,
-                "minimum": 50.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quality"
-          },
           "save": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "boolean",
             "title": "Save"
           }
         },
         "type": "object",
-        "title": "NewOptions",
-        "description": "Those to change. The others stay as they are."
+        "required": ["save"],
+        "title": "NewOptions"
       },
       "NewView": {
         "properties": {
@@ -1894,19 +1950,6 @@
       },
       "Options": {
         "properties": {
-          "megapixels": {
-            "type": "integer",
-            "enum": [1, 2, 4],
-            "title": "Megapixels",
-            "default": 2
-          },
-          "quality": {
-            "type": "integer",
-            "maximum": 95.0,
-            "minimum": 50.0,
-            "title": "Quality",
-            "default": 80
-          },
           "save": {
             "type": "boolean",
             "title": "Save",
@@ -1925,7 +1968,8 @@
           }
         },
         "type": "object",
-        "title": "Options"
+        "title": "Options",
+        "description": "The choices for a whole run."
       },
       "PastEmail": {
         "properties": {
@@ -2434,6 +2478,16 @@
           "status": {
             "$ref": "#/components/schemas/Status"
           },
+          "downsize": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DownsizeSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "problem": {
             "anyOf": [
               {
@@ -2491,6 +2545,7 @@
           "attachments",
           "conversation",
           "status",
+          "downsize",
           "problem",
           "cannot",
           "marks",
@@ -2819,6 +2874,23 @@
           "repeat"
         ],
         "title": "Tile"
+      },
+      "ToDownsize": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ids"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/DownsizeSettings"
+          }
+        },
+        "type": "object",
+        "required": ["ids", "settings"],
+        "title": "ToDownsize"
       },
       "Totals": {
         "properties": {

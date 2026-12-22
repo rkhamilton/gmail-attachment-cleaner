@@ -26,7 +26,7 @@ from gmail_attachment_cleaner.database import Message as Indexed
 from gmail_attachment_cleaner.gmail import Gmail, as_sent, send_to_google
 from gmail_attachment_cleaner.google import Key, RealGoogle
 from gmail_attachment_cleaner.marks import Marks
-from gmail_attachment_cleaner.options import Options
+from gmail_attachment_cleaner.options import DownsizeSettings, Options
 from gmail_attachment_cleaner.reader import GmailReader
 from gmail_attachment_cleaner.runner import Runner
 from gmail_attachment_cleaner.scan import Turns
@@ -255,12 +255,12 @@ def downsize_save_and_undo(tool: mailbox.Gmail, tmp_path) -> None:
     runner = Runner(engine, reader, gmail, marks, Turns())
     folder = tmp_path / "Saved"
     folder.mkdir()
-    options = Options(megapixels=MEGAPIXELS, quality=QUALITY)
+    settings = DownsizeSettings(megapixels=MEGAPIXELS, quality=QUALITY)
     rows: dict[str, Cleaned] = {}
 
     def clean(subjects: list[str], action: str, save: bool) -> None:
-        marks.options.set(options.model_copy(update={"save": save, "folder": str(folder)}))
-        marked = marks.mark([ids[s] for s in subjects], action)
+        marks.options.set(Options(save=save, folder=str(folder)))
+        marked = marks.mark([ids[s] for s in subjects], action, settings if action == "downsize" else None)
         assert marked.marked == len(subjects), marked
         runner.run()
         print(f"{action} {', '.join(subjects)}: {finish(runner)}")

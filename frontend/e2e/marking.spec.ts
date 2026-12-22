@@ -276,9 +276,13 @@ test("make pictures smaller, saving the full-size ones first", async ({
     .getByRole("button", { name: /^Make the pictures/ })
     .first()
     .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio", { name: "1 MP" }).click();
+  await expect(dialog.getByText(/frees about/)).toBeVisible();
+  await page.screenshot({ path: "test-results/downsize.png" });
+  await dialog.getByRole("button", { name: "Downsize" }).click();
   await goTo(page, /Ready to clean/);
-  await page.getByRole("radio", { name: "1 MP" }).click();
-  await expect(page.getByRole("radio", { name: "1 MP" })).toBeChecked();
+  await expect(page.getByText("1 MP, 80%")).toBeVisible();
   await page.getByRole("checkbox", { name: /Save the files/ }).click();
   await expect(page.getByText(/in a folder for each sender/)).toBeVisible();
   await page.screenshot({ path: "test-results/options.png" });
@@ -306,6 +310,30 @@ test("make pictures smaller, saving the full-size ones first", async ({
   await expect(
     page.getByRole("heading", { name: "1 email put back" }),
   ).toBeVisible();
+});
+
+test("downsize one email after another with D and Enter", async ({ page }) => {
+  await openApp(page);
+  const state = async () =>
+    (await (await page.request.get("/api/state")).json()).review.queue.downsize;
+  const before = await state();
+  await page.keyboard.press("ArrowDown");
+  let done = 0;
+  for (let i = 0; i < 12 && done < 2; i++) {
+    const row = rowAt(page, i);
+    await expect(row).toBeFocused(); // the dialog gave the keyboard on to the next email
+    if (await row.getByRole("button", { name: /^Make the pictures/ }).count()) {
+      await page.keyboard.press("d");
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("dialog")).toBeHidden();
+      done += 1;
+    } else await page.keyboard.press("ArrowDown");
+  }
+  expect(done).toBe(2);
+  await expect.poll(state).toBe(before + 2);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(state).toBe(before + 1);
 });
 
 test("on a narrow screen the list still scrolls by itself, with few rows in the page", async ({

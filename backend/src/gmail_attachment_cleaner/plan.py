@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .database import Attachment, Decision, Message, among
 from .gmail import DOWNLOADS_PER_DAY, DOWNLOADS_PER_HOUR, HOUR, UPLOADS_PER_DAY, as_sent
-from .options import SMALLER_BY, Options
+from .options import SMALLER_BY, DownsizeSettings, Options
 
 SECONDS_EACH = 1.8  # an email takes at least 1.5 at the pace Google allows
 FAST = 5_000_000  # bytes a second: about what a home connection gets from Gmail
@@ -27,19 +27,33 @@ class Work:
     upload: int
     frees: int
     whole: bool  # it is downloaded, files included
+    settings: str | None  # JSON: for "downsize", its DownsizeSettings
 
     @property
     def seconds(self) -> float:
         return SECONDS_EACH + self.download / FAST
 
 
-def frees(options: Options) -> ColumnElement[int]:
-    """The space that cleaning frees in Gmail for one attachment, in SQL."""
-    made = options.photo_size()
+def shrinking_frees(settings: DownsizeSettings) -> ColumnElement[int]:
+    """The space that Downsize frees in Gmail for one attachment, in SQL."""
+    made = settings.photo_size()
     shrinks = and_(Attachment.shrinkable, Attachment.size * (1 - SMALLER_BY) >= made)
+    return case((shrinks, (Attachment.size - made) * 78 // 57), else_=0)
+
+
+def _frees(session: Session) -> ColumnElement[int]:
+    """The space that cleaning frees in Gmail for one attachment of an email decided on, in SQL."""
+    downsize = Decision.status == "downsize"
+    used = session.scalars(select(Decision.settings).where(downsize).distinct())  # few, however many emails
     return case(
         (Decision.status == "remove", Attachment.stored),
-        (and_(Decision.status == "downsize", shrinks), (Attachment.size - made) * 78 // 57),
+        *(
+            (
+                and_(downsize, Decision.settings == settings),
+                shrinking_frees(DownsizeSettings.model_validate_json(settings)),
+            )
+            for settings in used
+        ),
         else_=0,
     )
 
@@ -65,7 +79,8 @@ def queued(
                 Decision.status,
                 Message.size,
                 func.sum(Attachment.stored),
-                func.sum(frees(options)),
+                func.sum(_frees(session)),
+                Decision.settings,
             )
             .join(Decision, Decision.message_id == Message.id)
             .join(Attachment, Attachment.message_id == Message.id)
@@ -76,11 +91,13 @@ def queued(
     return sorted(work, key=lambda w: (w.whole, -w.frees / w.download if w.whole else -w.size, w.id))
 
 
-def _work(options: Options, message_id: str, action: str, size: int, stored: int, freed: float) -> Work:
+def _work(
+    options: Options, message_id: str, action: str, size: int, stored: int, freed: float, settings: str | None
+) -> Work:
     upload = max(0, size - (stored if action == "remove" else round(freed)))  # the copy
     whole = action == "downsize" or options.save
     download = as_sent(upload) + (as_sent(size) if whole else 0)  # the copy is read back to check it
-    return Work(message_id, action, size, download, upload, round(freed), whole)
+    return Work(message_id, action, size, download, upload, round(freed), whole, settings)
 
 
 def seconds(work: list[Work]) -> int:

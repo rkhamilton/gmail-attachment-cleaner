@@ -65,7 +65,7 @@ Google limits how much email any app can download or upload in a day, and slows 
 
 ## Making photos and videos smaller
 
-You choose the size and quality. The app never enlarges anything, and leaves a file as it is unless the new one is at least 20% smaller. Making a file smaller always loses some detail, so save the originals to your computer first if you may want them later.
+You choose the size and quality each time you press Downsize, for the emails you selected. The app never enlarges anything, and leaves a file as it is unless the new one is at least 20% smaller. Making a file smaller always loses some detail, so save the originals to your computer first if you may want them later.
 
 **Photos** (JPEG and HEIC) become JPEGs of 1, **2** or 4 megapixels, at 60, 70, **80** or 90% quality. The date, place, camera and other information about the photo is kept. HDR, and the video inside a motion photo, are not.
 

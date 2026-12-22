@@ -31,7 +31,8 @@ export type PastEmail = Schemas["PastEmail"];
 export type Marked = Schemas["Marked"];
 export type Queue = Schemas["Queue"];
 export type Options = NonNullable<AppState["options"]>;
-export type NewOptions = Schemas["NewOptions"];
+export type DownsizeSettings = Required<Schemas["DownsizeSettings"]>;
+export type Estimate = Schemas["Estimate"];
 export type CarryOn = Schemas["CarryOn"];
 export type Review = Schemas["Review"];
 export type Count = Schemas["Count"];
@@ -185,8 +186,18 @@ export const getConversation = (threadId: string) =>
 
 // Marking: recorded on this computer only.
 
-export const markEmails = (ids: string[], status: Choice) =>
-  send<Marked>("POST", "/api/marks", { ids, status });
+/** `downsize` is how small the pictures become, for Downsize. */
+export const markEmails = (
+  ids: string[],
+  status: Choice,
+  downsize?: DownsizeSettings,
+) => send<Marked>("POST", "/api/marks", { ids, status, downsize });
+/** What marking emails Downsize would do. Marks nothing. */
+export const estimateDownsize = (
+  ids: string[],
+  settings: DownsizeSettings,
+  signal?: AbortSignal,
+) => send<Estimate>("POST", "/api/marks/estimate", { ids, settings }, signal);
 export const undoMark = (mark: number) =>
   send<void>("POST", `/api/marks/${mark}/undo`);
 
@@ -198,8 +209,9 @@ export const runQueue = () => send<void>("POST", "/api/runs");
 /** Clean what an earlier run left when the app had downloaded enough for a day. */
 export const carryOn = () => send<void>("POST", "/api/runs/carry-on");
 export const dontCarryOn = () => send<void>("DELETE", "/api/runs/carry-on");
-export const saveOptions = (changes: NewOptions) =>
-  send<void>("PATCH", "/api/options", changes);
+/** Whether files are saved to the computer before they're removed. */
+export const saveFirst = (save: boolean) =>
+  send<void>("PATCH", "/api/options", { save });
 /** Open the computer's own window for choosing a folder, and wait until the person has. */
 export const chooseFolder = () => send<void>("POST", "/api/options/folder");
 export const openFolder = () => send<void>("POST", "/api/options/folder/open");

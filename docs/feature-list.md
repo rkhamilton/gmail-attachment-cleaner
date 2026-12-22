@@ -81,7 +81,8 @@ Each panel lists its values together with a message count and total size. The co
   - **Couldn't be cleaned.** The row says why, and it can be tried again.
 - Marking a message only records a decision. Nothing changes in Gmail until the person presses Clean.
 - Statuses persist across sessions. The app also remembers the last filters, sort order and scroll position, so returning later picks up where the user left off.
-- **Ready to clean:** the message list showing only messages marked Remove files or Downsize. Above it are how many there are, the space they will free, about how long cleaning takes, how small pictures become, whether to save the files to the computer first, and the **Clean** button. **Take out** removes a message, which leaves the list at once.
+- **Ready to clean:** the message list showing only messages marked Remove files or Downsize. Above it are how many there are, the space they will free, about how long cleaning takes, whether to save the files to the computer first, and the **Clean** button. **Take out** removes a message, which leaves the list at once. A message marked Downsize shows its settings, which can be changed there.
+- **Downsize asks for its settings,** offering those used last, and says about how much space it frees. Each message keeps its own.
 - After each mark, a brief message says what happened and offers **Undo**. For Remove or Downsize it gives the new total in Ready to clean.
 - In Choose emails, a marked message folds to one line in its place, with its own Undo, until the filters or view change.
 - **When a whole list is marked at once,** it is replaced by what was done and what to do next: go to Ready to clean, or show all emails. Coming back to a person with nothing left to decide says what became of their emails.

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from . import content
 from .database import Attachment, FileFacts, PushBack, Transfer
-from .options import Options
+from .options import DownsizeSettings
 
 log = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ def note_downsized(
     message_id: str,
     part: str,
     data: bytes,
-    options: Options,
+    settings: DownsizeSettings,
     new_size: int | None,
     why: str | None,
     seconds: float,
@@ -63,7 +63,7 @@ def note_downsized(
     note_picture(session, attachment, data, whole=True)
     session.flush()
     facts = _facts(session, attachment)
-    facts.megapixels, facts.quality = options.megapixels, options.quality
+    facts.megapixels, facts.quality = settings.megapixels, settings.quality
     facts.new_size, facts.why, facts.seconds = new_size, why, seconds
 
 

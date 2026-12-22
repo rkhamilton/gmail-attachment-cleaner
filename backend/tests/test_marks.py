@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from gmail_attachment_cleaner.browse import FacetsRequest, Filters, Index, ListRequest
 from gmail_attachment_cleaner.database import Cleaned, Message, Run
 from gmail_attachment_cleaner.marks import CantUndo, Marks, review
-from gmail_attachment_cleaner.options import Options
+from gmail_attachment_cleaner.options import DownsizeSettings, Options
 from gmail_attachment_cleaner.scan import add_messages
 
 from .fakes import ADDRESS, message
@@ -216,9 +216,49 @@ def test_space_to_free_is_what_gmail_stores(marks, index, engine):
 
 
 def test_a_photo_that_would_hardly_get_smaller_frees_nothing(marks, index, engine):
-    marks.options.set(Options(megapixels=4, quality=95))  # about 1.3 MB each, and this one is 1 MB
-    marks.mark([A], "downsize")
+    big = DownsizeSettings(megapixels=4, quality=95)  # about 1.3 MB each, and this one is 1 MB
+    marks.mark([A], "downsize", big)
     assert (index.rows([A])[0].frees, review(engine).queue.frees) == (0, 0)
+
+
+FOUR = DownsizeSettings(megapixels=4)  # about 530 KB a photo, so a photo of 1 MB frees 470,000 * 78 / 57
+TWO = DownsizeSettings()  # about 310 KB, which frees 690,000 * 78 / 57
+
+
+def test_each_email_is_counted_with_its_own_settings(marks, index, engine):
+    marks.mark([A], "downsize", FOUR)
+    marks.mark([E], "downsize", TWO)
+    assert {row.id: (row.downsize, row.frees) for row in index.rows([A, E])} == {
+        A: (FOUR, 643_157),
+        E: (TWO, 944_210),
+    }
+    assert review(engine).queue.frees == 643_157 + 944_210
+
+
+def test_an_estimate_covers_the_emails_that_can_be_downsized_and_marks_none(marks, index):
+    estimate = marks.estimate([A, B, C, DRAFT, E], FOUR)
+    assert (estimate.emails, estimate.frees, estimate.photo_size) == (2, 2 * 643_157, 530_000)
+    assert set(statuses(index).values()) == {"unreviewed"}
+
+
+def test_other_settings_replace_the_ones_before_and_can_be_undone(marks, index):
+    marks.mark([A], "downsize", FOUR)
+    changed = marks.mark([A], "downsize", TWO)
+    assert index.rows([A])[0].downsize == TWO
+    marks.undo(changed.undo)
+    assert index.rows([A])[0].downsize == FOUR
+
+
+def test_the_same_settings_again_leave_the_first_mark_undoable(marks, index):
+    first = marks.mark([A], "downsize", FOUR)
+    assert marks.mark([A], "downsize", FOUR).undo is None
+    marks.undo(first.undo)
+    assert statuses(index)[A] == "unreviewed"
+
+
+def test_the_latest_settings_are_offered_after_a_restart(marks, engine):
+    marks.mark([A], "downsize", FOUR)
+    assert Marks(engine).last_downsize.get() == FOUR
 
 
 def test_what_needs_no_download_goes_first_then_what_frees_most_for_it(engine):

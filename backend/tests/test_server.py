@@ -171,13 +171,11 @@ def test_choices_are_remembered_and_files_saved_where_they_say(signed_in, tmp_pa
     folder = tmp_path / "Chosen"
     folder.mkdir()
     monkeypatch.setattr("gmail_attachment_cleaner.saving.ask_for_folder", lambda: folder)
-    chosen = {"megapixels": 4, "quality": 90, "save": True}
-    for name, value in chosen.items():
-        changed = signed_in.patch("/api/options", json={name: value}, headers={"origin": ORIGIN})
-        assert changed.status_code == 204
+    changed = signed_in.patch("/api/options", json={"save": True}, headers={"origin": ORIGIN})
+    assert changed.status_code == 204
     assert signed_in.post("/api/options/folder", headers={"origin": ORIGIN}).status_code == 204
     state = signed_in.get("/api/state").json()
-    assert state["options"] == chosen | {"folder": str(folder)}
+    assert state["options"] == {"save": True, "folder": str(folder)}
     assert state["save_folder"] == str(folder)
 
     photo = first_row(signed_in)["attachments"][0]["id"]

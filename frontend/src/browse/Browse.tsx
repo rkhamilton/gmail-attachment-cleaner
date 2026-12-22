@@ -10,6 +10,7 @@ import {
 import { Input, SearchField } from "react-aria-components";
 import {
   type AppState,
+  type DownsizeSettings,
   RequestFailed,
   type Facets,
   type Filters,
@@ -38,6 +39,7 @@ import { Icon } from "../components/Icon";
 import { count, size } from "../format";
 import { Banner, Checked } from "./Banner";
 import { Cleaned } from "./Cleaned";
+import { DownsizeDialog } from "./DownsizeDialog";
 import { FilterPanels, PEOPLE_SHOWN, type PeopleOptions } from "./FilterPanels";
 import { chips, noFilters, onlyPerson, sentTo } from "./filters";
 import { Help } from "./Help";
@@ -53,6 +55,7 @@ import { type Page, Steps } from "./Steps";
 import { useShortcuts } from "./useShortcuts";
 
 const TIP_HIDDEN = "tip-hidden"; // in the browser's storage, once the first tip is dismissed
+const DEFAULT_DOWNSIZE: DownsizeSettings = { megapixels: 2, quality: 80 };
 const NOTHING_QUEUED: Queue = {
   remove: 0,
   downsize: 0,
@@ -111,6 +114,14 @@ interface Done {
   size: number;
 }
 
+/** Emails to downsize, while the person chooses how small their pictures become. */
+interface Downsizing {
+  ids: string[];
+  initial: DownsizeSettings | null; // null for those used last
+  all?: Done;
+  then?: () => void;
+}
+
 function Browsing({ state, saved }: { state: AppState; saved: Place }) {
   const account = state.account ?? "";
   const [page, setPage] = useState<Page>("choose");
@@ -148,6 +159,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
   );
   const [notice, setNotice] = useState<NoticeData | null>(null);
   const [done, setDone] = useState<Done | null>(null);
+  const [downsizing, setDownsizing] = useState<Downsizing | null>(null);
   const [help, setHelp] = useState(false);
   const [tip, setTip] = useState(() => !localStorage.getItem(TIP_HIDDEN));
   const scroller = useRef<HTMLElement>(null);
@@ -303,9 +315,13 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     return () => clearTimeout(timer);
   }, [busy, keepFocus]);
 
-  const mark = async (ids: string[], status: Choice, all?: Done) => {
+  const mark = async (
+    ids: string[],
+    status: Choice,
+    { all, downsize }: { all?: Done; downsize?: DownsizeSettings } = {},
+  ) => {
     try {
-      const result = await store.mark(ids, status);
+      const result = await store.mark(ids, status, downsize);
       const text = markedText(status, result, {
         ready: store.view === "queue",
         cleaning: cleaning !== null,
@@ -331,12 +347,14 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     }
     keepFocus();
   };
-  /** Mark one email, if the mark can apply to it. Returns whether it can. */
-  const markRow = (row: Row, status: Choice): boolean => {
+  /** Mark one email, if the mark can apply to it. Downsize asks how small first. `then` follows the mark. */
+  const markRow = (row: Row, status: Choice, then?: () => void) => {
     const reason = whyNot(row, status);
-    if (reason) say(reason);
-    else void mark([row.id], status);
-    return reason === null;
+    if (reason) return say(reason);
+    if (status === "downsize")
+      return setDownsizing({ ids: [row.id], initial: row.downsize, then });
+    void mark([row.id], status);
+    then?.();
   };
   const markSelected = (status: Choice) => {
     const ids = [...store.selected];
@@ -346,14 +364,14 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
       ids.length === store.selectable() &&
       status !== "unreviewed" &&
       filters.status !== "all";
-    void mark(
-      ids,
-      status,
-      all
-        ? { status, emails: ids.length, size: store.selectedSize() }
-        : undefined,
-    );
-    store.clearSelection();
+    const done = all
+      ? { status, emails: ids.length, size: store.selectedSize() }
+      : undefined;
+    const then = () => store.clearSelection();
+    if (status === "downsize")
+      return setDownsizing({ ids, initial: null, all: done, then });
+    void mark(ids, status, { all: done });
+    then();
   };
   const undo = async (id: number) => {
     try {
@@ -385,7 +403,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     mark: (status: Choice) => {
       if (store.selected.size > 0) return markSelected(status);
       const row = store.row(store.current!);
-      if (row && markRow(row, status)) store.move(1);
+      if (row) markRow(row, status, () => store.move(1));
     },
     preview: openPreview,
     openInGmail: (id: string) => {
@@ -700,6 +718,22 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
           }
           onClose={() => setPreview(null)}
           notice={said}
+          covered={downsizing !== null}
+        />
+      )}
+      {downsizing && (
+        <DownsizeDialog
+          ids={downsizing.ids}
+          initial={
+            downsizing.initial ?? state.last_downsize ?? DEFAULT_DOWNSIZE
+          }
+          onDone={(downsize) => {
+            const { ids, all, then } = downsizing;
+            setDownsizing(null);
+            void mark(ids, "downsize", { all, downsize });
+            then?.();
+          }}
+          onClose={() => setDownsizing(null)}
         />
       )}
     </div>

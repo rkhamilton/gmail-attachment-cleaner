@@ -20,7 +20,7 @@ from gmail_attachment_cleaner.database import (
 from gmail_attachment_cleaner.gmail import Gmail, LimitReached, Response
 from gmail_attachment_cleaner.google import NetworkError
 from gmail_attachment_cleaner.imap import Section, Throttled
-from gmail_attachment_cleaner.options import Options
+from gmail_attachment_cleaner.options import DownsizeSettings
 from gmail_attachment_cleaner.reader import GmailReader, PauseFile, Priority
 from gmail_attachment_cleaner.records import Records, note_downsized, note_files, note_picture
 from gmail_attachment_cleaner.report import report
@@ -220,7 +220,8 @@ def test_the_report_answers_what_it_is_for(used):
 def test_the_report_compares_smaller_pictures_with_what_was_expected(used):
     with Session(used) as session:
         for message_id, new_size, why, took in (("20", 400_000, None, 0.5), ("30", None, "damaged", 0.1)):
-            note_downsized(session, message_id, "2", photo(800, 600), Options(), new_size, why, took)
+            settings = DownsizeSettings()
+            note_downsized(session, message_id, "2", photo(800, 600), settings, new_size, why, took)
         text = report(session)
     # 2 MP at 80% is expected to be 310 KB. The picture left alone counts in the time only.
     assert section(text, "Pictures made smaller") == [

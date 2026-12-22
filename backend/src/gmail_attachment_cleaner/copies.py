@@ -27,7 +27,7 @@ from .files import unnamed
 from .gmail import Gmail, Info
 from .imap import Attachment, Outline, Section
 from .marks import Reason
-from .options import Options
+from .options import DownsizeSettings, Options
 from .reader import GmailReader, Priority
 from .rebuild import (
     MARKER,
@@ -79,13 +79,13 @@ class Job:
 
     message_id: str
     mark: str
-    action: Action = "remove"
+    downsize: DownsizeSettings | None = None  # None to remove its files
     options: Options = Options()
 
     @property
     def whole(self) -> bool:
         """Whether it takes the whole email, files included."""
-        return self.action == "downsize" or self.options.save
+        return self.downsize is not None or self.options.save
 
 
 @dataclass(frozen=True)
@@ -133,8 +133,9 @@ class Copies:
         else:
             outline, parts = self._pieces(job.message_id, upcoming or [], Priority.RUN)
         try:
-            if job.action == "downsize":
-                built = with_smaller(outline, parts, self._smaller(job, outline, parts), job.mark)
+            if job.downsize:
+                smaller = self._smaller(job.message_id, job.downsize, outline, parts)
+                built = with_smaller(outline, parts, smaller, job.mark)
             else:
                 built = without_attachments(outline, parts, job.mark)
         except CannotRebuild as cannot:
@@ -199,8 +200,10 @@ class Copies:
             raise Failure("unreadable")
         return outline, parts
 
-    def _smaller(self, job: Job, outline: Outline, parts: Parts) -> dict[str, Smaller]:
-        photos = self._emails([job.message_id])[job.message_id].photos
+    def _smaller(
+        self, message_id: str, settings: DownsizeSettings, outline: Outline, parts: Parts
+    ) -> dict[str, Smaller]:
+        photos = self._emails([message_id])[message_id].photos
         smaller, reasons = {}, set()
         for a in outline.attachments:
             if a.part not in photos:
@@ -208,7 +211,7 @@ class Copies:
             data, began = _contents(a, parts), time.monotonic()
             made, why = None, None
             try:
-                made = shrink(data, job.options.megapixels, job.options.quality)
+                made = shrink(data, settings.megapixels, settings.quality)
                 smaller[a.part] = Smaller(made, len(data))
             except LeftAlone as left:
                 why = left.why
@@ -216,7 +219,7 @@ class Copies:
             with Session(self.engine) as session:
                 took = time.monotonic() - began
                 size = len(made) if made else None
-                note_downsized(session, job.message_id, a.part, data, job.options, size, why, took)
+                note_downsized(session, message_id, a.part, data, settings, size, why, took)
                 session.commit()
         if not smaller or "" not in outline.groups:  # an email that is one file has nowhere for a note
             raise NothingSmaller("small" if reasons <= {"small"} and not smaller else "unshrinkable")

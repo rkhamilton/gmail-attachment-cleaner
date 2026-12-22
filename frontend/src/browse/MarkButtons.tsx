@@ -1,5 +1,5 @@
 import type { Choice, Mark, Row } from "../api/client";
-import { whyNot } from "./marks";
+import { downsizeText, whyNot } from "./marks";
 
 const MARKS: { mark: Mark; label: string; key: string; does: string }[] = [
   // First, because only some emails have it, and the others stay in line without it.
@@ -27,13 +27,24 @@ export function MarkButtons({
 }: {
   row: Row;
   subject: string;
-  ready: boolean; // it's ready to clean, so the only thing to do here is take it out
+  ready: boolean; // it's ready to clean, so here it's taken out, or its Downsize settings changed
   onMark: (status: Choice) => void;
 }) {
   if (ready) {
     const reason = whyNot(row, "unreviewed");
     return (
       <span className="row-marks">
+        {row.downsize && (
+          <button
+            type="button"
+            className="small-button"
+            aria-label={`Change how small the pictures become in “${subject}”: ${downsizeText(row.downsize)}`}
+            title="Change how small its pictures become (D)"
+            onClick={() => onMark("downsize")}
+          >
+            {downsizeText(row.downsize)}
+          </button>
+        )}
         <button
           type="button"
           className="small-button"

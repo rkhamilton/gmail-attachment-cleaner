@@ -195,6 +195,7 @@ class Decision(Base):
     status: Mapped[str] = mapped_column(index=True)  # "keep", "remove" or "downsize", or "failed" by a run
     marked_at: Mapped[datetime]
     reason: Mapped[str | None]  # why it failed: see marks.Reason
+    settings: Mapped[str | None]  # JSON: for "downsize", its options.DownsizeSettings
 
 
 class Run(Base):
@@ -240,6 +241,7 @@ class Cleaned(Base):
     files: Mapped[str]  # JSON: [name, size] of each file removed, or [name, size, new size] if made smaller
     cleaned_at: Mapped[datetime | None]  # when the original went to Trash
     action: Mapped[str] = mapped_column(server_default="remove")  # or "downsize"
+    settings: Mapped[str | None]  # for "downsize", the decision's, so that the copy can be built again
     saved: Mapped[str | None]  # JSON: [part, path, size] of each file saved to the computer first
 
 

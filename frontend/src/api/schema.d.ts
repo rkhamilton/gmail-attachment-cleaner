@@ -271,6 +271,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/marks/estimate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Estimate
+     * @description What marking these emails Downsize would do, without marking them.
+     */
+    post: operations["estimate_api_marks_estimate_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/marks/{mark_id}/undo": {
     parameters: {
       query?: never;
@@ -320,7 +340,7 @@ export interface paths {
     head?: never;
     /**
      * Choose Options
-     * @description How small pictures become, and whether files are saved first, from the next run on.
+     * @description Whether files are saved to the computer first, from the next run on.
      */
     patch: operations["choose_options_api_options_patch"];
     trace?: never;
@@ -605,8 +625,7 @@ export interface components {
       options?: components["schemas"]["Options"] | null;
       /** Save Folder */
       save_folder?: string | null;
-      /** Photo Size */
-      photo_size?: number | null;
+      last_downsize?: components["schemas"]["DownsizeSettings"] | null;
     };
     /** Body_add_key_api_key_post */
     Body_add_key_api_key_post: {
@@ -645,6 +664,23 @@ export interface components {
       size: number;
     };
     /**
+     * DownsizeSettings
+     * @description How small the files of one email become. Chosen with the mark, and kept with it.
+     */
+    DownsizeSettings: {
+      /**
+       * Megapixels
+       * @default 2
+       * @enum {integer}
+       */
+      megapixels: 1 | 2 | 4;
+      /**
+       * Quality
+       * @default 80
+       */
+      quality: number;
+    };
+    /**
      * EmailList
      * @description Every email in a list, in order. The interface keeps it, so rows stay put while it is worked on.
      */
@@ -664,6 +700,18 @@ export interface components {
       | "disk_full"
       | "folder_gone"
       | "no_room";
+    /**
+     * Estimate
+     * @description What marking emails Downsize would do, for the person to see while choosing the settings.
+     */
+    Estimate: {
+      /** Emails */
+      emails: number;
+      /** Frees */
+      frees: number;
+      /** Photo Size */
+      photo_size: number;
+    };
     /**
      * Facets
      * @description What choosing each value in each filter panel would show, counting the other active filters.
@@ -861,18 +909,12 @@ export interface components {
       /** Ids */
       ids: string[];
       status: components["schemas"]["Choice"];
+      downsize?: components["schemas"]["DownsizeSettings"] | null;
     };
-    /**
-     * NewOptions
-     * @description Those to change. The others stay as they are.
-     */
+    /** NewOptions */
     NewOptions: {
-      /** Megapixels */
-      megapixels?: (1 | 2 | 4) | null;
-      /** Quality */
-      quality?: number | null;
       /** Save */
-      save?: boolean | null;
+      save: boolean;
     };
     /** NewView */
     NewView: {
@@ -880,19 +922,11 @@ export interface components {
       name: string;
       filters: components["schemas"]["Filters"];
     };
-    /** Options */
+    /**
+     * Options
+     * @description The choices for a whole run.
+     */
     Options: {
-      /**
-       * Megapixels
-       * @default 2
-       * @enum {integer}
-       */
-      megapixels: 1 | 2 | 4;
-      /**
-       * Quality
-       * @default 80
-       */
-      quality: number;
       /**
        * Save
        * @default false
@@ -1132,6 +1166,7 @@ export interface components {
       /** Conversation */
       conversation: number;
       status: components["schemas"]["Status"];
+      downsize: components["schemas"]["DownsizeSettings"] | null;
       problem: components["schemas"]["Reason"] | null;
       /** Cannot */
       cannot: ("draft" | "signed" | "running") | null;
@@ -1278,6 +1313,12 @@ export interface components {
       thumbnail: ("ready" | "none") | null;
       /** Repeat */
       repeat: boolean;
+    };
+    /** ToDownsize */
+    ToDownsize: {
+      /** Ids */
+      ids: string[];
+      settings: components["schemas"]["DownsizeSettings"];
     };
     /** Totals */
     Totals: {
@@ -1835,6 +1876,39 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Marked"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  estimate_api_marks_estimate_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ToDownsize"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Estimate"];
         };
       };
       /** @description Validation Error */

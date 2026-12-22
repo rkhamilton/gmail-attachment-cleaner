@@ -1,4 +1,5 @@
 import {
+  type DownsizeSettings,
   type Filters,
   type ListRequest,
   type Marked,
@@ -480,13 +481,17 @@ export class EmailListStore {
   // Marking
 
   /** Mark emails and show what changed. Throws if it couldn't be saved. */
-  async mark(ids: string[], status: Choice): Promise<Marked> {
+  async mark(
+    ids: string[],
+    status: Choice,
+    downsize?: DownsizeSettings,
+  ): Promise<Marked> {
     const before = new Map<string, Status>();
     for (const id of ids) {
       const had = this.statusOf(id);
       if (had) before.set(id, had);
     }
-    const save = saveInTurn(() => markEmails(ids, status));
+    const save = saveInTurn(() => markEmails(ids, status, downsize));
     if (this.view === "review") {
       // Before it's saved, so that a list asked for meanwhile keeps them.
       const matching = new Set(this.matching);

@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .database import Attachment, Cleaned, FileFacts, Message, PushBack, Run, Transfer, open_database
-from .options import Options
+from .options import DownsizeSettings
 from .storage import Storage, default_data_dir
 
 CLEANED = ("cleaned", "freed")  # the emails whose files are gone from the mailbox
@@ -143,14 +143,14 @@ def _downsized(session: Session) -> list[str]:
     rows = []
     for (megapixels, quality), pictures in sorted(by_settings.items()):
         made = [p for p in pictures if p.new_size]
-        options = Options(megapixels=megapixels, quality=quality)
+        settings = DownsizeSettings(megapixels=megapixels, quality=quality)
         rows.append(
             [
                 f"{megapixels} MP, {quality}%",
                 f"{len(made):,} of {len(pictures):,}",
                 _mb(sum(p.size for p in made)),
                 _mb(sum(p.new_size for p in made)),
-                _mb(sum(options.smaller(p.size) for p in made)),
+                _mb(sum(settings.smaller(p.size) for p in made)),
                 f"{sum(p.seconds for p in pictures) / len(pictures):.2f} s",
             ]
         )

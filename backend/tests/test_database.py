@@ -1,11 +1,15 @@
+from contextlib import contextmanager
+
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.orm import Session
 
-from gmail_attachment_cleaner.database import MIGRATIONS, Base, kind_of, open_database
+from gmail_attachment_cleaner.database import MIGRATIONS, Base, Decision, kind_of, open_database
+from gmail_attachment_cleaner.options import DownsizeSettings, last_downsize, saved_options
 
 
 def test_migrations_build_exactly_the_tables_the_code_expects(tmp_path):
@@ -34,13 +38,42 @@ def test_opening_an_existing_database_again_changes_nothing(tmp_path):
     open_database(tmp_path / "index.sqlite3").dispose()
 
 
-def test_an_index_from_before_recipients_is_emptied_so_the_next_scan_fetches_it_again(tmp_path):
-    engine = create_engine(f"sqlite:///{tmp_path / 'index.sqlite3'}")
+@contextmanager
+def database_at(folder, revision: str):
+    """A database as an earlier version of the app left it, to fill in."""
+    engine = create_engine(f"sqlite:///{folder / 'index.sqlite3'}")
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS))
     with engine.begin() as connection:
         config.attributes["connection"] = connection
-        command.upgrade(config, "70544bff9720")
+        command.upgrade(config, revision)
+        yield connection
+    engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("chosen", "settings"),
+    [
+        ('{"megapixels": 4, "quality": 90, "save": true}', DownsizeSettings(megapixels=4, quality=90)),
+        (None, DownsizeSettings()),
+    ],
+)
+def test_emails_queued_before_each_had_settings_keep_those_chosen_for_all(tmp_path, chosen, settings):
+    with database_at(tmp_path, "d3a86f5b0e12") as connection:
+        connection.execute(text("INSERT INTO decisions VALUES ('a', 'downsize', '2020-01-01', NULL)"))
+        connection.execute(text("INSERT INTO decisions VALUES ('b', 'remove', '2020-01-01', NULL)"))
+        if chosen:
+            connection.execute(text("INSERT INTO remembered VALUES ('cleaning', :it)"), {"it": chosen})
+    engine = open_database(tmp_path / "index.sqlite3")
+    with Session(engine) as session:
+        kept = {d.message_id: d.settings for d in session.scalars(select(Decision))}
+    assert kept == {"a": settings.model_dump_json(), "b": None}
+    assert last_downsize(engine).get() == settings
+    assert saved_options(engine).get().save == (chosen is not None)
+
+
+def test_an_index_from_before_recipients_is_emptied_so_the_next_scan_fetches_it_again(tmp_path):
+    with database_at(tmp_path, "70544bff9720") as connection:
         connection.execute(
             text("INSERT INTO messages VALUES ('a', 1, 't', '2020-01-01 00:00:00', '', 'x@y', 's', 10, 1)")
         )
@@ -48,7 +81,6 @@ def test_an_index_from_before_recipients_is_emptied_so_the_next_scan_fetches_it_
             text("INSERT INTO attachments VALUES (1, 'a', '2', 'f.jpg', 'image/jpeg', 5, 0, 'base64')")
         )
         connection.execute(text("INSERT INTO text_parts VALUES (1, 'a', '1', 'plain', 'utf-8', '7bit', 5)"))
-    engine.dispose()
 
     upgraded = open_database(tmp_path / "index.sqlite3")
     with upgraded.connect() as connection:

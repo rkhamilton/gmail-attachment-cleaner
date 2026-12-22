@@ -15,7 +15,6 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
 
 from fastapi import FastAPI, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -42,7 +41,8 @@ from .files import NotFound
 from .google import KeyProblem, KeyProblemCode, NetworkError, SignInExpired
 from .history import PastEmails, PastRun, emails, runs
 from .imap import AllMailHidden, Throttled
-from .marks import CantUndo, Choice, Marked, Reason
+from .marks import CantUndo, Choice, Estimate, Marked, Reason
+from .options import DownsizeSettings
 from .previews import Preview, Window
 from .reader import OpenFailed, Paused, ReaderClosed
 from .runner import CantRun
@@ -155,14 +155,16 @@ class ViewName(BaseModel):
 class NewMark(BaseModel):
     ids: list[str]
     status: Choice
+    downsize: DownsizeSettings | None = None  # for Downsize; the latest ones if left out
+
+
+class ToDownsize(BaseModel):
+    ids: list[str]
+    settings: DownsizeSettings
 
 
 class NewOptions(BaseModel):
-    """Those to change. The others stay as they are."""
-
-    megapixels: Literal[1, 2, 4] | None = None
-    quality: int | None = Field(None, ge=50, le=95)
-    save: bool | None = None
+    save: bool
 
 
 class SavedFile(BaseModel):
@@ -339,7 +341,12 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
 
     @app.post("/api/marks")
     def mark(mark: NewMark) -> Marked:
-        return core.account().marks.mark(mark.ids, mark.status)
+        return core.account().marks.mark(mark.ids, mark.status, mark.downsize)
+
+    @app.post("/api/marks/estimate")
+    def estimate(wanted: ToDownsize) -> Estimate:
+        """What marking these emails Downsize would do, without marking them."""
+        return core.account().marks.estimate(wanted.ids, wanted.settings)
 
     @app.post("/api/marks/{mark_id}/undo", status_code=204)
     def undo(mark_id: int) -> None:
@@ -356,8 +363,8 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
 
     @app.patch("/api/options", status_code=204)
     def choose_options(options: NewOptions) -> None:
-        """How small pictures become, and whether files are saved first, from the next run on."""
-        core.choose_options(**options.model_dump(exclude_none=True))
+        """Whether files are saved to the computer first, from the next run on."""
+        core.choose_options(save=options.save)
 
     @app.post("/api/options/folder", status_code=204)
     def choose_folder() -> None:

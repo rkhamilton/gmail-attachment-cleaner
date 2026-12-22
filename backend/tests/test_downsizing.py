@@ -18,7 +18,7 @@ from gmail_attachment_cleaner.copies import Failure
 from gmail_attachment_cleaner.database import FileFacts, Run
 from gmail_attachment_cleaner.gmail import LimitReached
 from gmail_attachment_cleaner.google import NetworkError
-from gmail_attachment_cleaner.options import Options
+from gmail_attachment_cleaner.options import DownsizeSettings, Options
 from gmail_attachment_cleaner.reader import ReaderClosed
 from gmail_attachment_cleaner.runner import CantRun
 from gmail_attachment_cleaner.saving import DiskProblem
@@ -32,6 +32,7 @@ PHOTO = jpeg(1200, 1000, quality=95, grainy=True)  # 1.1 MB, and about 470 KB at
 SMALL = jpeg(1000, 1000, quality=60, grainy=True)
 PDF = b"%PDF-1.4 a contract"
 SIZE = 3_000_000
+ONE_MEGAPIXEL = DownsizeSettings(megapixels=1)
 A, B, C, D = "10", "20", "30", "40"
 MAILBOX = [
     message(
@@ -65,13 +66,13 @@ def folder(tmp_path):
 @pytest.fixture
 def app(start_app):
     app = start_app(MAILBOX, CONTENTS)
-    app.marks.options.set(Options(megapixels=1))
+    app.marks.last_downsize.set(ONE_MEGAPIXEL)
     return app
 
 
 @pytest.fixture
 def saving_app(app, folder):
-    app.marks.options.set(Options(megapixels=1, save=True, folder=str(folder)))
+    app.marks.options.set(Options(save=True, folder=str(folder)))
     return app
 
 
@@ -104,6 +105,29 @@ def test_a_photo_is_replaced_by_a_smaller_one_and_the_other_files_stay(app):
     assert list(files) == ["dog.jpg", "a.pdf"]
     assert pixels(files["dog.jpg"]) == pytest.approx(1_000_000, rel=0.01)
     assert files["a.pdf"] == PDF
+
+
+def test_each_email_is_downsized_with_its_own_settings(app):
+    app.marks.mark([A], "downsize", ONE_MEGAPIXEL)
+    app.marks.mark([B], "downsize", DownsizeSettings(megapixels=2, quality=50))
+    app.runner.run()
+    assert app.done().done == 2
+    assert pixels(files_in(app.copies(A)[0])["dog.jpg"]) == pytest.approx(1_000_000, rel=0.01)
+    assert pixels(files_in(app.copies(B)[0])["cat.jpg"]) == 1200 * 1000  # it has fewer than 2 megapixels
+
+
+def test_an_interrupted_email_is_finished_with_its_own_settings(app):
+    """The copy that was added is checked against one built again, which must come out the same."""
+    app.mail.lose_answers = True
+    app.mail.api_failures = [None, None, ReaderClosed()]  # just after Gmail took the copy
+    app.marks.mark([A], "downsize", ONE_MEGAPIXEL)
+    app.runner.run()
+    wait_for(lambda: not app.runner._thread.is_alive())
+    app.marks.last_downsize.set(DownsizeSettings(megapixels=4, quality=90))
+    app.restart()
+    app.done()
+    assert app.states() == {A: "cleaned"}
+    app.check_one_of_each()
 
 
 def test_a_smaller_copy_that_a_scan_finds_was_reviewed_already(app):
@@ -298,16 +322,20 @@ def test_the_rest_carry_on_by_themselves(app, monkeypatch):
     app.check_one_of_each()
 
 
-def test_only_what_was_confirmed_carries_on_with_the_settings_of_then(one_a_day, monkeypatch):
+def test_only_what_was_confirmed_carries_on(one_a_day, monkeypatch):
     app = one_a_day
     app.marks.mark([C], "remove")
-    app.marks.options.set(Options(megapixels=4))
     a_day_later(app, monkeypatch)
     app.runner.carry_on_now()
     assert app.done().done == 1
     assert app.queue() == [C]
-    [name] = [n for n in ("dog.jpg", "cat.jpg") if n in files_in(app.copies(B)[0])]
-    assert pixels(files_in(app.copies(B)[0])[name]) == pytest.approx(1_000_000, rel=0.01)
+
+
+def test_an_email_given_other_settings_since_waits_for_the_person_to_confirm_them(one_a_day):
+    [left] = one_a_day.queue()
+    one_a_day.marks.mark([left], "downsize", DownsizeSettings(megapixels=4))
+    assert one_a_day.runner.carry_on is None
+    assert one_a_day.queue() == [left]
 
 
 def test_the_person_is_asked_if_the_time_passed_while_the_app_was_closed(one_a_day, monkeypatch):
@@ -345,7 +373,6 @@ def test_the_latest_change_is_undone_first(app):
     app.downsize(A, B)
     copy = app.copies(A)[0].id
     add_messages(app.engine, [found_by_a_scan(app, copy)])
-    app.marks.options.set(Options())
     app.clean(copy)
     second, first = history.runs(app.engine)
     assert (first.in_trash, first.can_undo, second.can_undo) == (2, 1, 1)

@@ -36,7 +36,7 @@ from .gmail import Gmail, Info, LimitReached, Refused, as_sent
 from .google import NetworkError, SignInExpired
 from .imap import Throttled
 from .marks import Marks, Reason
-from .options import Options
+from .options import DownsizeSettings, Options
 from .plan import Work
 from .reader import GmailReader, OpenFailed, Paused, ReaderClosed
 from .rebuild import Built
@@ -611,8 +611,9 @@ class Runner:
             copy_size=0,
             files="[]",
             action=work.action,
+            settings=work.settings,
         )
-        job = Job(message_id, row.mark, work.action, options)
+        job = _job(row, options)
         # Started only if all of it fits, so that no email is left half done until the next day.
         there = as_sent(work.size) if work.whole and self.copies.has(message_id) else 0
         self.gmail.check_allowance(work.download - there, work.upload)
@@ -670,8 +671,7 @@ class Runner:
 
     def _job(self, row: Cleaned) -> Job:
         with Session(self.engine) as session:
-            options = _options(session.get_one(Run, row.run_id))
-        return Job(row.message_id, row.mark, row.action, options)
+            return _job(row, _options(session.get_one(Run, row.run_id)))
 
     def _save_files(self, row: Cleaned, job: Job) -> str:
         """Save what the copy won't have, or will have smaller. Returns the record of where it went."""
@@ -1058,11 +1058,19 @@ def _seconds(began: datetime) -> int:
 
 
 def _decision(message_id: str, status: Literal["keep", "failed"], reason: Reason | None = None) -> Decision:
-    return Decision(message_id=message_id, status=status, marked_at=datetime.now(UTC), reason=reason)
+    return Decision(
+        message_id=message_id, status=status, marked_at=datetime.now(UTC), reason=reason, settings=None
+    )
 
 
 def _options(run: Run) -> Options:
     return Options.model_validate_json(run.options) if run.options else Options()
+
+
+def _job(row: Cleaned, options: Options) -> Job:
+    # Going by the action, so that an email to downsize is never taken for one whose files are removed.
+    downsize = DownsizeSettings.model_validate_json(row.settings) if row.action == "downsize" else None
+    return Job(row.message_id, row.mark, downsize, options)
 
 
 def changed_since():

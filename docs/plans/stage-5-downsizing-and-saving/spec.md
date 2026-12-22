@@ -69,13 +69,15 @@ At these limits the app downsizes about 300 typical phone photos a day: 4.4 MB d
 
 ### The settings
 
-On Ready to clean, when something there is marked Downsize:
+Pressing Downsize asks how small, for the emails it was pressed for:
 
-> **Make pictures smaller**
-> Size: 1 MP · **2 MP** · 4 MP   Quality: 80%
-> Each photo becomes about 300 KB. It looks the same on a phone or laptop, with less detail if you zoom in or print.
+> **Downsize 214 emails**
+> Photos   Size: 1 MP · **2 MP** · 4 MP   Quality: 80%
+> Each photo becomes about 310 KB. Cleaning these 214 frees **about 480 MB**.
 
-- Quality goes from 50% to 95%. Both settings are remembered, and each run keeps the ones it started with.
+- The settings belong to each email, because what is worth keeping large differs from one group of emails to the next. At first they were one choice for a whole run, on Ready to clean.
+- The dialog offers the settings used last, and Enter accepts them, so by keyboard it is D, then Enter. Keep and Remove ask nothing.
+- Ready to clean shows each email's settings. Pressing them, or Downsize again with emails selected, changes them. That counts as deciding again: a clean that carries on the next day leaves those emails for the person to confirm.
 - The size per photo changes with the settings. Measured on one 12 megapixel, 2.4 MB iPhone photo, at quality 80: 190 KB at 1 MP, 310 KB at 2 MP and 530 KB at 4 MP. More photos are measured before settling the estimates.
 
 There is no before and after comparison: at 2 MP a photo is still about as large as the preview, so the two would look the same.
@@ -224,7 +226,7 @@ Questions it has to be able to answer:
 - **The downloaded email is kept in a private file until it is done,** and its copy is built from that again whenever it's needed, always the same. So an interruption doesn't download anything twice, and the files are still there to save again if a saved one goes missing. Emails that download nothing are rebuilt as in stage 4.
 - **Saving** is its own module: it is given files, a folder and a date, and returns where they went. A run and the preview both use it.
 - **Usage** in `gmail.py` counts downloads beside units and uploads.
-- **Records:** each cleaned email gains what was done to it (removed or downsized), each file's size before and after, and where it was saved. Each run gains its settings, so that changing them affects only the next one. "What is recorded" says what else is kept.
+- **Records:** each cleaned email gains what was done to it (removed, or downsized and with which settings), each file's size before and after, and where it was saved. Each run gains its choice about saving files, so that changing them affects only the next one. "What is recorded" says what else is kept.
 - Reading, building and checking copies is in `copies.py`, apart from the steps of a run in `runner.py`.
 
 ## Tests

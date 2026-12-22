@@ -14,6 +14,7 @@ import type {
   AppState,
   Choice,
   Count,
+  DownsizeSettings,
   Facets,
   Filters,
   ListRequest,
@@ -71,6 +72,7 @@ function row(n: number, overrides: Partial<Row> = {}): Row {
     attachments: [tile(n * 10), tile(n * 10 + 1)],
     conversation: 0,
     status: "unreviewed",
+    downsize: null,
     problem: null,
     cannot: null,
     marks: ["keep", "remove"],
@@ -118,6 +120,12 @@ const facets: Facets = {
   sizes: [count("over_25", "Over 25 MB", 3)],
   labels: [count("\\Inbox", "Inbox", 2), count("Family", "Family", 1)],
 };
+
+interface Mark {
+  ids: string[];
+  status: Choice;
+  downsize?: DownsizeSettings;
+}
 
 /** A stand-in for the app's server: answers the browsing API and records what was asked. */
 class FakeServer {
@@ -218,13 +226,14 @@ class FakeServer {
       );
     }
     if (path === "/api/marks") {
-      const { ids, status } = body as { ids: string[]; status: Choice };
+      const { ids, status, downsize } = body as Mark;
       this.before = structuredClone(this.rows);
       let marked = 0;
       for (const r of [...this.rows, ...this.others]) {
         if (!ids.includes(r.id)) continue;
         if (status !== "unreviewed" && !r.marks.includes(status)) continue;
         r.status = status;
+        r.downsize = downsize ?? null;
         r.frees = isQueued(status) ? 1_000_000 : null;
         marked += 1;
       }
@@ -236,6 +245,20 @@ class FakeServer {
         nothing_to_downsize: 0,
         undo: marked ? 7 : null,
         queue: this.queue(),
+      });
+    }
+    if (path === "/api/marks/estimate") {
+      const { ids, settings } = body as {
+        ids: string[];
+        settings: DownsizeSettings;
+      };
+      const n = this.rows.filter(
+        (r) => ids.includes(r.id) && r.marks.includes("downsize"),
+      ).length;
+      return json({
+        emails: n,
+        frees: (n * 1_000_000) / settings.megapixels,
+        photo_size: settings.megapixels * 100_000,
       });
     }
     if (path === "/api/marks/7/undo") {
@@ -270,10 +293,10 @@ class FakeServer {
   }
 
   /** The emails sent to be marked, by each mark. */
-  marks(): { ids: string[]; status: Choice }[] {
+  marks(): Mark[] {
     return this.asked
       .filter((a) => a.path === "/api/marks")
-      .map((a) => a.body as { ids: string[]; status: Choice });
+      .map((a) => a.body as Mark);
   }
 
   /** The state the app would send now. */
@@ -1177,8 +1200,102 @@ describe("keyboard", () => {
 });
 
 describe("Downsize", () => {
+  const dialog = () => screen.findByRole("dialog");
+  const canDownsize = (...rows: Row[]) =>
+    rows.forEach((r) => (r.marks = ["keep", "remove", "downsize"]));
+
+  it("offers the settings used last, and Enter accepts them", async () => {
+    canDownsize(server.rows[0]);
+    await open();
+    act(() =>
+      FakeEventSource.send({
+        ...server.state(),
+        last_downsize: { megapixels: 4, quality: 90 },
+      }),
+    );
+    await user.keyboard("{ArrowDown}d");
+    expect(await dialog()).toHaveTextContent("Downsize 1 email");
+    expect(screen.getByRole("radio", { name: "4 MP" })).toBeChecked();
+    expect(server.marks()).toEqual([]);
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(server.marks()).toEqual([
+        {
+          ids: ["m1"],
+          status: "downsize",
+          downsize: { megapixels: 4, quality: 90 },
+        },
+      ]),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says how many of the emails selected it applies to, and what other settings free", async () => {
+    canDownsize(server.rows[0], server.rows[1]);
+    await open();
+    await user.click(screen.getByRole("checkbox", { name: /Select all/ }));
+    const bar = screen.getByText(/3 emails selected/).closest("div")!;
+    await user.click(within(bar).getByRole("button", { name: /^Downsize/ }));
+    expect(
+      await screen.findByRole("heading", { name: "Downsize 2 emails" }),
+    ).toBeVisible();
+    expect(await dialog()).toHaveTextContent("The other email you selected");
+    expect(await dialog()).toHaveTextContent("about 1 MB"); // at 2 MP
+    await user.click(screen.getByRole("radio", { name: "1 MP" }));
+    await waitFor(async () =>
+      expect(await dialog()).toHaveTextContent("about 2 MB"),
+    );
+  });
+
+  it("leaves the emails and the selection as they were if cancelled", async () => {
+    canDownsize(server.rows[0]);
+    await open();
+    await user.keyboard("{ArrowDown} d");
+    await dialog();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(server.marks()).toEqual([]);
+    expect(screen.getByText(/1 email selected/)).toBeVisible();
+  });
+
+  it("shows each email's settings in Ready to clean, to change them there", async () => {
+    canDownsize(server.rows[0]);
+    Object.assign(server.rows[0], {
+      status: "downsize",
+      downsize: { megapixels: 1, quality: 60 },
+    });
+    render(<App />);
+    act(() => FakeEventSource.send(server.state()));
+    await user.click(
+      await screen.findByRole("button", { name: /^Ready to clean/ }),
+    );
+    await user.click(await screen.findByText("1 MP, 60%"));
+    await dialog();
+    expect(screen.getByRole("radio", { name: "1 MP" })).toBeChecked();
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Quality" }),
+      "90%",
+    );
+    await user.click(screen.getByRole("button", { name: "Downsize" }));
+    expect(await screen.findByText("1 MP, 90%")).toBeVisible();
+  });
+
+  it("is asked over the preview, whose keys then wait", async () => {
+    canDownsize(server.rows[0]);
+    await open();
+    await user.keyboard("{ArrowDown}{Enter}");
+    await screen.findByRole("dialog", { name: /file 1 of 2/ });
+    await user.keyboard("d");
+    await screen.findByRole("heading", { name: "Downsize 1 email" });
+    await user.keyboard("{ArrowRight}r{Escape}");
+    expect(
+      await screen.findByRole("dialog", { name: /file 1 of 2/ }),
+    ).toBeVisible();
+    expect(server.marks()).toEqual([]);
+  });
+
   it("is offered only for emails with photos to make smaller, and D says why not", async () => {
-    server.rows[1].marks = ["keep", "remove", "downsize"];
+    canDownsize(server.rows[1]);
     await open();
     expect(screen.getAllByRole("button", { name: /^Make the/ })).toHaveLength(
       1,
@@ -1187,11 +1304,9 @@ describe("Downsize", () => {
     expect(
       screen.getByText("This email has no large photos to make smaller."),
     ).toBeVisible();
-    expect(server.marks()).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
     await user.keyboard("{ArrowDown}d");
-    await waitFor(() =>
-      expect(server.marks()).toEqual([{ ids: ["m2"], status: "downsize" }]),
-    );
+    expect(await dialog()).toHaveTextContent("Downsize 1 email");
   });
 });
 
@@ -1239,10 +1354,9 @@ const queue = (some: Partial<Queue>): Queue => ({
 
 describe("cleaning", () => {
   const saving = {
-    options: { megapixels: 2, quality: 80, save: true, folder: null },
+    options: { save: true, folder: null },
     save_folder: "/Users/pat/Gmail Attachments",
-    photo_size: 310_000,
-  } as const;
+  };
   const notSaving = { ...saving, options: { ...saving.options, save: false } };
   const reviewed = (some: Partial<Queue>) => ({
     review: { reviewed: 2, unreviewed: 1, queue: queue(some) },
@@ -1253,20 +1367,6 @@ describe("cleaning", () => {
       .map((a) => a.body as unknown);
   const nowAnd = (hours: number) =>
     new Date(Date.now() + hours * 3_600_000).toISOString();
-
-  it("offers the size of pictures only when some are to be made smaller", async () => {
-    await openReady({ ...notSaving, ...reviewed({ remove: 2 }) });
-    expect(screen.queryByText("Make pictures smaller")).toBeNull();
-    send({ ...notSaving, ...reviewed({ remove: 1, downsize: 1 }) });
-    expect(screen.getByText(/Each photo becomes about 310 KB/)).toBeVisible();
-    await user.click(screen.getByRole("radio", { name: "4 MP" }));
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Quality" }),
-      "90%",
-    );
-    // Only what changed, so that a second change can't undo the first.
-    expect(changes()).toEqual([{ megapixels: 4 }, { quality: 90 }]);
-  });
 
   it("offers to save the files, then says where they go", async () => {
     await openReady({ ...notSaving, ...reviewed({ remove: 2 }) });

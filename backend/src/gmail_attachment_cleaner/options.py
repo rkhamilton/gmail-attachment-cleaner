@@ -1,4 +1,5 @@
-"""The choices for cleaning: how small pictures become, and whether files are saved to the computer first."""
+"""The choices for cleaning: how small an email's pictures become, and whether files are saved to the computer
+first."""
 
 from pathlib import Path
 from typing import Literal
@@ -9,7 +10,6 @@ from sqlalchemy.orm import Session
 
 from .database import Remembered
 
-KEY = "cleaning"
 SMALLER_BY = 0.2  # a picture is replaced only by one at least this much smaller
 
 # The size of a photo by megapixels, at quality 80, and how quality changes that. Measured on photos from
@@ -18,11 +18,11 @@ _PHOTO = {1: 190_000, 2: 310_000, 4: 530_000}
 _QUALITY = [(50, 0.55), (60, 0.64), (70, 0.77), (80, 1.0), (85, 1.2), (90, 1.6), (95, 2.4)]
 
 
-class Options(BaseModel, frozen=True):
+class DownsizeSettings(BaseModel, frozen=True):
+    """How small the files of one email become. Chosen with the mark, and kept with it."""
+
     megapixels: Literal[1, 2, 4] = 2
     quality: int = Field(80, ge=50, le=95)
-    save: bool = False  # save files to the computer before they are removed
-    folder: str | None = None  # where; None for the usual folder
 
     def photo_size(self) -> int:
         """About how many bytes a photo made smaller has."""
@@ -36,29 +36,47 @@ class Options(BaseModel, frozen=True):
         made = self.photo_size()
         return made if made <= size * (1 - SMALLER_BY) else size
 
+
+class Options(BaseModel, frozen=True):
+    """The choices for a whole run."""
+
+    save: bool = False  # save files to the computer before they are removed
+    folder: str | None = None  # where; None for the usual folder
+
     def save_folder(self) -> Path:
         return Path(self.folder) if self.folder else Path.home() / "Gmail Attachments"
 
 
-class SavedOptions:
-    """One account's choices, remembered."""
+class Saved[Choices: BaseModel]:
+    """One account's latest choices of a kind, remembered. At first, the kind's defaults."""
 
-    def __init__(self, engine: Engine):
+    def __init__(self, engine: Engine, key: str, kind: type[Choices]):
         self.engine = engine
-        self._options: Options | None = None
+        self.key = key
+        self.kind = kind
+        self._choices: Choices | None = None
 
-    def get(self) -> Options:
-        if self._options is None:
+    def get(self) -> Choices:
+        if self._choices is None:
             with Session(self.engine) as session:
-                saved = session.get(Remembered, KEY)
+                saved = session.get(Remembered, self.key)
             try:
-                self._options = Options.model_validate_json(saved.value) if saved else Options()
+                self._choices = self.kind.model_validate_json(saved.value) if saved else self.kind()
             except ValidationError:
-                self._options = Options()
-        return self._options
+                self._choices = self.kind()
+        return self._choices
 
-    def set(self, options: Options) -> None:
+    def set(self, choices: Choices) -> None:
         with Session(self.engine) as session:
-            session.merge(Remembered(key=KEY, value=options.model_dump_json()))
+            session.merge(Remembered(key=self.key, value=choices.model_dump_json()))
             session.commit()
-        self._options = options
+        self._choices = choices
+
+
+def saved_options(engine: Engine) -> Saved[Options]:
+    return Saved(engine, "cleaning", Options)
+
+
+def last_downsize(engine: Engine) -> Saved[DownsizeSettings]:
+    """The settings Downsize was last used with, which it offers next time."""
+    return Saved(engine, "downsize", DownsizeSettings)

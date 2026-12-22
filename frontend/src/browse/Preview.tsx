@@ -43,6 +43,7 @@ export function Preview({
   onMark,
   onClose,
   notice,
+  covered,
 }: {
   row: Row;
   index: number;
@@ -51,6 +52,7 @@ export function Preview({
   onMark: (status: Choice) => void;
   onClose: () => void;
   notice: ReactNode; // what the latest mark did: here, because nothing under the preview can be reached
+  covered: boolean; // another dialog is over it, so keys are for that
 }) {
   const tile = row.attachments[index];
   const count = row.attachments.length;
@@ -58,6 +60,7 @@ export function Preview({
 
   // These keys work anywhere in the preview, except in the video player.
   useEffect(() => {
+    if (covered) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLVideoElement) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -70,7 +73,7 @@ export function Preview({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [index, count, onIndex, onMark]);
+  }, [covered, index, count, onIndex, onMark]);
 
   return (
     <ModalOverlay

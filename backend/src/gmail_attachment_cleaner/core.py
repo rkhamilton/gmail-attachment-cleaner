@@ -28,7 +28,7 @@ from .google import (
 from .history import Savings, savings
 from .imap import Mailbox
 from .marks import Marks, Review
-from .options import Options
+from .options import DownsizeSettings, Options
 from .previews import Preview, Previews
 from .reader import GmailReader, PauseFile, ReaderClosed
 from .records import Records
@@ -61,7 +61,7 @@ class AppState:
     carry_on: CarryOn | None = None  # what a new run does when the app may download or upload more
     options: Options | None = None
     save_folder: str | None = None  # where files are saved, in full
-    photo_size: int | None = None  # about how many bytes a photo made smaller has, with these options
+    last_downsize: DownsizeSettings | None = None  # what Downsize offers next time
 
 
 @dataclass(frozen=True)
@@ -255,7 +255,7 @@ class Core:
                 account.runner.carry_on,
                 options,
                 str(options.save_folder()),
-                options.photo_size(),
+                account.marks.last_downsize.get(),
             )
         view = "sign_in_again" if address and settings.sign_in_expired else "setup"
         return AppState(view, key_added, address, self.sign_in_problem, None, None)
