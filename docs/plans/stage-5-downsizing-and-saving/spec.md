@@ -2,7 +2,7 @@
 
 ## Status
 
-Agreed with the owner in discussion on 2026-12-22, reviewed by a fresh agent, and updated from both. Steps 1 to 7 of the order of work are built, and step 8's checks with the test account passed on 2026-12-22 (`tests/live/test_live_downsizing.py`), apart from the owner's look at the results in Gmail. Next: step 9, a short spec for videos.
+Agreed with the owner in discussion on 2026-12-22, reviewed by a fresh agent, and updated from both. Steps 1 to 7 of the order of work are built, and step 8's checks with the test account passed on 2026-12-22 (`tests/live/test_live_downsizing.py`), as did the owner's look at the results in Gmail. Next: step 9, videos, proposed in [videos.md](videos.md).
 
 ExifTool compared 73 public sample photos from iPhones, Android phones and cameras with their smaller versions. Only what is meant to change did.
 
