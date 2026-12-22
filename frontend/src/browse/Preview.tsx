@@ -228,18 +228,16 @@ function Decide({
         </Button>
       ) : (
         <>
-          {whyNot(row, "keep") === null && status !== "keep" && (
-            <Button onPress={() => onMark("keep")}>Keep the files</Button>
-          )}
           {whyNot(row, "downsize") === null && (
             <Button onPress={() => onMark("downsize")}>
               Downsize the {shrinkText(row)}
             </Button>
           )}
           {!cannot && (
-            <Button className="primary" onPress={() => onMark("remove")}>
-              Remove {all}
-            </Button>
+            <Button onPress={() => onMark("remove")}>Remove {all}</Button>
+          )}
+          {whyNot(row, "keep") === null && status !== "keep" && (
+            <Button onPress={() => onMark("keep")}>Keep {all}</Button>
           )}
         </>
       )}

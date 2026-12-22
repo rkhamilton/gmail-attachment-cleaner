@@ -15,12 +15,17 @@ const MARKS: {
     key: "D",
     does: (row) => `Downsize the ${shrinkText(row)} in`,
   },
-  { mark: "keep", label: "Keep", key: "K", does: () => "Keep the files in" },
   {
     mark: "remove",
     label: "Remove files",
     key: "R",
     does: () => "Remove the files from",
+  },
+  {
+    mark: "keep",
+    label: "Keep files",
+    key: "K",
+    does: () => "Keep the files in",
   },
 ];
 
@@ -73,7 +78,7 @@ export function MarkButtons({
           <button
             key={mark}
             type="button"
-            className={mark === "keep" ? "quiet small-button" : "small-button"}
+            className="small-button"
             aria-pressed={row.status === mark}
             // Not `disabled`, so that pointing at it or reaching it by keyboard still says why.
             aria-disabled={reason !== null}

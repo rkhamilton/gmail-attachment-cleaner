@@ -89,9 +89,7 @@ export function ListBar({
               <button
                 key={status}
                 type="button"
-                className={
-                  status === "remove" ? "primary small-button" : "small-button"
-                }
+                className="small-button"
                 onClick={() => onMark(status)}
               >
                 {ACTIONS[status]}
@@ -157,11 +155,11 @@ export function ListBar({
 
 const ACTIONS: Record<Choice, string> = {
   unreviewed: "Mark as undecided",
-  keep: "Keep files",
   downsize: "Downsize",
   remove: "Remove files",
+  keep: "Keep files",
 };
-const ORDER: Choice[] = ["unreviewed", "keep", "downsize", "remove"];
+const ORDER: Choice[] = ["unreviewed", "downsize", "remove", "keep"]; // as on each row
 
 /** What to offer for the emails selected: not what they all are already. */
 function choices(status: Status | "all" = "unreviewed"): Choice[] {
