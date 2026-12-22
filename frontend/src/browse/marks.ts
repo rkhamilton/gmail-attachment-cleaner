@@ -1,12 +1,4 @@
-import type {
-  Choice,
-  Mark,
-  Marked,
-  Queue,
-  Reason,
-  Row,
-  Status,
-} from "../api/client";
+import type { Mark, Marked, Queue, Reason, Row, Status } from "../api/client";
 import { count, size } from "../format";
 
 export const STATUS_NAMES: Record<Status, string> = {
@@ -17,10 +9,7 @@ export const STATUS_NAMES: Record<Status, string> = {
   failed: "Couldn't be cleaned",
 };
 
-/** Marks offered. Downsize joins them in stage 5, along with its key and its place in the help. */
-export const OFFERED: readonly Choice[] = ["keep", "remove", "unreviewed"];
-
-/** Why the app couldn't clean an email. */
+/** Why the app couldn't clean an email, or left it as it was. */
 export const PROBLEMS: Record<Reason, string> = {
   signed: "It's signed or encrypted, and changing it would break that.",
   draft: "It's a draft. Finish or delete it in Gmail.",
@@ -35,12 +24,14 @@ export const PROBLEMS: Record<Reason, string> = {
   deleted:
     "It, or its cleaned copy, was deleted in Gmail before the app had finished.",
   unexpected: "Something went wrong in the app.",
+  small: "Its pictures are already small.",
+  unshrinkable: "Its pictures couldn't be made smaller.",
 };
 
 const CANNOT = {
-  draft: "Files can't be removed from a draft. Finish or delete it in Gmail.",
+  draft: "A draft's files can't be changed. Finish or delete it in Gmail.",
   signed:
-    "This email is signed or encrypted, and removing its files would break that.",
+    "This email is signed or encrypted, and changing its files would break that.",
   running: "This email is being cleaned now.",
 };
 
@@ -53,7 +44,7 @@ export function whyNot(row: Row, status: Status): string | null {
     return null;
   return row.cannot
     ? CANNOT[row.cannot]
-    : "This email has no pictures or videos to downsize.";
+    : "This email has no large photos to make smaller.";
 }
 
 export function emails(n: number): string {
@@ -101,7 +92,7 @@ export function markedText(
         `${count(n)} ${n === 1 ? why.replace("have", "has").replace("are", "is") : why} and ${n === 1 ? "was" : "were"} left as ${n === 1 ? "it was" : "they were"}.`,
       );
   };
-  skipped(result.nothing_to_downsize, "have no pictures or videos");
+  skipped(result.nothing_to_downsize, "have no large photos");
   skipped(result.drafts, "are in Drafts");
   skipped(result.signed, "are signed or encrypted");
   skipped(result.running, "are being cleaned now");

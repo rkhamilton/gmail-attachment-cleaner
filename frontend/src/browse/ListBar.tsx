@@ -3,7 +3,7 @@ import type { Choice, Sort, Status, ThumbnailSize } from "../api/client";
 import { Icon } from "../components/Icon";
 import { count as number, size as bytes } from "../format";
 import type { EmailListStore } from "./list";
-import { OFFERED, emails } from "./marks";
+import { emails } from "./marks";
 
 const SORTS: { value: Sort; label: string }[] = [
   { value: "biggest", label: "Biggest first" },
@@ -165,7 +165,5 @@ const ORDER: Choice[] = ["unreviewed", "keep", "downsize", "remove"];
 
 /** What to offer for the emails selected: not what they all are already. */
 function choices(status: Status | "all" = "unreviewed"): Choice[] {
-  return ORDER.filter(
-    (choice) => OFFERED.includes(choice) && choice !== status,
-  );
+  return ORDER.filter((choice) => choice !== status);
 }

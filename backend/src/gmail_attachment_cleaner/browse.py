@@ -36,6 +36,7 @@ from .database import (
     among,
 )
 from .marks import QUEUED, Mark, Marks, Reason, Status, frees, is_signed, possible_marks
+from .options import SavedOptions
 
 type Who = Literal["others", "me"]
 type SizeRange = Literal["over_25", "10_25", "5_10", "1_5", "under_1"]
@@ -194,6 +195,7 @@ class Index:
     def __init__(self, engine: Engine, account: str, marks: Marks | None = None):
         self.engine = engine
         self.marks = marks
+        self.options = marks.options if marks else SavedOptions(engine)
         self.account = account.lower()
 
     # Building blocks
@@ -366,7 +368,7 @@ class Index:
             if is_signed(message.attachments)
             else None,
             marks=[] if running else possible_marks(draft, message.attachments),
-            frees=frees(status, message.attachments),
+            frees=frees(status, message.attachments, self.options.get()),
         )
 
     # The filter panels

@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .database import Attachment, Cleaned, FileFacts, Message, PushBack, Run, Transfer, open_database
+from .options import Options
 from .storage import Storage, default_data_dir
 
 CLEANED = ("cleaned", "freed")  # the emails whose files are gone from the mailbox
@@ -59,6 +60,7 @@ def report(session: Session) -> str:
         [
             *_by_type(files),
             *_pictures(session, {f.message_id for f in files}),
+            *_downsized(session),
             *_repeats(files),
             *_transfers(session),
             *_push_backs(session),
@@ -129,6 +131,35 @@ def _pictures(session: Session, message_ids: set[str]) -> list[str]:
                  _grouped(read, lambda p: f"{p.format} {p.mode or ''}, {megapixels(p)}")),
         _section("Pictures read: what they hold", ["format", "holds", "files"],
                  [[format, kind, f"{n:,}"] for (format, kind), n in holds.most_common()]),
+    ]  # fmt: skip
+
+
+def _downsized(session: Session) -> list[str]:
+    """How making pictures smaller went, against what the app told the person to expect."""
+    tried = session.scalars(select(FileFacts).where(FileFacts.megapixels.is_not(None))).all()
+    by_settings = defaultdict(list)
+    for p in tried:
+        by_settings[p.megapixels, p.quality].append(p)
+    rows = []
+    for (megapixels, quality), pictures in sorted(by_settings.items()):
+        made = [p for p in pictures if p.new_size]
+        options = Options(megapixels=megapixels, quality=quality)
+        rows.append(
+            [
+                f"{megapixels} MP, {quality}%",
+                f"{len(made):,} of {len(pictures):,}",
+                _mb(sum(p.size for p in made)),
+                _mb(sum(p.new_size for p in made)),
+                _mb(sum(options.smaller(p.size) for p in made)),
+                f"{sum(p.seconds for p in pictures) / len(pictures):.2f} s",
+            ]
+        )
+    why = Counter((p.why, p.format or "not a picture") for p in tried if p.why)
+    return [
+        _section("Pictures made smaller",
+                 ["settings", "worked", "were", "are", "expected", "each took"], rows),
+        _section("Pictures left alone", ["why", "format", "files"],
+                 [[reason, format, f"{n:,}"] for (reason, format), n in why.most_common()]),
     ]  # fmt: skip
 
 

@@ -1,9 +1,22 @@
 import { useState } from "react";
-import { type RunEnded, type RunProgress, stopRun } from "../api/client";
+import {
+  type CarryOn,
+  type RunEnded,
+  type RunProgress,
+  carryOn,
+  dontCarryOn,
+  stopRun,
+} from "../api/client";
 import { Icon } from "../components/Icon";
 import { count } from "../format";
 import { emails } from "./marks";
-import { ending, progressText, progressTitle, tookText } from "./runs";
+import {
+  diskProblem,
+  ending,
+  progressText,
+  progressTitle,
+  tookText,
+} from "./runs";
 
 const NARROW = 1180; // where the card starts small, to cover less
 
@@ -12,6 +25,7 @@ export function RunCard({
   run,
   next,
   ended,
+  carryOn: rest,
   onCleaned,
   onDismiss,
   onFailed,
@@ -19,12 +33,14 @@ export function RunCard({
   run: RunProgress | null; // null too where the page itself shows it
   next: number; // emails waiting for the next clean
   ended: RunEnded | null;
+  carryOn: CarryOn | null; // what is left of a clean that has done enough for a day
   onCleaned: (() => void) | null; // null when already there
   onDismiss: () => void;
   onFailed: () => void;
 }) {
   const [small, setSmall] = useState(() => window.innerWidth <= NARROW);
-  const result = ended && ending(ended);
+  const result = ended && ending(ended, rest);
+  const waiting = ended?.ended === "daily_limit" && rest !== null;
   return (
     <section className="run-card-area" aria-label="Cleaning">
       {run && (
@@ -76,8 +92,9 @@ export function RunCard({
             )}
             {!small &&
               ended.kind === "clean" &&
-              (ended.failed > 0 || onCleaned) && (
+              (ended.failed > 0 || onCleaned || waiting) && (
                 <div className="run-card-actions">
+                  {waiting && <DontCarryOn />}
                   {ended.failed > 0 && (
                     <button type="button" onClick={onFailed}>
                       See the{" "}
@@ -99,8 +116,57 @@ export function RunCard({
               )}
           </div>
         )}
+        {rest?.ask && !run && !result && <AskToCarryOn rest={rest} />}
       </div>
     </section>
+  );
+}
+
+/** The time to carry on passed while the app was closed. Opening the app never changes Gmail by itself. */
+function AskToCarryOn({ rest }: { rest: CarryOn }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  return (
+    <div className="run-card">
+      <div className="run-card-head">
+        <Icon name="clock" size={20} />
+        <h2>Carry on cleaning?</h2>
+      </div>
+      <p>
+        {emails(rest.emails)} {rest.emails === 1 ? "is" : "are"} left from your
+        last clean. The app was closed when it was time to carry on.
+      </p>
+      {failed && (
+        <p className="problem" role="alert">
+          {failed}
+        </p>
+      )}
+      <div className="run-card-actions">
+        <button
+          type="button"
+          className="primary"
+          onClick={() => {
+            setFailed(null);
+            carryOn().catch((error: unknown) =>
+              setFailed(
+                diskProblem(error) ??
+                  "Cleaning couldn't be started. Check that the app is still running, then try again.",
+              ),
+            );
+          }}
+        >
+          Carry on
+        </button>
+        <DontCarryOn />
+      </div>
+    </div>
+  );
+}
+
+function DontCarryOn() {
+  return (
+    <button type="button" onClick={() => void dontCarryOn().catch(() => {})}>
+      Don't carry on
+    </button>
   );
 }
 

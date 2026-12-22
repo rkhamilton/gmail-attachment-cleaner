@@ -2,7 +2,7 @@
 
 Free up Google storage by removing or shrinking old email attachments, while keeping the emails themselves.
 
-> **Status: in development.** The app isn't ready for everyday use yet. It can find your emails with attachments, remove the files from the ones you choose, and undo that for 30 days, but so far it has been tried only on a test account. It can't make pictures smaller yet. The Google setup steps below have been tried and work. The install steps have been tried only on a Mac.
+> **Status: in development.** The app isn't ready for everyday use yet. It can find your emails with attachments, remove the files from the ones you choose or make their photos smaller, save the files to your computer first, and undo it all for 30 days. Removing files has been tried only on a test account, and the rest not yet on a real one. The Google setup steps below have been tried and work. The install steps have been tried only on a Mac.
 
 ## What it will do
 
@@ -61,7 +61,7 @@ If Google signs the app out later, the app shows a **Sign in again** button. Not
 
 ## Google's limits
 
-Google limits how much email any app can download or upload in a day, and slows down or briefly locks an account that goes over. The published numbers are on Google's [Gmail bandwidth limits](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits) page, which is written for paid Workspace accounts; we haven't found any for personal ones. The app stays well below them, and waits if Google asks it to. Removing attachments doesn't download them, so it uses very little.
+Google limits how much email any app can download or upload in a day, and slows down or briefly locks an account that goes over. The published numbers are on Google's [Gmail bandwidth limits](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits) page, which is written for paid Workspace accounts; we haven't found any for personal ones. The app stays well below them, and waits if Google asks it to. Removing attachments doesn't download them, so it uses very little. Making photos smaller, or saving files to your computer first, does download them. The app downloads up to 1.5 GB a day for this, and carries on the next day if there is more. If you want a copy of all your email, [Google Takeout](https://takeout.google.com/) is a better way.
 
 ## What the app keeps on your computer
 

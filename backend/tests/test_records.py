@@ -20,8 +20,9 @@ from gmail_attachment_cleaner.database import (
 from gmail_attachment_cleaner.gmail import Gmail, LimitReached, Response
 from gmail_attachment_cleaner.google import NetworkError
 from gmail_attachment_cleaner.imap import Section, Throttled
+from gmail_attachment_cleaner.options import Options
 from gmail_attachment_cleaner.reader import GmailReader, PauseFile, Priority
-from gmail_attachment_cleaner.records import Records, note_files, note_picture
+from gmail_attachment_cleaner.records import Records, note_downsized, note_files, note_picture
 from gmail_attachment_cleaner.report import report
 from gmail_attachment_cleaner.scan import add_messages
 
@@ -214,6 +215,18 @@ def test_the_report_answers_what_it_is_for(used):
     assert section(text, "Downloaded and uploaded")[0][1:] == ["imap", "list", "3.0 MB", "0.0 MB"]
     assert "3.0 MB down" in section(text, "Times Google")[0][-1]
     assert section(text, "Runs")[0][1:] == ["1", "1 cleaned", "3.0 min", "finished"]
+
+
+def test_the_report_compares_smaller_pictures_with_what_was_expected(used):
+    with Session(used) as session:
+        for message_id, new_size, why, took in (("20", 400_000, None, 0.5), ("30", None, "damaged", 0.1)):
+            note_downsized(session, message_id, "2", photo(800, 600), Options(), new_size, why, took)
+        text = report(session)
+    # 2 MP at 80% is expected to be 310 KB. The picture left alone counts in the time only.
+    assert section(text, "Pictures made smaller") == [
+        ["2 MP, 80%", "1 of 2", "5.7 MB", "0.4 MB", "0.3 MB", "0.30 s"]
+    ]
+    assert section(text, "Pictures left alone") == [["damaged", "JPEG", "1"]]
 
 
 def test_the_report_holds_nothing_personal(used):

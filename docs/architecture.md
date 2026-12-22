@@ -33,8 +33,15 @@ The decisions behind how the app is built, and why. What it does is in [feature-
   - **Whole files download only when the person asks.**
   - **At the first `[THROTTLED]` reply everything stops** for a pause that grows to every 12 hours. The pause is saved, so it survives sleep and restarts, and nothing in the app can cut it short.
   - **If throttling comes back** with these measures in place, stop and raise it with the owner before going on. The log records what each scan and each batch of previews downloaded.
-- **The API has its own limits, separate from IMAP's:** the quota units above, and a daily bandwidth "equal to, but independent of, IMAP" ([errors](https://developers.google.com/workspace/gmail/api/guides/handle-errors)). The app counts the published cost of every API request before sending it, stays under 5,000 units in any 60 seconds, sends one at a time, and uploads at most 250 MB a day.
-- **Attachments are never downloaded to remove them.** Only the parts being kept are read, so cleaning an email costs a few KB each way.
+- **The API has its own limits, separate from IMAP's:** the quota units above, and a daily bandwidth "equal to, but independent of, IMAP" ([errors](https://developers.google.com/workspace/gmail/api/guides/handle-errors)). The app counts the published cost of every API request before sending it, stays under 5,000 units in any 60 seconds, sends one at a time, and moves at most 1,500 MB down (500 MB in an hour) and 250 MB up in 24 hours. When a clean has used a day's allowance it ends, and a new one carries on when there is allowance again, so nothing else is blocked for days. If the app was closed at that time, it asks first. Automatic runs are always at least 15 minutes apart, so a wrong estimate can never have them start each other over and over.
+- **Attachments are never downloaded to remove them,** unless the person asks to save them first. Only the parts being kept are read, so cleaning an email costs a few KB each way.
+- **Emails to downsize, or whose files are saved first, are fetched whole over the API.** That is about a third more data than fetching file by file, but Google doesn't document how the API numbers an email's parts, and a wrong match would damage an email. Whole files use the API's allowance so that they don't take from the one that mail apps share.
+
+## Changing emails
+
+- **Nothing is lost at any interruption.** Each step is recorded before the next begins, the copy is read back and compared before the original goes to Trash, and files to be saved are on the disk, and checked, before that too.
+- **The download is kept until its email is done, not the finished copy.** The copy is built from it, always the same, so one file serves for building, comparing and saving.
+- **Only JPEG and HEIC are made smaller,** because only those can be shrunk simply and reliably. All photo information is carried over as the original bytes, not rewritten, since a library drops what it doesn't understand. A picture that wouldn't come out at least 20% smaller, or whose information can't all be kept, is left as it is.
 - **Open question for a later stage:** re-scans could use the API's `history.list`, Google's recommended way to keep a local copy in sync, to keep routine re-scans off IMAP.
 
 ## Signing in and stored secrets

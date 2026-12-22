@@ -7,35 +7,39 @@ import {
   ModalOverlay,
 } from "react-aria-components";
 import {
+  type AppState,
+  type Options,
   type PastEmail,
   type PastRun,
   type Savings,
   getPastEmails,
   getRuns,
   gmailLink,
+  openFolder,
   undoCleaned,
   undoRun,
 } from "../api/client";
 import { Icon } from "../components/Icon";
 import { count, day, shortDate, size, took, when } from "../format";
+import { Folder } from "./CleaningOptions";
 import { emails, PROBLEMS } from "./marks";
-import { returnText } from "./runs";
+import { diskProblem, returnText } from "./runs";
 import { WhereItGoes } from "./WhereItGoes";
 
 /** What has been cleaned, when its space comes back, and undoing it while the originals are in Trash. */
 export function Cleaned({
-  account,
+  state,
   savings,
-  stillInEmail,
   busy,
   onChoose,
 }: {
-  account: string;
+  state: AppState;
   savings: Savings;
-  stillInEmail: number; // bytes of attachments
   busy: boolean; // a run or an undo is in progress, so nothing else can start
   onChoose: () => void;
 }) {
+  const account = state.account ?? "";
+  const folder = state.save_folder ?? ""; // it may have been another for earlier runs
   const [runs, setRuns] = useState<PastRun[] | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [undoing, setUndoing] = useState<PastRun | null>(null);
@@ -86,8 +90,14 @@ export function Cleaned({
         <p className="muted">
           {returnText(runs) ?? "No originals are waiting in Trash."}
         </p>
-        <StorageBar savings={savings} stillInEmail={stillInEmail} />
+        <StorageBar
+          savings={savings}
+          stillInEmail={state.totals?.attachment_bytes ?? 0}
+        />
       </section>
+      {state.options && runs.some((run) => run.saved_in === folder) && (
+        <SavedFiles options={state.options} folder={folder} />
+      )}
       <WhereItGoes />
       <details className="trash-help">
         <summary>
@@ -138,6 +148,7 @@ export function Cleaned({
                 <p className="small">
                   {emails(run.cleaned)}
                   {run.seconds != null && `, took ${took(run.seconds)}`}
+                  {run.kept > 0 && `. ${count(run.kept)} left as they were`}
                   {run.failed > 0 && (
                     <>
                       .{" "}
@@ -147,12 +158,15 @@ export function Cleaned({
                     </>
                   )}
                 </p>
+                {run.saved_in && run.saved_in !== folder && (
+                  <p className="small path">Files saved in {run.saved_in}</p>
+                )}
               </div>
               <strong className="run-size">
                 {run.size > 0 && size(run.size)}
               </strong>
               <RunState run={run} />
-              {run.in_trash > 0 && (
+              {run.can_undo > 0 && (
                 <button
                   type="button"
                   className="small-button run-undo"
@@ -184,12 +198,14 @@ export function Cleaned({
         <Modal>
           <Dialog role="alertdialog">
             <Heading slot="title">
-              Put back {emails(undoing?.in_trash ?? 0)}?
+              Put back {emails(undoing?.can_undo ?? 0)}?
             </Heading>
             <p>
               The originals come out of Trash with their files, and the cleaned
-              copies go to Trash instead. The {size(undoing?.waiting ?? 0)}{" "}
-              stays in use.
+              copies go to Trash instead.{" "}
+              {undoing && undoing.can_undo < undoing.in_trash
+                ? `The other ${count(undoing.in_trash - undoing.can_undo)} were cleaned again later. Undo the later clean first to put those back.`
+                : `The ${size(undoing?.waiting ?? 0)} stays in use.`}
             </p>
             <div className="dialog-actions">
               <Button onPress={() => setUndoing(null)}>Cancel</Button>
@@ -200,7 +216,7 @@ export function Cleaned({
                   setUndoing(null);
                 }}
               >
-                Put back {emails(undoing?.in_trash ?? 0)}
+                Put back {emails(undoing?.can_undo ?? 0)}
               </Button>
             </div>
           </Dialog>
@@ -317,9 +333,11 @@ function RunEmails({
               </p>
               <p className="small">
                 {shortDate(email.date)} ·{" "}
-                {email.state === "failed" && email.reason
+                {(email.state === "failed" || email.state === "kept") &&
+                email.reason
                   ? PROBLEMS[email.reason]
-                  : `Removed ${email.files.map((f) => `${f.name || "unnamed file"} (${size(f.size)})`).join(", ")}`}
+                  : whatChanged(email)}
+                {email.saved && ". Saved to this computer"}
               </p>
               {email.reason === "check" && email.state !== "failed" && (
                 <p className="problem">
@@ -339,7 +357,7 @@ function RunEmails({
             >
               Open in Gmail
             </a>
-            {email.state === "cleaned" ? (
+            {email.state === "cleaned" && !email.cleaned_again ? (
               <button
                 type="button"
                 className="quiet small-button"
@@ -356,7 +374,9 @@ function RunEmails({
               </button>
             ) : (
               <span className="run-email-state small">
-                {EMAIL_STATES[email.state]}
+                {email.state === "cleaned"
+                  ? "Cleaned again later. Undo that first"
+                  : EMAIL_STATES[email.state]}
               </span>
             )}
           </li>
@@ -377,10 +397,51 @@ function RunEmails({
 
 const EMAIL_STATES: Partial<Record<PastEmail["state"], string>> = {
   failed: "Couldn't be cleaned",
+  kept: "Left as it was",
   freed: "Freed",
   undone: "Put back",
   restored: "Put back in Gmail",
 };
+
+/** "Removed trip.pdf (2 MB)" or "Made smaller: dog.jpg (2.4 MB to 310 KB)" */
+function whatChanged(email: PastEmail): string {
+  const files = email.files.map(
+    (f) =>
+      `${f.name || "unnamed file"} (${size(f.size)}${f.new_size == null ? "" : ` to ${size(f.new_size)}`})`,
+  );
+  return `${email.action === "downsize" ? "Made smaller:" : "Removed"} ${files.join(", ")}`;
+}
+
+function SavedFiles({ options, folder }: { options: Options; folder: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  return (
+    <div className="saved-files">
+      <p>
+        Saved files are in <Folder options={options} folder={folder} />.
+      </p>
+      <button
+        type="button"
+        className="small-button"
+        onClick={() => {
+          setFailed(null);
+          openFolder().catch((error: unknown) =>
+            setFailed(
+              diskProblem(error) ??
+                "The folder couldn't be opened. Check that the app is still running.",
+            ),
+          );
+        }}
+      >
+        Open folder
+      </button>
+      {failed && (
+        <p className="problem" role="alert">
+          {failed}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function RunState({ run }: { run: PastRun }) {
   if (run.ended === null)

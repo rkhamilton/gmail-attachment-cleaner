@@ -15,6 +15,7 @@ import {
   type Filters,
   type NamedView,
   type Place,
+  type Queue,
   type Row,
   type Sort,
   type Choice,
@@ -52,6 +53,14 @@ import { type Page, Steps } from "./Steps";
 import { useShortcuts } from "./useShortcuts";
 
 const TIP_HIDDEN = "tip-hidden"; // in the browser's storage, once the first tip is dismissed
+const NOTHING_QUEUED: Queue = {
+  remove: 0,
+  downsize: 0,
+  frees: 0,
+  download: 0,
+  seconds: 0,
+  days: 1,
+};
 
 /** The main screen: the three steps, from choosing emails to what has been cleaned. */
 export function Browse({ state }: { state: AppState }) {
@@ -150,7 +159,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
 
   const run = state.run ?? null;
   const cleaning = run?.kind === "clean" ? run : null;
-  const queue = state.review?.queue ?? { remove: 0, downsize: 0, frees: 0 };
+  const queue = state.review?.queue ?? NOTHING_QUEUED;
   const ready = queued(queue); // for the next clean, without those being cleaned now
 
   // Rows also change when a run starts, because its emails can't be marked, and when it ends.
@@ -447,9 +456,8 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
   if (page === "cleaned")
     content = state.savings && (
       <Cleaned
-        account={account}
+        state={state}
         savings={state.savings}
-        stillInEmail={state.totals?.attachment_bytes ?? 0}
         busy={run !== null}
         onChoose={() => changePage("choose")}
       />
@@ -458,11 +466,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     content = (
       <>
         <h1>Ready to clean</h1>
-        <ReadySummary
-          queue={queue}
-          run={cleaning}
-          undoing={run?.kind === "undo"}
-        />
+        <ReadySummary state={state} queue={queue} run={cleaning} />
         {total === 0 && cleaning ? null : total === 0 ? (
           <Empty
             done={justCleaned}
@@ -470,7 +474,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
             text={
               justCleaned
                 ? "Nothing is waiting to be cleaned."
-                : "Choose emails, then press Remove files. They wait here until you clean them."
+                : "Choose emails, then press Remove files or Downsize. They wait here until you clean them."
             }
           >
             <button
@@ -490,7 +494,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     const showOthers = unreviewed > 0 && active.length > 0 && (
       <button
         type="button"
-        className={done?.status === "remove" ? "" : "primary"}
+        className={done && done.status !== "keep" ? "" : "primary"}
         onClick={showAll}
       >
         Show all {emails(unreviewed)}
@@ -516,7 +520,8 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
             <Icon name="shield" size={26} />
             <p>
               <strong>
-                Your emails stay. Only the files inside them are removed.
+                Your emails stay. Only the files inside them are removed or made
+                smaller.
               </strong>
               <br />
               Choose emails here first. Nothing changes in Gmail until you press
@@ -583,7 +588,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
             text={
               done.status === "keep"
                 ? "Nothing changes in Gmail. They just leave this list."
-                : `That's ${size(done.size)}. Nothing changes in Gmail until you clean them.`
+                : `${done.status === "remove" ? `That's ${size(done.size)}. ` : ""}Nothing changes in Gmail until you clean them.`
             }
           >
             {done.status !== "keep" && (
@@ -647,6 +652,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
         run={page === "ready" && cleaning ? null : run}
         next={ready}
         ended={ended}
+        carryOn={state.carry_on ?? null}
         onCleaned={page === "cleaned" ? null : () => changePage("cleaned")}
         onDismiss={() => {
           void runSeen().catch(() => {});

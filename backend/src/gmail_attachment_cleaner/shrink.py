@@ -1,0 +1,259 @@
+"""Making a photo smaller, with everything it says about itself. Works on bytes only.
+
+A picture goes in, and a JPEG or a reason to leave it alone comes out. Only what can be shrunk simply and
+reliably is touched. The photo information is copied as it is, not read and written again, which loses what a
+library doesn't understand.
+"""
+
+import io
+import math
+import re
+import struct
+import warnings
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Literal
+from xml.etree import ElementTree
+
+import pillow_heif
+from PIL import Image, UnidentifiedImageError
+
+from .content import PICTURE_DATA, segments
+from .options import SMALLER_BY
+
+pillow_heif.register_heif_opener()
+
+type Why = Literal[
+    "small",  # it wouldn't come out enough smaller to be worth it
+    "format",  # not a JPEG or HEIC
+    "damaged",
+    "colors",  # stored in a way a JPEG can't hold, or that would change how it looks
+    "large",  # more pixels than a camera makes, which would take too much memory
+    "several",  # separate pictures in one file
+    "information",  # something it says about the photo couldn't be carried over
+]
+
+
+class LeftAlone(Exception):
+    def __init__(self, why: Why):
+        super().__init__(why)
+        self.why: Why = why
+
+
+@dataclass(frozen=True)
+class Block:
+    """A block of a JPEG before the picture data."""
+
+    marker: int
+    data: bytes
+
+    def __post_init__(self):
+        if len(self.data) > MOST_IN_A_BLOCK:
+            raise LeftAlone("information")
+
+    def __bytes__(self) -> bytes:
+        return b"\xff" + bytes([self.marker]) + struct.pack(">H", len(self.data) + 2) + self.data
+
+
+MOST_IN_A_BLOCK = 65_533
+MOST_PIXELS = 150_000_000  # under twice Pillow's own limit, where it refuses to open a picture
+JFIF, EXIF, XMP = b"JF", b"Exif\x00\x00", b"http://ns.adobe.com/xap/1.0/\x00"
+MORE_XMP, ICC, IPTC = b"http://ns.adobe.com/xmp/extension/\x00", b"ICC_PROFILE\x00", b"Photoshop 3.0\x00"
+# What is copied. Left out: the index of hidden pictures, and Adobe's block on how the old file stored its
+# colors, which would make them wrong in the new one.
+KEPT = [(0xE0, JFIF), (0xE1, EXIF), (0xE1, XMP), (0xE1, MORE_XMP), (0xE2, ICC), (0xED, IPTC), (0xFE, b"")]
+
+
+def shrink(data: bytes, megapixels: int, quality: int) -> bytes:
+    """The picture as a smaller JPEG. Raises LeftAlone if it should stay as it is."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", Image.DecompressionBombWarning)  # MOST_PIXELS decides
+            with Image.open(io.BytesIO(data)) as picture:
+                if picture.width * picture.height > MOST_PIXELS:
+                    raise LeftAlone("large")
+                match picture.format:
+                    case "JPEG" | "MPO":
+                        image, blocks = _from_jpeg(picture, data, megapixels)
+                    case "HEIF":
+                        image, blocks = _from_heic(picture, megapixels)
+                    case _:
+                        raise LeftAlone("format")
+    except UnidentifiedImageError:
+        raise LeftAlone("damaged" if data.startswith(b"\xff\xd8") else "format") from None
+    except LeftAlone:
+        raise
+    except Image.DecompressionBombError:
+        raise LeftAlone("large") from None
+    except Exception:  # damaged files make the libraries raise many kinds
+        raise LeftAlone("damaged") from None
+    made = _joined(image, [_sized(block, *image.size) for block in blocks], quality)
+    if len(made) > len(data) * (1 - SMALLER_BY):
+        raise LeftAlone("small")
+    return made
+
+
+def _from_jpeg(picture, data: bytes, megapixels: int) -> tuple[Image.Image, list[Block]]:
+    if picture.mode not in ("RGB", "L"):
+        raise LeftAlone("colors")
+    # An iPhone's photo hides a second picture, which only says how bright its parts are. A panorama, a 3D
+    # picture and the like hold pictures that belong together.
+    for entry in (getattr(picture, "mpinfo", None) or {}).get(0xB002, []):
+        if str(entry["Attribute"].get("MPType", "")).startswith("Multi-Frame"):
+            raise LeftAlone("several")
+    size = _target(picture.size, megapixels)
+    # Lets the decoder skip detail that shrinking would throw away, leaving twice what is needed.
+    picture.draft(None, (size[0] * 2, size[1] * 2))
+    picture.load()
+    found = list(segments(data))
+    if not found or found[-1][0] != PICTURE_DATA:  # not all of them could be read
+        raise LeftAlone("information")
+    blocks = [
+        Block(marker, contents)
+        for marker, contents in found
+        if any(marker == kept and contents.startswith(start) for kept, start in KEPT)
+    ]
+    return _resized(picture, size), blocks
+
+
+def _from_heic(picture, megapixels: int) -> tuple[Image.Image, list[Block]]:
+    if getattr(picture, "n_frames", 1) > 1:
+        raise LeftAlone("several")
+    info = dict(picture.info)
+    # The numbers are from the H.273 standard. HDR needs more than the 8 bits a JPEG has, and without a color
+    # profile, the picture may only use the colors a JPEG is taken to have.
+    colors = info.get("nclx_profile") or {}
+    primaries, curve = colors.get("color_primaries", 1), colors.get("transfer_characteristics", 13)
+    hdr = curve in (16, 18)
+    plain = primaries in (1, 2) and curve in (1, 2, 6, 13)
+    if picture.mode not in ("RGB", "L") or hdr or not (info.get("icc_profile") or plain):
+        raise LeftAlone("colors")
+    size = _target(picture.size, megapixels)
+    picture.load()  # upright, with the orientation tag set to match
+    blocks = []
+    if exif := info.get("exif"):
+        blocks.append(Block(0xE1, exif if exif.startswith(EXIF) else EXIF + exif))
+    if xmp := info.get("xmp"):
+        blocks.append(Block(0xE1, XMP + xmp))
+    if icc := info.get("icc_profile"):
+        most = MOST_IN_A_BLOCK - len(ICC) - 2
+        pieces = [icc[at : at + most] for at in range(0, len(icc), most)]
+        blocks += [
+            Block(0xE2, ICC + bytes([n, len(pieces)]) + piece) for n, piece in enumerate(pieces, start=1)
+        ]
+    return _resized(picture, size), blocks
+
+
+def _target(size: tuple[int, int], megapixels: int) -> tuple[int, int]:
+    """The same shape at this many megapixels, or as it is if it's smaller already."""
+    width, height = size
+    scale = min(1.0, math.sqrt(megapixels * 1_000_000 / (width * height)))
+    return max(1, round(width * scale)), max(1, round(height * scale))
+
+
+def _resized(picture: Image.Image, size: tuple[int, int]) -> Image.Image:
+    return picture.copy() if picture.size == size else picture.resize(size, Image.Resampling.LANCZOS)
+
+
+def _joined(image: Image.Image, blocks: list[Block], quality: int) -> bytes:
+    """The picture as a JPEG with these blocks, and none that the encoder adds."""
+    image.info.clear()  # or the encoder writes the comment too
+    out = io.BytesIO()
+    image.save(out, "JPEG", quality=quality, optimize=True)
+    plain = out.getvalue()
+    start = 2
+    for marker, contents in segments(plain):
+        if marker != 0xE0:
+            break
+        start += 4 + len(contents)
+    return plain[:2] + b"".join(map(bytes, blocks)) + plain[start:]
+
+
+# What the information says about the picture's size and what it hides
+
+
+def _sized(block: Block, width: int, height: int) -> Block:
+    if block.marker != 0xE1:
+        return block
+    if block.data.startswith(EXIF):
+        return Block(block.marker, EXIF + _sized_exif(block.data[len(EXIF) :], width, height))
+    if block.data.startswith(XMP):
+        return Block(block.marker, XMP + _changed_xmp(block.data[len(XMP) :], width, height))
+    return block
+
+
+SHORT, LONG = 3, 4
+_SIZES = {0x0100: 0, 0x0101: 1, 0xA002: 0, 0xA003: 1}  # tags for the width (0) and height (1) in pixels
+
+
+def _sized_exif(tiff: bytes, width: int, height: int) -> bytes:
+    """The same EXIF, with only the picture's width and height changed, where they stand."""
+    changed = bytearray(tiff)
+    try:
+        order = {b"II": "<", b"MM": ">"}[tiff[:2]]
+        for at, tag, kind in _entries(tiff, order):
+            if tag in _SIZES:
+                value = (width, height)[_SIZES[tag]]
+                if kind not in (SHORT, LONG):
+                    raise LeftAlone("information")
+                struct.pack_into(order + ("H" if kind == SHORT else "I"), changed, at + 8, value)
+    except KeyError, struct.error:
+        raise LeftAlone("information") from None
+    return bytes(changed)
+
+
+def _entries(tiff: bytes, order: str) -> Iterator[tuple[int, int, int]]:
+    """Where each entry about the picture itself stands, its tag and its type. Not its small preview's."""
+    (first,) = struct.unpack_from(order + "I", tiff, 4)
+    settings = None
+    for at, tag, kind in _directory(tiff, order, first):
+        yield at, tag, kind
+        if tag == 0x8769:  # where the camera's settings are
+            (settings,) = struct.unpack_from(order + "I", tiff, at + 8)
+    if settings is not None:
+        yield from _directory(tiff, order, settings)
+
+
+def _directory(tiff: bytes, order: str, start: int) -> Iterator[tuple[int, int, int]]:
+    (count,) = struct.unpack_from(order + "H", tiff, start)
+    for at in range(start + 2, start + 2 + count * 12, 12):
+        yield at, *struct.unpack_from(order + "HH", tiff, at)
+
+
+_XMP_SIZES = [
+    (rb"(?:exif:PixelXDimension|tiff:ImageWidth)", 0),
+    (rb"(?:exif:PixelYDimension|tiff:ImageLength)", 1),
+]
+# What points to a video or a second picture hidden in the file, both left out of the new one. They start with
+# one space, not `\s+`, which would take minutes on a long run of spaces.
+_HIDDEN = [
+    re.compile(rb"""\s[\w-]+:(?:MotionPhoto\w*|MicroVideo\w*)\s*=\s*(?:"[^"]*"|'[^']*')"""),
+    re.compile(rb"""\shdrgm:Version\s*=\s*(?:"[^"]*"|'[^']*')"""),
+    re.compile(rb"<([\w-]+:(?:MotionPhoto\w*|MicroVideo\w*))>[^<]*</\1>"),
+    re.compile(rb"<(hdrgm:Version)>[^<]*</\1>"),
+]
+_DIRECTORY = re.compile(rb"<([\w-]+:Directory)\b[^>]*>.*?</\1>", re.DOTALL)
+_CONTAINER = b"http://ns.google.com/photos/1.0/container/"
+
+
+def _changed_xmp(xmp: bytes, width: int, height: int) -> bytes:
+    changed = xmp
+    for name, which in _XMP_SIZES:
+        value = str((width, height)[which]).encode()
+        changed = re.sub(rb"(" + name + rb"""\s*=\s*["'])\d+""", rb"\g<1>" + value, changed)
+        changed = re.sub(rb"(<" + name + rb">\s*)\d+", rb"\g<1>" + value, changed)
+    for hidden in _HIDDEN:
+        changed = hidden.sub(b"", changed)
+    if _CONTAINER in changed:
+        changed = _DIRECTORY.sub(b"", changed)
+    if changed != xmp and _reads(xmp) and not _reads(changed):
+        raise LeftAlone("information")
+    return changed
+
+
+def _reads(xmp: bytes) -> bool:
+    try:
+        ElementTree.fromstring(xmp.strip(b"\x00 \r\n\t"))
+    except ElementTree.ParseError, ValueError:
+        return False
+    return True

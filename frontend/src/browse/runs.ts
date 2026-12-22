@@ -1,8 +1,22 @@
 /** What a run or an undo is doing, and how it ended, in words. */
 
-import type { PastRun, RunEnded, RunProgress } from "../api/client";
-import { count, day, size, timeLeft, took, when } from "../format";
+import {
+  type CarryOn,
+  type PastRun,
+  type Queue,
+  RequestFailed,
+  type RunEnded,
+  type RunProgress,
+} from "../api/client";
+import { count, day, duration, size, timeLeft, took, when } from "../format";
 import { emails } from "./marks";
+
+/** How long cleaning takes: "about 6 minutes", or "about 4 days" if it is spread over several. */
+export function takes(queue: Queue): string {
+  return queue.days > 1
+    ? `about ${count(queue.days)} days`
+    : duration(queue.seconds);
+}
 
 /** "86 of 206. About 3 minutes left." */
 export function progressText(run: RunProgress): string {
@@ -14,9 +28,12 @@ export function progressText(run: RunProgress): string {
     said.push(
       `Google has asked the app to slow down. To keep your account safe, it carries on by itself ${when(run.retry_at)}.`,
     );
-  else if (run.phase === "daily_limit" && run.retry_at)
+  else if (
+    (run.phase === "daily_limit" || run.phase === "hour_limit") &&
+    run.retry_at
+  )
     said.push(
-      `The app has added as much to Gmail as it allows itself in a day, to keep your account safe. It carries on by itself ${when(run.retry_at)}.`,
+      `The app has moved as much to and from Gmail as it allows itself in ${run.phase === "daily_limit" ? "a day" : "an hour"}, to keep your account safe. It carries on by itself ${when(run.retry_at)}.`,
     );
   else if (run.phase === "offline")
     said.push("Gmail can't be reached. The app keeps trying.");
@@ -32,26 +49,39 @@ export function progressTitle(run: RunProgress): string {
   return run.kind === "clean" ? "Cleaning emails" : "Putting emails back";
 }
 
+/** "600 emails carry on tomorrow at 9:14 am, if the app is open." */
+export function carryOnText({ at, emails: n }: CarryOn): string {
+  return `${emails(n)} ${n === 1 ? "carries" : "carry"} on ${when(at)}, if the app is open.`;
+}
+
 export interface Ending {
   title: string;
   text: string;
   warn: boolean; // something needs looking at
 }
 
-/** How the latest run or undo ended. */
-export function ending(run: RunEnded): Ending {
-  return run.kind === "undo" ? undoEnding(run) : cleanEnding(run);
+/** How the latest run or undo ended, and what carries on from it. */
+export function ending(run: RunEnded, carryOn: CarryOn | null): Ending {
+  return run.kind === "undo" ? undoEnding(run) : cleanEnding(run, carryOn);
 }
 
-function cleanEnding({ ended, done, failed, left, ...run }: RunEnded): Ending {
-  const early = ended === "problem" || ended === "interrupted";
-  const said: string[] = [];
-  if (early)
-    said.push(
-      ended === "problem"
-        ? "Cleaning stopped early because of a problem."
-        : "Cleaning stopped early because the app was closed.",
-    );
+const EARLY: Partial<Record<RunEnded["ended"], string>> = {
+  problem: "Cleaning stopped early because of a problem.",
+  interrupted: "Cleaning stopped early because the app was closed.",
+  disk_full:
+    "Cleaning stopped because this computer has no space left for the files. Free some up, or choose another folder.",
+  no_room:
+    "Cleaning stopped because this computer has no space left for the emails it has to download. Free some up, then clean again.",
+  folder_gone:
+    "Cleaning stopped because the folder for saved files isn't there. If it's on another drive, connect it, or choose another folder.",
+};
+
+function cleanEnding(
+  { ended, done, failed, left, ...run }: RunEnded,
+  carryOn: CarryOn | null,
+): Ending {
+  const early = EARLY[ended];
+  const said: string[] = early ? [early] : [];
   if (failed) {
     said.push(
       `${failed === 1 ? "It's" : "They're"} unchanged in Gmail.`,
@@ -60,7 +90,16 @@ function cleanEnding({ ended, done, failed, left, ...run }: RunEnded): Ending {
         : []),
     );
   }
-  if (left)
+  if (run.small)
+    said.push(
+      `${emails(run.small)} stayed as ${run.small === 1 ? "it was, because its" : "they were, because their"} pictures are already small.`,
+    );
+  if (run.unshrinkable)
+    said.push(
+      `${emails(run.unshrinkable)} stayed as ${run.unshrinkable === 1 ? "it was, because its" : "they were, because their"} pictures couldn't be made smaller.`,
+    );
+  if (ended === "daily_limit" && carryOn) said.push(carryOnText(carryOn));
+  else if (left)
     said.push(
       `${emails(left)} ${left === 1 ? "is" : "are"} still in Ready to clean.`,
     );
@@ -70,10 +109,14 @@ function cleanEnding({ ended, done, failed, left, ...run }: RunEnded): Ending {
     : done
       ? `${emails(done)} cleaned`
       : "Nothing was cleaned";
-  return { title, text: said.join(" "), warn: failed > 0 || early };
+  return {
+    title,
+    text: said.join(" "),
+    warn: failed > 0 || early !== undefined,
+  };
 }
 
-function undoEnding({ ended, done, failed, left }: RunEnded): Ending {
+function undoEnding({ ended, done, failed, left, skipped }: RunEnded): Ending {
   const said: string[] = [];
   if (ended === "problem")
     said.push("Undo stopped early because of a problem.");
@@ -87,6 +130,10 @@ function undoEnding({ ended, done, failed, left }: RunEnded): Ending {
     );
   } else if (done)
     said.push(`${done === 1 ? "It has its" : "They have their"} files again.`);
+  if (skipped)
+    said.push(
+      `${emails(skipped)} ${skipped === 1 ? "was" : "were"} cleaned again later. Undo the later clean first.`,
+    );
   if (left) said.push(`${emails(left)} ${left === 1 ? "was" : "were"} left.`);
   const title = failed
     ? `${emails(failed)} couldn't be put back`
@@ -102,6 +149,14 @@ function undoEnding({ ended, done, failed, left }: RunEnded): Ending {
 
 function comesBack(bytes: number, by: string | null): string {
   return `${size(bytes)} comes back${by ? ` by ${day(by)},` : ""} when Gmail deletes the originals from Trash.`;
+}
+
+/** Why files can't be saved, if that's what a request failed on. */
+export function diskProblem(error: unknown): string | null {
+  if (!(error instanceof RequestFailed) || error.status !== 507) return null;
+  return error.detail === "disk_full"
+    ? "This computer doesn't have enough space for the files. Free some up, or choose another folder."
+    : "The folder for saved files isn't there. If it's on another drive, connect it, or choose another folder.";
 }
 
 /** "Took 5 minutes", if that's known. */

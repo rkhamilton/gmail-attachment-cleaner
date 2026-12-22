@@ -166,6 +166,10 @@ def _bind() -> socket.socket:
     for port in (DEFAULT_PORT, 0):
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
+            if sys.platform != "win32":
+                # Otherwise the port counts as taken for a while after the app closes. On Windows it doesn't,
+                # and this would let two programs share it.
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("127.0.0.1", port))
             return sock
         except OSError:

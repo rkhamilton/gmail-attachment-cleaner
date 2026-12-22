@@ -167,6 +167,29 @@ def test_remembered_place_round_trips(signed_in):
     assert signed_in.get("/api/place").json()["first_email"] == "12"
 
 
+def test_choices_are_remembered_and_files_saved_where_they_say(signed_in, tmp_path, monkeypatch):
+    folder = tmp_path / "Chosen"
+    folder.mkdir()
+    monkeypatch.setattr("gmail_attachment_cleaner.saving.ask_for_folder", lambda: folder)
+    chosen = {"megapixels": 4, "quality": 90, "save": True}
+    for name, value in chosen.items():
+        changed = signed_in.patch("/api/options", json={name: value}, headers={"origin": ORIGIN})
+        assert changed.status_code == 204
+    assert signed_in.post("/api/options/folder", headers={"origin": ORIGIN}).status_code == 204
+    state = signed_in.get("/api/state").json()
+    assert state["options"] == chosen | {"folder": str(folder)}
+    assert state["save_folder"] == str(folder)
+
+    photo = first_row(signed_in)["attachments"][0]["id"]
+    saved = signed_in.post(f"/api/attachments/{photo}/save", headers={"origin": ORIGIN}).json()
+    assert (folder / saved["folder"] / saved["name"]).read_bytes() == jpeg(40, 30)
+    (folder / saved["folder"] / saved["name"]).unlink()
+    (folder / saved["folder"]).rmdir()
+    folder.rmdir()
+    refused = signed_in.post(f"/api/attachments/{photo}/save", headers={"origin": ORIGIN})
+    assert (refused.status_code, refused.json()["detail"]) == (507, "folder_gone")
+
+
 def test_the_queue_is_run_shown_in_history_and_undone(signed_in):
     def post(path, **body):
         return signed_in.post(path, json=body, headers={"origin": ORIGIN})

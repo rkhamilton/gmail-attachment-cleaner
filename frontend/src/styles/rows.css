@@ -125,7 +125,7 @@
 }
 
 .row-main {
-  --marks: 188px;
+  --marks: 282px;
   display: grid;
   gap: 10px 16px;
   align-items: center;

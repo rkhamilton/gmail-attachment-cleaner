@@ -4,7 +4,16 @@ from email import message_from_bytes
 import pytest
 
 from gmail_attachment_cleaner.imap import Section
-from gmail_attachment_cleaner.rebuild import CannotRebuild, sections, without_attachments
+from gmail_attachment_cleaner.rebuild import (
+    MARKER,
+    CannotRebuild,
+    Smaller,
+    agrees,
+    sections,
+    split,
+    with_smaller,
+    without_attachments,
+)
 
 from .emails import HEADERS, INLINE, MIXED, PDF, as_imap, crlf
 
@@ -50,7 +59,7 @@ def test_the_file_is_dropped_and_the_note_names_it():
     [text] = texts(built.raw, "text/plain")
     assert text.startswith("Café at noon.")
     assert "[Attachments removed:\r\nmenu.pdf (1 KB)]" in text
-    assert [r.name for r in built.removed] == ["menu.pdf"]
+    assert [f.name for f in built.files] == ["menu.pdf"]
     assert built.text == "Café at noon.\n\n[Attachments removed:\nmenu.pdf (1 KB)]"
 
 
@@ -195,6 +204,116 @@ def test_nothing_is_built_from_missing_parts():
 
 def test_the_same_email_always_gives_the_same_copy():
     assert clean(INLINE) == clean(INLINE)
+
+
+# Whole emails
+
+
+@pytest.mark.parametrize(
+    "raw", [MIXED, INLINE, crlf(HEADERS + PDF), in_mixed("\nNo header at all"), MIXED.replace(b"\r\n", b"\n")]
+)
+def test_an_email_splits_into_the_parts_gmail_describes(raw):
+    outline, described = as_imap(raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    parts = split(raw)
+    assert agrees(outline, parts)
+    unix = {section: data.replace(b"\r\n", b"\n") for section, data in parts.items()}
+    assert {s: unix[s] for s in described} == {s: d.replace(b"\r\n", b"\n") for s, d in described.items()}
+
+
+def test_a_part_that_mentions_the_boundary_is_not_cut_there():
+    raw = in_mixed("Content-Type: text/plain\n\nIt said --B\n--Bigger things\nand --B-- too")
+    assert split(raw)[Section("1")] == b"It said --B\r\n--Bigger things\r\nand --B-- too"
+
+
+def test_a_forwarded_email_is_one_part():
+    inner = (
+        f'Content-Type: message/rfc822\n\nContent-Type: multipart/mixed; boundary="C"\n\n--C\n{PDF}--C--\n'
+    )
+    raw = in_mixed("Content-Type: text/plain\n\nSee below", inner)
+    assert {s.part for s in split(raw)} == {"HEADER", "1.MIME", "1", "2.MIME", "2"}
+
+
+def test_an_email_unlike_what_gmail_describes_is_refused():
+    outline, _ = as_imap(MIXED)
+    parts = split(in_mixed("Content-Type: text/plain\n\nHi", f"{PDF}--B\n{PDF}"))
+    assert not agrees(outline, parts)
+    with pytest.raises(CannotRebuild):
+        with_smaller(outline, parts, {"2": Smaller(b"new", 9000)}, "abc")
+
+
+# Smaller pictures
+
+NEW = Smaller(b"\xff\xd8 a smaller picture", 2_400_000)
+
+
+def shrunk(raw: bytes, *pictures: str) -> bytes:
+    outline, _ = as_imap(raw)
+    return with_smaller(outline, split(raw), dict.fromkeys(pictures, NEW), "abc").raw
+
+
+def picture(name: str, kind="image/jpeg", more="") -> str:
+    return f"""Content-Type: {kind}; name="{name}"
+Content-Disposition: attachment; filename="{name}"; size=2400000
+X-Attachment-Id: f_1{more}
+Content-Transfer-Encoding: base64
+
+QUJDRA==
+"""
+
+
+TEXT = "Content-Type: text/plain; charset=utf-8\n\nLook"
+
+
+def test_only_the_picture_and_the_note_change():
+    raw = in_mixed(TEXT, f"{picture('dog.jpg')}--B\n{PDF}")
+    built = shrunk(raw, "2")
+    _, dog, pdf = message_from_bytes(built).get_payload()
+    assert dog.get_payload(decode=True) == NEW.data
+    assert (dog.get_filename(), dog.get_param("size", header="Content-Disposition")) == ("dog.jpg", "20")
+    assert dog["X-Attachment-Id"] == "f_1"
+    assert pdf.as_bytes().strip() == PDF.encode().strip()
+    assert built.endswith(b"--B\r\n" + crlf(PDF) + b"--B--\r\n")
+    [text] = texts(built, "text/plain")
+    assert text == "Look\r\n\r\n[Pictures made smaller:\r\ndog.jpg (2.4 MB to 1 KB)]\r\n"
+
+
+def test_a_heic_photo_is_renamed_because_it_is_now_a_jpeg():
+    built = shrunk(in_mixed(TEXT, picture("IMG_1.HEIC", "image/heic")), "2")
+    _, photo = message_from_bytes(built).get_payload()
+    assert (photo.get_content_type(), photo.get_filename()) == ("image/jpeg", "IMG_1.jpg")
+    assert photo.get_param("name") == "IMG_1.jpg"
+    assert "IMG_1.jpg (2.4 MB" in texts(built, "text/plain")[0]
+
+
+def test_a_renamed_photo_keeps_a_name_in_any_language():
+    raw = in_mixed(
+        TEXT,
+        "Content-Type: image/heic\nContent-Disposition: attachment;\n filename*=UTF-8''%E6%97%A5.heic\n"
+        "Content-Transfer-Encoding: base64\n\nQUJDRA==\n",
+    )
+    _, photo = message_from_bytes(shrunk(raw, "2")).get_payload()
+    assert photo.get_filename() == "日.jpg"
+
+
+def test_a_picture_in_the_text_is_still_shown_there():
+    raw = INLINE.replace(b"image/png", b"image/jpeg")
+    built = shrunk(raw, "2.2")
+    assert shape(built) == shape(raw)
+    [markup] = texts(built, "text/html")
+    assert '<img width=5 src="cid:pic1">' in markup
+    [inline] = [p for p in message_from_bytes(built).walk() if p["Content-ID"]]
+    assert (inline["Content-ID"], inline.get_payload(decode=True)) == ("<pic1>", NEW.data)
+
+
+def test_a_checksum_of_the_old_picture_is_dropped():
+    raw = in_mixed(TEXT, picture("dog.jpg", more="\nContent-MD5: Q2hlY2sgSW50ZWdyaXR5IQ=="))
+    assert b"Content-MD5" not in shrunk(raw, "2")
+
+
+def test_a_second_change_replaces_the_apps_mark():
+    raw = shrunk(in_mixed(TEXT, picture("dog.jpg")), "2")
+    marks = [value for name, value in message_from_bytes(clean(raw).raw).items() if name == MARKER]
+    assert marks == ["abc"]
 
 
 ONE, TWO = b64encode(b"Dear Pat,\r\nhello").decode(), b64encode(b"See you on Sunday.").decode()

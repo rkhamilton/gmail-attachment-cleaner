@@ -7,11 +7,13 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Literal
 
+from . import saving
 from .browse import Index
 from .database import open_database
-from .files import Files, clear_temporary_folder
+from .files import Files, clear_temporary_folder, open_with_system
 from .gmail import Gmail, Send
 from .google import (
     Google,
@@ -25,11 +27,12 @@ from .google import (
 )
 from .history import Savings, savings
 from .imap import Mailbox
-from .marks import Marks, Review, review
+from .marks import Marks, Review
+from .options import Options
 from .previews import Preview, Previews
 from .reader import GmailReader, PauseFile, ReaderClosed
 from .records import Records
-from .runner import RunEnded, Runner, RunProgress
+from .runner import CarryOn, RunEnded, Runner, RunProgress
 from .scan import Scanner, ScanProgress, Totals, Turns, totals
 from .storage import Storage, write_private
 
@@ -55,6 +58,10 @@ class AppState:
     run: RunProgress | None = None  # a run or an undo in progress
     run_ended: RunEnded | None = None  # how the latest one ended, until the person has seen it
     savings: Savings | None = None
+    carry_on: CarryOn | None = None  # what a new run does when the app may download or upload more
+    options: Options | None = None
+    save_folder: str | None = None  # where files are saved, in full
+    photo_size: int | None = None  # about how many bytes a photo made smaller has, with these options
 
 
 @dataclass(frozen=True)
@@ -231,6 +238,7 @@ class Core:
             index = totals(account.engine)
             view: View = "browse" if index.last_checked else "scanning"
             progress, paused_until = account.scanner.progress, account.reader.paused_until
+            options = account.marks.options.get()
             return AppState(
                 view,
                 key_added,
@@ -238,12 +246,16 @@ class Core:
                 None,
                 progress,
                 index,
-                review(account.engine, account.marks.running),
+                account.marks.review(),
                 paused_until,
                 account.previews.downloads.resume(),
                 account.runner.progress,
                 account.runner.ended,
                 savings(account.engine),
+                account.runner.carry_on,
+                options,
+                str(options.save_folder()),
+                options.photo_size(),
             )
         view = "sign_in_again" if address and settings.sign_in_expired else "setup"
         return AppState(view, key_added, address, self.sign_in_problem, None, None)
@@ -334,6 +346,34 @@ class Core:
 
     def run_queue(self) -> None:
         self.account().runner.run()
+
+    def choose_options(self, **chosen) -> None:
+        """Change some of the choices for cleaning. A run in progress keeps the ones it started with."""
+        options = self.account().marks.options
+        options.set(options.get().model_copy(update=chosen))
+        self.notify()
+
+    def choose_folder(self) -> None:
+        """Ask the person, in the computer's own window, where files are saved."""
+        self.account()
+        if folder := saving.ask_for_folder():
+            self.choose_options(folder=str(folder))
+
+    def open_folder(self) -> None:
+        options = self.account().marks.options.get()
+        folder = options.save_folder()
+        if not options.folder:
+            folder.mkdir(parents=True, exist_ok=True)
+        elif not folder.is_dir():
+            raise saving.DiskProblem("folder_gone")
+        open_with_system(folder)
+
+    def save_file(self, attachment_id: int) -> Path:
+        """Save one file on the person's computer, as it was attached."""
+        account = self.account()
+        file = account.files.original(attachment_id)
+        options, data = account.marks.options.get(), file.path.read_bytes()
+        return saving.save(options, file.sender, file.sent, file.date, file.name, data)
 
     def _sign_in_expired(self, address: str) -> None:
         # Called from the scan's, previews' or run's thread, which is finishing. Several may notice at once.

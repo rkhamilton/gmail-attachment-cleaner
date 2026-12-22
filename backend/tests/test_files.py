@@ -112,10 +112,16 @@ def test_a_file_opened_in_the_computer_s_app_is_marked_as_downloaded(setup):
 
 
 @pytest.mark.parametrize(
-    ("name", "safe"), [("CON.pdf", "_CON.pdf"), ("a/../b:c.txt", "b_c.txt"), ("", "file")]
+    ("name", "safe"),
+    [
+        ("CON.pdf", "_CON.pdf"),
+        ("a/../b:c.txt", "b_c.txt"),
+        ("", "file"),
+        ("x" * 200 + ".jpg", "x" * 96 + ".jpg"),
+    ],
 )
 def test_names_are_safe_on_every_system(name, safe):
-    assert files_module._safe_name(name) == safe
+    assert files_module.safe_name(name) == safe
 
 
 def test_a_file_is_downloaded_once_and_kept(setup):

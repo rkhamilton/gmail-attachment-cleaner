@@ -2,7 +2,9 @@
 
 ## Status
 
-Agreed with the owner in discussion on 2026-12-22, reviewed by a fresh agent, and updated from both. Steps 1 and 2 of the order of work are built.
+Agreed with the owner in discussion on 2026-12-22, reviewed by a fresh agent, and updated from both. Steps 1 to 7 of the order of work are built. Next: step 8, the checks with the test account, which needs the owner's approval first.
+
+Not done yet: comparing photo information with ExifTool on real iPhone, Android and camera photos (step 8 is a good time), and trying the folder window on Windows.
 
 Building stage 5 of the [roadmap](../../roadmap.md). Features are in the [feature list](../../feature-list.md) (section 9), what we learned about picture formats is in the [API test results](../google-api-test/results.md), and the steps for cleaning one email are in the [stage 4 spec](../stage-4-removing/spec.md). Where the feature list and this spec differ, this spec wins.
 
@@ -50,15 +52,14 @@ Read on 2026-12-22 ([quotas](https://developers.google.com/workspace/gmail/api/g
 | Uploading by API, a day | 500 MB, inferred | At most 250 MB, as now |
 | Quota units a minute | 6,000 | At most 5,000, as now |
 
-- **Files are fetched one at a time** (`messages.attachments.get`, 20 units each), after one request for the email's structure (`messages.get`, full, 60 units). Fetching the whole email in one request (`raw`) encodes files that are already encoded, which is about a third more data.
-- **Some emails are fetched whole all the same,** because their exact bytes matter: those with another email or a text file attached, and any whose parts, as the API lists them, don't match the index by position, type and name. Google doesn't document how its part numbers relate to IMAP's, or whether it returns text files in their original character set.
-- **An email is started only if all of it fits** in what is left of the hour's and the day's allowance, downloads and upload. Each file downloaded is kept on disk until its email is done, so an interruption never downloads it twice.
-- **Everything the API sends back is counted as it travels,** so a 2.4 MB photo counts as 3.2 MB. That includes reading each copy back to check it.
+- **Emails are fetched whole** (`messages.get`, raw, 60 units). Fetching their files one at a time (`messages.attachments.get`) would be about a quarter less data, but Google doesn't document how its part numbers relate to IMAP's, or whether it returns text files in their original character set, and the exact bytes matter here.
+- **An email is started only if all of it fits** in what is left of the hour's and the day's allowance, downloads and upload. The download is kept on disk until its email is done, so an interruption never downloads it twice.
+- **Everything the API sends back is counted as it travels,** so a 2.4 MB photo counts as about 4.4 MB. That includes reading each copy back to check it.
 - The expected size is counted before the request, and the real one after it. A download that fails counts in full.
 - The counts are saved, so a restart doesn't reset them.
 - 429 and 403 are handled as in stage 4: the run pauses, the pause is saved, and nothing can cut it short.
 
-At these limits the app downsizes about 400 typical phone photos a day: 3.2 MB down for each, and about 0.6 MB to read its copy back. An email that also holds a video costs far more, because the video has to be downloaded, uploaded and read back unchanged.
+At these limits the app downsizes about 300 typical phone photos a day: 4.4 MB down for each, and about 0.6 MB to read its copy back. An email that also holds a video costs far more, because the video has to be downloaded, uploaded and read back unchanged.
 
 **Removing without saving still downloads no attachments.** Those emails are cleaned first in every run, so they never wait for a daily limit. After them come the emails that free the most space for what they download.
 
@@ -88,7 +89,7 @@ There is no before and after comparison: at 2 MP a photo is still about as large
 **Only what can be shrunk simply and reliably is touched.** Others were considered: a TIFF can hold many pages, and its photo information can't be copied reliably; most PNGs are screenshots, whose text JPEG blurs. A format is one entry in a table, with a function that reads it, so another can be added without changing the rest. PNG would be next, if the owner's mailbox shows that it matters (see "What is recorded").
 
 - **The app goes by what a file contains, not its label,** because older mail programs mislabel photos. iPhone photos are JPEGs with a second, hidden picture (MPO). Pillow calls those animated, so they need their own check.
-- **Photos with a short video hidden inside** (motion photos, from some Android phones) become ordinary photos. The app says so where they are labelled as such. A video sent as a file of its own is never touched.
+- **Photos with a short video hidden inside** (motion photos, from some Android phones) become ordinary photos. The settings say so. A video sent as a file of its own is never touched.
 
 Downsize is offered only for emails with a JPEG or HEIC over 300 KB, by the index. Below that there is little to gain, and it keeps out emails whose only picture is a signature logo.
 
@@ -117,7 +118,7 @@ For the builder: copy a fixed list of blocks and drop the rest, such as the inde
 ### In the email
 
 - Each picture stays in its part, inline or attached as before, with the same content ID, so pictures shown in the text still show there. Its name changes only if its type does: `beach.heic` becomes `beach.jpg`.
-- Every other file has the same contents. Unless the email was fetched whole, the file is encoded again, so its lines may be broken in other places.
+- Every other file is as it was, byte for byte.
 - The note: "[Pictures made smaller: beach.jpg (3.2 MB to 310 KB)]".
 
 ### Afterwards
@@ -218,7 +219,7 @@ Questions it has to be able to answer:
 
 - **The rebuilder** is given the parts being kept and a new picture for each one made smaller. It still works on bytes only and knows nothing about Gmail. The email's structure still comes from the same small IMAP request as now, and what the person saw is still compared with what Gmail describes.
 - **Shrinking a picture** is its own module: bytes and settings in, JPEG bytes or nothing out.
-- **The finished copy is kept in a private file until its email is done.** Stage 4 rebuilds the copy after an interruption, which costs nothing when it's a few KB. Here that would download the files again. Every email uses this, so there is one way through the steps. It is on the disk before the record says that the copy is about to be added. If the file is missing after an interruption, the app looks for the copy in Gmail as now; if there is none, the email starts again from the beginning, and a copy that can't be compared is moved to Trash.
+- **The downloaded email is kept in a private file until it is done,** and its copy is built from that again whenever it's needed, always the same. So an interruption doesn't download anything twice, and the files are still there to save again if a saved one goes missing. Emails that download nothing are rebuilt as in stage 4.
 - **Saving** is its own module: it is given files, a folder and a date, and returns where they went. A run and the preview both use it.
 - **Usage** in `gmail.py` counts downloads beside units and uploads.
 - **Records:** each cleaned email gains what was done to it (removed or downsized), each file's size before and after, and where it was saved. Each run gains its settings, so that changing them affects only the next one. "What is recorded" says what else is kept.
@@ -242,7 +243,7 @@ Questions it has to be able to answer:
 
 Asked for separately before it runs. About 15 emails, under 300 MB down and 50 MB up, and under 5,000 units.
 
-1. Downsize emails with JPEG and HEIC photos, inline and attached, some beside a PNG, a PDF, a video, an attached email or a text file that isn't UTF-8. Compare each copy with its original, photo information included. This also shows how the API's part numbers relate to IMAP's.
+1. Downsize emails with JPEG and HEIC photos, inline and attached, some beside a PNG, a PDF, a video, an attached email or a text file that isn't UTF-8. Compare each copy with its original, photo information included.
 2. Remove files with saving on, and compare the saved files with what was sent.
 3. Undo some of both.
 4. Look at the results in Gmail on the web and on a phone.

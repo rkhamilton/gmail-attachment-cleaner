@@ -1,8 +1,8 @@
-"""Building the copy of an email without its attachments, from only the parts it keeps.
+"""Building the copy of an email without its attachments, or with smaller pictures, from the parts it keeps.
 
-Works on bytes and never touches Gmail. The attachments are never needed: only their names and sizes, for
-the note. Everything kept goes into the copy exactly as Gmail stores it, apart from the text the note is
-added to.
+Works on bytes and never touches Gmail. What is removed is never needed: only its name and size, for the
+note. Everything kept goes into the copy exactly as Gmail stores it, apart from the text the note is added
+to.
 """
 
 import base64
@@ -42,16 +42,28 @@ class CannotRebuild(Exception):
 
 
 @dataclass(frozen=True)
-class Removed:
+class Changed:
+    """A file that was removed or made smaller, by the name it has afterwards."""
+
+    part: str
     name: str
     size: int
+    new_size: int | None = None  # None if it was removed
 
 
 @dataclass(frozen=True)
 class Built:
     raw: bytes
-    removed: list[Removed]
+    files: list[Changed]
     text: str  # what the email says now, as plain text
+
+
+@dataclass(frozen=True)
+class Smaller:
+    """A picture made smaller, as a JPEG."""
+
+    data: bytes
+    was: int  # bytes
 
 
 def sections(outline: Outline) -> list[Section]:
@@ -64,28 +76,104 @@ def sections(outline: Outline) -> list[Section]:
     return needed
 
 
-def without_attachments(outline: Outline, parts: dict[Section, bytes], mark: str) -> Built:
-    """The message without its attachments, with a note of what was removed. `mark` goes in its header."""
+def split(raw: bytes) -> dict[Section, bytes]:
+    """A whole email's parts under IMAP's names for them, each exactly as it is stored."""
+    header, body = _halves(raw)
+    parts = {HEADER: header}
+    _divide(header, body, "", parts)
+    return parts
+
+
+def _halves(part: bytes) -> tuple[bytes, bytes]:
+    """A part's header, with the empty line after it, and its body."""
+    end = re.search(rb"(?:\A|\r?\n)\r?\n", part)
+    return (part[: end.end()], part[end.end() :]) if end else (part, b"")
+
+
+def _divide(header: bytes, body: bytes, section: str, parts: dict[Section, bytes]) -> None:
+    described = _parsed(header)
+    boundary = described.get_boundary() if described.get_content_maintype() == "multipart" else None
+    if not boundary:
+        parts[Section(section or "1")] = body
+        return
+    name = re.escape(boundary.encode("ascii", "surrogateescape"))
+    # The line ending before a boundary belongs to it. The one after is left for the next to use.
+    edges = list(re.finditer(rb"(?:\A|\r?\n)--" + name + rb"(--)?[ \t]*(?=\r?\n|\Z)", body))
+    for number, edge in enumerate(edges, 1):
+        if edge[1]:
+            break
+        following = edges[number] if number < len(edges) else None
+        piece = body[edge.end() : following.start() if following else len(body)]
+        child = f"{section}.{number}" if section else str(number)
+        parts[Section(f"{child}.MIME")], inside = _halves(re.sub(rb"\A\r?\n", b"", piece))
+        _divide(parts[Section(f"{child}.MIME")], inside, child, parts)
+
+
+def agrees(outline: Outline, parts: dict[Section, bytes]) -> bool:
+    """Whether a whole email, once split, has exactly the parts that Gmail describes."""
+    files = {s.part for s in parts if s != HEADER and not s.part.endswith(".MIME")}
+    pieces = {s.part.removesuffix(".MIME") for s in parts if s.part.endswith(".MIME")}
+    described = {part.part for part in [*outline.attachments, *outline.text_parts]}
+    return files == described and pieces - files == {group for group in outline.groups if group}
+
+
+def without_attachments(
+    outline: Outline, parts: dict[Section, bytes], mark: str, saved: bool = False
+) -> Built:
+    """The message without its attachments, with a note of what was removed. `mark` goes in its header.
+
+    `saved` if the files are on the person's computer, which the note then says.
+    """
+    _check(outline)
+    if any(section not in parts for section in sections(outline)):
+        raise CannotRebuild("unreadable")
+    heading = "Attachments removed, after saving them to a computer:" if saved else "Attachments removed:"
+    return _Builder(outline, parts, heading).build(mark)
+
+
+def with_smaller(
+    outline: Outline, parts: dict[Section, bytes], smaller: dict[str, Smaller], mark: str
+) -> Built:
+    """The message with some of its pictures replaced, by part number. Needs every part of it."""
+    _check(outline)
+    if "" not in outline.groups or not smaller or not agrees(outline, parts):
+        raise CannotRebuild("unreadable")
+    return _Builder(outline, parts, "Pictures made smaller:", smaller).build(mark)
+
+
+def _check(outline: Outline) -> None:
     if not outline.attachments:
         raise CannotRebuild("nothing")
     signed = {"signed", "encrypted"} & set(outline.groups.values())
     if signed or any(a.content_type in SIGNATURES for a in outline.attachments):
         raise CannotRebuild("signed")
-    if any(section not in parts for section in sections(outline)):
-        raise CannotRebuild("unreadable")
-    return _Builder(outline, parts).build(mark)
 
 
 class _Builder:
-    def __init__(self, outline: Outline, parts: dict[Section, bytes]):
+    def __init__(
+        self,
+        outline: Outline,
+        parts: dict[Section, bytes],
+        heading: str,
+        smaller: dict[str, Smaller] | None = None,  # None to remove every file
+    ):
         self.outline = outline
         self.parts = parts
+        self.heading = heading
+        self.smaller = smaller or {}
         self.texts = {text.part: text for text in outline.text_parts}
-        self.removed = [Removed(a.name or f"unnamed {a.content_type}", a.size) for a in outline.attachments]
-        self.pictures = {
-            outline.content_ids[a.part]: removed.name
-            for a, removed in zip(outline.attachments, self.removed, strict=True)
-            if a.part in outline.content_ids
+        self.files = {a.part: a for a in outline.attachments} if smaller else {}  # those kept
+        names = {a.part: a.name or f"unnamed {a.content_type}" for a in outline.attachments}
+        if smaller:
+            self.changed = [
+                Changed(part, _as_jpg(names[part]), new.was, len(new.data)) for part, new in smaller.items()
+            ]
+        else:
+            self.changed = [Changed(a.part, names[a.part], a.size) for a in outline.attachments]
+        self.pictures = {  # those no longer there to show in the text
+            content_id: names[part]
+            for part, content_id in outline.content_ids.items()
+            if part in names and not smaller
         }
         self.decoded = {
             text.part: _decoded(parts.get(Section(text.part), b""), text.encoding)
@@ -97,23 +185,25 @@ class _Builder:
         self.edited: dict[str, bytes] = {}  # the text parts changed, decoded
 
     def build(self, mark: str) -> Built:
-        header = _lines(self.parts[HEADER])
+        # An email the app made smaller before has a marker already.
+        header = [line for line in _lines(self.parts[HEADER]) if _name(line) != MARKER.lower().encode()]
         marker = f"{MARKER}: {mark}\r\n".encode()
-        body = self._group("") if "" in self.outline.groups and self.outline.text_parts else None
+        kept = self.outline.text_parts or self.files
+        body = self._group("") if "" in self.outline.groups and kept else None
         if body is not None:
-            return Built(b"".join(header) + marker + b"\r\n" + body, self.removed, self._reads())
+            return Built(b"".join(header) + marker + b"\r\n" + body, self.changed, self._reads())
         # Nothing is left but the note, as when the whole message was one file.
         kept = [line for line in header if _name(line) not in _CONTENT_HEADERS]
         if not any(_name(line) == b"mime-version" for line in kept):
             marker += b"MIME-Version: 1.0\r\n"
         note = self._plain_note()
         raw = b"".join(kept) + marker + _PLAIN + b"\r\n" + _base64(note.encode())
-        return Built(raw, self.removed, note.strip().replace("\r\n", "\n"))
+        return Built(raw, self.changed, note.strip().replace("\r\n", "\n"))
 
     # The message's parts
 
     def _children(self, group: str) -> list[str]:
-        parts = [*(g for g in self.outline.groups if g), *self.texts]
+        parts = [*(g for g in self.outline.groups if g), *self.texts, *self.files]
         inside = [part for part in parts if part.rpartition(".")[0] == group]
         return sorted(inside, key=lambda part: int(part.rpartition(".")[2]))
 
@@ -123,6 +213,8 @@ class _Builder:
         for part in self._children(group):
             if part in self.texts:
                 pieces.append(self._text(self.texts[part]))
+            elif part in self.files:
+                pieces.append(self._file(part))
             elif (body := self._group(part)) is not None:
                 pieces.append(b"".join(_lines(self.parts[Section(f"{part}.MIME")])) + b"\r\n" + body)
         if not pieces:
@@ -167,6 +259,29 @@ class _Builder:
         lines = _lines(described.as_bytes(policy=_PARSE))
         return b"".join(lines) + b"\r\n" + _base64(data)
 
+    def _file(self, part: str) -> bytes:
+        """A file, header and all: untouched, unless it is a picture made smaller."""
+        header, stored = self.parts[Section(f"{part}.MIME")], self.parts[Section(part)]
+        new = self.smaller.get(part)
+        if new is None:
+            return b"".join(_lines(header)) + b"\r\n" + stored
+        described = _parsed(header)
+        if self.files[part].content_type in ("image/heic", "image/heif"):
+            described.set_type("image/jpeg")
+            del described["MIME-Version"]  # set_type adds it
+        old = self.files[part].name
+        if (name := _as_jpg(old)) != old:
+            for field, value in (("Content-Type", "name"), ("Content-Disposition", "filename")):
+                if described.get_param(value, header=field) is not None:
+                    charset = None if name.isascii() else "utf-8"
+                    described.set_param(value, name, header=field, charset=charset)
+        if described.get_param("size", header="Content-Disposition") is not None:
+            described.set_param("size", str(len(new.data)), header="Content-Disposition")
+        for gone in ("Content-Transfer-Encoding", "Content-MD5", "Content-Length"):
+            del described[gone]
+        described["Content-Transfer-Encoding"] = "base64"
+        return b"".join(_lines(described.as_bytes(policy=_PARSE))) + b"\r\n" + _base64(new.data)
+
     # The note
 
     def _where_the_note_goes(self) -> set[str]:
@@ -187,13 +302,13 @@ class _Builder:
         return set(versions.values())
 
     def _plain_note(self, after: str = "") -> str:
-        lines = [f"{r.name} ({size_text(r.size)})" for r in self.removed]
+        lines = [f"{c.name} ({_sizes(c)})" for c in self.changed]
         space = "" if not after else "\r\n" if after.endswith("\n") else "\r\n\r\n"
-        return space + "[" + "\r\n".join(["Attachments removed:", *lines]) + "]\r\n"
+        return space + "[" + "\r\n".join([self.heading, *lines]) + "]\r\n"
 
     def _html_note(self) -> str:
-        lines = "".join(f"<br>{_escape(r.name)} ({size_text(r.size)})" for r in self.removed)
-        return f'<div style="margin-top:16px;color:#555">[Attachments removed:{lines}]</div>'
+        lines = "".join(f"<br>{_escape(c.name)} ({_sizes(c)})" for c in self.changed)
+        return f'<div style="margin-top:16px;color:#555">[{self.heading}{lines}]</div>'
 
     def _reads(self) -> str:
         """What the message says, from its plain version if it has one."""
@@ -228,6 +343,15 @@ def _decoded(stored: bytes, encoding: str) -> bytes | None:
                 return None
         case _:
             return None
+
+
+def _as_jpg(name: str) -> str:
+    return re.sub(r"\.hei[cf]$", ".jpg", name, flags=re.I)
+
+
+def _sizes(file: Changed) -> str:
+    was = size_text(file.size)
+    return was if file.new_size is None else f"{was} to {size_text(file.new_size)}"
 
 
 def size_text(size: int) -> str:

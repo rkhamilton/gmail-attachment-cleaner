@@ -1,0 +1,97 @@
+"""Saving emails' files to a folder on the computer."""
+
+import errno
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from gmail_attachment_cleaner import saving
+from gmail_attachment_cleaner.options import Options
+from gmail_attachment_cleaner.saving import DiskProblem, check_room, save
+
+NOON = datetime(2019, 3, 14, 12, tzinfo=UTC)
+
+
+@pytest.fixture
+def options(tmp_path):
+    return Options(save=True, folder=str(tmp_path))
+
+
+def put(options, name="dog.jpg", data=b"dog", sender="Mom", sent=False) -> str:
+    return str(save(options, sender, sent, NOON, name, data).relative_to(options.save_folder()))
+
+
+def test_a_file_goes_in_its_senders_folder_with_the_date_first(options):
+    assert put(options) == str(Path("Mom", "2019-03-14 dog.jpg"))
+    saved = options.save_folder() / "Mom" / "2019-03-14 dog.jpg"
+    assert saved.read_bytes() == b"dog"
+    assert saved.stat().st_mtime == NOON.timestamp()
+
+
+def test_files_the_person_sent_go_together(options):
+    assert put(options, sender="Me Myself", sent=True) == str(Path("Sent by me", "2019-03-14 dog.jpg"))
+
+
+@pytest.mark.parametrize(
+    ("sender", "folder"),
+    [("../../etc", ".._.._etc"), ("A/C Repairs", "A_C Repairs"), ("", "Unknown sender"), ("CON", "_CON")],
+)
+def test_no_sender_can_choose_another_folder(options, sender, folder):
+    path = Path(put(options, sender=sender))
+    assert len(path.parts) == 2
+    assert path.parts[0].strip("._") == folder.strip("._")
+
+
+def test_another_file_of_the_same_name_is_numbered_and_never_replaced(options):
+    names = [put(options, data=data) for data in (b"one", b"two", b"three")]
+    assert [Path(name).name for name in names] == [
+        "2019-03-14 dog.jpg",
+        "2019-03-14 dog (2).jpg",
+        "2019-03-14 dog (3).jpg",
+    ]
+    assert (options.save_folder() / names[0]).read_bytes() == b"one"
+
+
+def test_the_same_file_is_saved_once_for_a_sender(options):
+    assert put(options) == put(options, name="dog again.jpg")
+    assert put(options, sender="Dad") != put(options)
+
+
+def test_a_folder_that_went_away_is_not_made_again(tmp_path):
+    gone = Options(folder=str(tmp_path / "Drive"))
+    for attempt in (lambda: put(gone), lambda: check_room(gone, 1)):
+        with pytest.raises(DiskProblem) as problem:
+            attempt()
+        assert problem.value.why == "folder_gone"
+    assert not (tmp_path / "Drive").exists()
+
+
+def test_a_disk_that_fills_up_leaves_nothing_behind(options, monkeypatch):
+    def full(descriptor):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", full)
+    with pytest.raises(DiskProblem) as problem:
+        put(options)
+    assert problem.value.why == "disk_full"
+    assert [p for p in options.save_folder().rglob("*") if p.is_file()] == []
+
+
+def test_a_file_that_reads_back_differently_is_not_taken_for_saved(options, monkeypatch):
+    real = Path.read_bytes
+    monkeypatch.setattr(Path, "read_bytes", lambda path: real(path)[:-1])
+    with pytest.raises(DiskProblem):
+        put(options)
+
+
+def test_room_is_looked_for_where_the_folder_will_be(tmp_path, monkeypatch):
+    asked = []
+    usage = type("Usage", (), {"free": saving.SPARE + 10})
+    monkeypatch.setattr(saving.shutil, "disk_usage", lambda path: asked.append(path) or usage)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    check_room(Options(), 10)  # the usual folder isn't there until it's needed
+    assert asked == [tmp_path]
+    with pytest.raises(DiskProblem):
+        check_room(Options(), 11)

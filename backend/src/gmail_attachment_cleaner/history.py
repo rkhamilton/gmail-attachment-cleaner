@@ -4,12 +4,14 @@ import json
 from datetime import datetime
 
 from pydantic import BaseModel
-from sqlalchemy import Engine, case, func, select
+from sqlalchemy import Engine, and_, case, func, select
 from sqlalchemy.orm import Session
 
+from .copies import Action
 from .database import Cleaned, Run
 from .marks import Reason
-from .runner import IN_PROGRESS, KEPT_IN_TRASH, End, State
+from .options import Options
+from .runner import IN_PROGRESS, KEPT_IN_TRASH, End, State, changed_since
 
 MOST_EMAILS = 100  # in one request
 _FREED = Cleaned.size - Cleaned.copy_size
@@ -29,21 +31,26 @@ class PastRun(BaseModel):
     seconds: int | None  # how long it took, unless it was cut short by the app closing
     cleaned: int  # emails, whatever happened to their originals since
     failed: int
-    in_trash: int  # emails whose originals are still in Trash, so they can be undone
+    kept: int  # left as they were, because none of their pictures came out smaller
+    in_trash: int  # emails whose originals are still in Trash
+    can_undo: int  # of those, the ones that weren't cleaned again since: the latest is undone first
     undone: int
     size: int  # bytes freed, or that will be, without what was undone
     waiting: int  # bytes of those that will be, once the originals leave Trash
     freed_by: datetime | None  # about when Gmail deletes the last of the originals still in Trash
+    saved_in: str | None  # the folder its files were saved in, if they were
 
 
 class File(BaseModel):
     name: str
     size: int
+    new_size: int | None  # None if it was removed
 
 
 class PastEmail(BaseModel):
     id: int
     state: State
+    action: Action
     reason: Reason | None
     thread_id: str
     date: datetime
@@ -53,6 +60,8 @@ class PastEmail(BaseModel):
     files: list[File]
     size: int  # freed
     undo_until: datetime | None  # about when Gmail deletes the original, if it's in Trash
+    cleaned_again: bool  # since, and that has to be undone before this
+    saved: bool  # its files are on the computer
 
 
 class PastEmails(BaseModel):
@@ -79,20 +88,23 @@ def savings(engine: Engine) -> Savings:
 
 def runs(engine: Engine) -> list[PastRun]:
     """Every run, newest first."""
+    counts = {
+        "cleaned": _count("cleaned", "freed", "undone", "restored"),
+        "failed": _count("failed"),
+        "kept": _count("kept"),
+        "in_trash": _count("cleaned"),
+        "can_undo": func.count(case((and_(Cleaned.state == "cleaned", ~changed_since()), 1))),
+        "undone": _count("undone", "restored"),
+        "size": _size("cleaned", "freed"),
+        "waiting": _size("cleaned"),
+    }
     with Session(engine) as session:
         found = session.execute(
             select(
-                Run.id,
-                Run.started_at,
-                Run.ended,
-                Run.finished_at,
-                _count("cleaned", "freed", "undone", "restored"),
-                _count("failed"),
-                _count("cleaned"),
-                _count("undone", "restored"),
-                _size("cleaned", "freed"),
-                _size("cleaned"),
+                Run,
                 func.max(case((Cleaned.state == "cleaned", Cleaned.cleaned_at))),
+                func.count(Cleaned.saved),
+                *counts.values(),
             )
             .outerjoin(Cleaned, Cleaned.run_id == Run.id)
             .group_by(Run.id)
@@ -100,19 +112,15 @@ def runs(engine: Engine) -> list[PastRun]:
         ).all()
     return [
         PastRun(
-            id=run_id,
-            started_at=started,
-            ended=ended,
-            seconds=seconds(started, finished, ended),
-            cleaned=cleaned,
-            failed=failed,
-            in_trash=in_trash,
-            undone=undone,
-            size=size,
-            waiting=waiting,
+            id=run.id,
+            started_at=run.started_at,
+            ended=run.ended,
+            seconds=seconds(run.started_at, run.finished_at, run.ended),
             freed_by=last and last + KEPT_IN_TRASH,
+            saved_in=str(Options.model_validate_json(run.options).save_folder()) if saved else None,
+            **dict(zip(counts, counted, strict=True)),
         )
-        for run_id, started, ended, finished, cleaned, failed, in_trash, undone, size, waiting, last in found
+        for run, last, saved, *counted in found
     ]
 
 
@@ -126,27 +134,34 @@ def seconds(started: datetime, finished: datetime | None, ended: End | None) -> 
 def emails(engine: Engine, run_id: int, offset: int) -> PastEmails:
     """A run's emails, in the order they were cleaned, failures first."""
     with Session(engine) as session:
-        found = session.scalars(
-            select(Cleaned)
+        found = session.execute(
+            select(Cleaned, changed_since())
             .where(Cleaned.run_id == run_id, Cleaned.state.not_in(IN_PROGRESS))
             .order_by(Cleaned.state != "failed", Cleaned.id)
             .offset(offset)
             .limit(MOST_EMAILS + 1)
         ).all()
-        return PastEmails(emails=[_email(row) for row in found[:MOST_EMAILS]], more=len(found) > MOST_EMAILS)
+        listed = [_email(row, again) for row, again in found[:MOST_EMAILS]]
+        return PastEmails(emails=listed, more=len(found) > MOST_EMAILS)
 
 
-def _email(row: Cleaned) -> PastEmail:
+def _email(row: Cleaned, cleaned_again: bool) -> PastEmail:
     return PastEmail(
         id=row.id,
         state=row.state,
-        reason=row.reason if row.state in ("failed", "cleaned", "freed") else None,
+        action=row.action,
+        reason=row.reason if row.state in ("failed", "kept", "cleaned", "freed") else None,
         thread_id=row.thread_id,
         date=row.date,
         sender_name=row.sender_name,
         sender_address=row.sender_address,
         subject=row.subject,
-        files=[File(name=name, size=size) for name, size in json.loads(row.files)],
-        size=row.size - row.copy_size if row.state != "failed" else 0,
+        files=[
+            File(name=name, size=size, new_size=new[0] if new else None)
+            for name, size, *new in json.loads(row.files)
+        ],
+        size=row.size - row.copy_size if row.state not in ("failed", "kept") else 0,
         undo_until=row.cleaned_at + KEPT_IN_TRASH if row.state == "cleaned" else None,
+        cleaned_again=cleaned_again,
+        saved=bool(row.saved),
     )

@@ -30,6 +30,9 @@ export type PastRun = Schemas["PastRun"];
 export type PastEmail = Schemas["PastEmail"];
 export type Marked = Schemas["Marked"];
 export type Queue = Schemas["Queue"];
+export type Options = NonNullable<AppState["options"]>;
+export type NewOptions = Schemas["NewOptions"];
+export type CarryOn = Schemas["CarryOn"];
 export type Review = Schemas["Review"];
 export type Count = Schemas["Count"];
 export type Facets = Schemas["Facets"];
@@ -118,15 +121,21 @@ export const retrySignIn = () => post("/api/sign-in/retry");
 export const signOut = () => post("/api/sign-out");
 export const checkForNewEmails = () => post("/api/scan");
 
-/** A request the server refused, with when Gmail can be read again if the app is paused. */
+/** A request the server refused: why, and when Gmail can be read again if the app is paused. */
 export class RequestFailed extends Error {
   readonly status: number;
   readonly retryAt: string | null;
+  readonly detail: string | null;
 
-  constructor(status: number, retryAt: string | null = null) {
+  constructor(
+    status: number,
+    retryAt: string | null = null,
+    detail: string | null = null,
+  ) {
     super(`Request failed: ${status}`);
     this.status = status;
     this.retryAt = retryAt;
+    this.detail = detail;
   }
 }
 
@@ -143,15 +152,15 @@ async function send<T>(
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
-    let retryAt: string | null = null;
-    try {
-      retryAt =
-        ((await response.json()) as { retry_at?: string | null }).retry_at ??
-        null;
-    } catch {
-      // No details.
-    }
-    throw new RequestFailed(response.status, retryAt);
+    const problem = (await response.json().catch(() => ({}))) as {
+      retry_at?: string | null;
+      detail?: unknown;
+    };
+    throw new RequestFailed(
+      response.status,
+      problem.retry_at ?? null,
+      typeof problem.detail === "string" ? problem.detail : null,
+    );
   }
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
@@ -186,6 +195,14 @@ export const undoMark = (mark: number) =>
 export const getResult = (messageId: string) =>
   send<Schemas["Result"]>("GET", `/api/messages/${messageId}/result`);
 export const runQueue = () => send<void>("POST", "/api/runs");
+/** Clean what an earlier run left when the app had downloaded enough for a day. */
+export const carryOn = () => send<void>("POST", "/api/runs/carry-on");
+export const dontCarryOn = () => send<void>("DELETE", "/api/runs/carry-on");
+export const saveOptions = (changes: NewOptions) =>
+  send<void>("PATCH", "/api/options", changes);
+/** Open the computer's own window for choosing a folder, and wait until the person has. */
+export const chooseFolder = () => send<void>("POST", "/api/options/folder");
+export const openFolder = () => send<void>("POST", "/api/options/folder/open");
 export const stopRun = () => send<void>("POST", "/api/runs/stop");
 export const runSeen = () => send<void>("POST", "/api/runs/seen");
 export const getRuns = () => send<PastRun[]>("GET", "/api/runs");
@@ -232,6 +249,10 @@ export const getMessageText = (messageId: string) =>
 
 export const openInApp = (attachmentId: number) =>
   send<void>("POST", `/api/attachments/${attachmentId}/open`);
+
+/** Save a file, as it was attached, in the folder for saved files. */
+export const saveAttachment = (attachmentId: number) =>
+  send<Schemas["SavedFile"]>("POST", `/api/attachments/${attachmentId}/save`);
 
 /** Gmail on the web, showing the conversation, in the signed-in account. */
 export function gmailLink(account: string, threadId: string): string {

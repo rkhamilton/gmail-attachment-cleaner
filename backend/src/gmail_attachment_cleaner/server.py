@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -45,6 +46,7 @@ from .marks import CantUndo, Choice, Marked, Reason
 from .previews import Preview, Window
 from .reader import OpenFailed, Paused, ReaderClosed
 from .runner import CantRun
+from .saving import DiskProblem
 
 COOKIE = "gac_session"
 KEEP_ALIVE = 25  # seconds between keep-alive comments on the event stream
@@ -153,6 +155,19 @@ class ViewName(BaseModel):
 class NewMark(BaseModel):
     ids: list[str]
     status: Choice
+
+
+class NewOptions(BaseModel):
+    """Those to change. The others stay as they are."""
+
+    megapixels: Literal[1, 2, 4] | None = None
+    quality: int | None = Field(None, ge=50, le=95)
+    save: bool | None = None
+
+
+class SavedFile(BaseModel):
+    name: str
+    folder: str  # the sender's, in the folder for saved files
 
 
 class MessageText(BaseModel):
@@ -339,9 +354,34 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
         except Failure as failure:
             return Result(problem=failure.reason)
 
-    @app.post("/api/runs", status_code=204, responses={409: {"model": Problem}})
+    @app.patch("/api/options", status_code=204)
+    def choose_options(options: NewOptions) -> None:
+        """How small pictures become, and whether files are saved first, from the next run on."""
+        core.choose_options(**options.model_dump(exclude_none=True))
+
+    @app.post("/api/options/folder", status_code=204)
+    def choose_folder() -> None:
+        """Open the computer's own window for choosing the folder to save files in, and wait for it."""
+        core.choose_folder()
+
+    @app.post("/api/options/folder/open", status_code=204, responses={507: {"model": Problem}})
+    def open_folder() -> None:
+        core.open_folder()
+
+    @app.post("/api/runs", status_code=204, responses={409: {"model": Problem}, 507: {"model": Problem}})
     def run_queue() -> None:
         core.run_queue()
+
+    @app.post(
+        "/api/runs/carry-on", status_code=204, responses={409: {"model": Problem}, 507: {"model": Problem}}
+    )
+    def carry_on() -> None:
+        """Clean what an earlier run left when it had downloaded or uploaded enough for a day."""
+        core.account().runner.carry_on_now()
+
+    @app.delete("/api/runs/carry-on", status_code=204)
+    def dont_carry_on() -> None:
+        core.account().runner.dont_carry_on()
 
     @app.post("/api/runs/stop", status_code=204)
     def stop_run() -> None:
@@ -397,6 +437,14 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
     def open_attachment(attachment_id: int) -> None:
         core.account().files.open_in_app(attachment_id)
 
+    @app.post(
+        "/api/attachments/{attachment_id}/save",
+        responses={404: {"model": Problem}, 507: {"model": Problem}},
+    )
+    def save_attachment(attachment_id: int) -> SavedFile:
+        path = core.save_file(attachment_id)
+        return SavedFile(name=path.name, folder=path.parent.name)
+
     @app.get("/api/messages/{message_id}/text")
     def message_text(message_id: str) -> MessageText:
         return MessageText(text=core.account().files.message_text(message_id))
@@ -412,6 +460,10 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
     @app.exception_handler(CantRun)
     def cant_run(_request, _error) -> JSONResponse:
         return JSONResponse({"detail": "Nothing to do, or something is running already"}, status_code=409)
+
+    @app.exception_handler(DiskProblem)
+    def disk_problem(_request, error: DiskProblem) -> JSONResponse:
+        return JSONResponse({"detail": error.why}, status_code=507)
 
     @app.exception_handler(CantUndo)
     def cant_undo(_request, _error) -> JSONResponse:

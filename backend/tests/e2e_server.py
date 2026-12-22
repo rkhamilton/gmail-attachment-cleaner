@@ -11,6 +11,7 @@ received and sent, with pictures that carry camera previews.
 import argparse
 import base64
 import json
+import os
 import random
 import tempfile
 import time
@@ -59,7 +60,7 @@ def stored(data: bytes) -> bytes:
 def mailbox(count: int) -> FakeGmail:
     """A varied mailbox. The same few pictures are shared, so it stays small in memory."""
     rng = random.Random(7)
-    pictures = [stored(photo(1200, 900, preview=True)) for _ in range(3)] + [stored(jpeg(300, 200))]
+    pictures = [stored(photo(2400, 1800, preview=True)) for _ in range(3)] + [stored(jpeg(300, 200))]
     messages: list[MessageDetails] = []
     contents: dict[int, dict[str, bytes]] = {}
     start = datetime(2012, 1, 1, tzinfo=UTC)
@@ -125,6 +126,7 @@ def main() -> None:
     args = parser.parse_args()
 
     storage = Storage(Path(tempfile.mkdtemp(prefix="gac-e2e-")))
+    os.environ["HOME"] = os.environ["USERPROFILE"] = str(storage.root / "home")  # where files are saved
     if args.signed_in:
         gmail = mailbox(3000)
         gmail.on_request = lambda name, request: time.sleep(0.15)  # slow enough to see progress

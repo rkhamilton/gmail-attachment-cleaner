@@ -122,26 +122,36 @@ def text_start(data: bytes, subtype: str, charset: str, encoding: str, complete:
 
 # Thumbnails
 
+PICTURE_DATA = 0xDA  # the marker in a JPEG where the picture itself begins
+
 
 def embedded_preview(start: bytes) -> tuple[bytes, int] | None:
     """The small preview a camera put in a JPEG's EXIF data, and the picture's orientation (EXIF 1–8).
 
     Only the start of the file is needed: the EXIF data comes before the picture itself.
     """
-    for marker, segment in _segments(start):
+    for marker, segment in segments(start):
         if marker == 0xE1 and segment.startswith(b"Exif\x00\x00"):
             return _exif_preview(segment[6:])
     return None
 
 
-def _segments(jpeg: bytes) -> Iterator[tuple[int, bytes]]:
-    """The marker and contents of each block of a JPEG before the picture data. The last may be cut short."""
+def segments(jpeg: bytes) -> Iterator[tuple[int, bytes]]:
+    """The marker and contents of each block of a JPEG before the picture data. The last may be cut short.
+
+    If the picture data is reached, PICTURE_DATA comes last, without contents.
+    """
     if not jpeg.startswith(b"\xff\xd8"):
         return
     position = 2
     while position + 4 <= len(jpeg) and jpeg[position] == 0xFF:
         marker = jpeg[position + 1]
-        if marker in (0xD9, 0xDA):  # end of image, or the picture data begins
+        if marker == 0xFF:  # the standard allows any number of these before a block
+            position += 1
+            continue
+        if marker == PICTURE_DATA:
+            yield marker, b""
+        if marker in (0xD9, PICTURE_DATA):  # 0xD9 is the end of the file
             return
         (length,) = struct.unpack(">H", jpeg[position + 2 : position + 4])
         yield marker, jpeg[position + 4 : position + 2 + length]
@@ -229,7 +239,7 @@ _INFO_KEYS = [("exif", "exif"), ("xmp", "xmp"), ("icc", "icc_profile"), ("commen
 def _look_at_jpeg(data: bytes) -> Look:
     width = height = mode = None
     holds = set()
-    for marker, segment in _segments(data):
+    for marker, segment in segments(data):
         if marker in _JPEG_SIZES and len(segment) >= 6:
             height, width, colors = struct.unpack(">HHB", segment[1:6])
             mode = {1: "L", 3: "RGB", 4: "CMYK"}.get(colors)

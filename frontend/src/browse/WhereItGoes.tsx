@@ -12,7 +12,7 @@ export function WhereItGoes() {
           <strong>The email stays in its conversation</strong>
           <p>
             Same text, date and people. A short note lists the files that were
-            removed.
+            removed or made smaller.
           </p>
         </div>
       </div>

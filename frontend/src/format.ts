@@ -44,7 +44,7 @@ export function timeLeft(seconds: number): string {
   return `${time.charAt(0).toUpperCase()}${time.slice(1)} left.`;
 }
 
-/** "today at 3:14 pm", "yesterday at 9:02 am" or "on 14 December at 3:14 pm". */
+/** "today at 3:14 pm", "yesterday at 9:02 am", "tomorrow at 9:14 am" or "on 14 December at 3:14 pm". */
 export function when(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
   const time = date.toLocaleTimeString(undefined, {
@@ -54,6 +54,7 @@ export function when(iso: string, now: Date = new Date()): string {
   const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
   if (days === 0) return `today at ${time}`;
   if (days === 1) return `yesterday at ${time}`;
+  if (days === -1) return `tomorrow at ${time}`;
   const day = date.toLocaleDateString(undefined, {
     day: "numeric",
     month: "long",

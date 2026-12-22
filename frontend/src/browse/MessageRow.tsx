@@ -141,7 +141,9 @@ function Folded({
         remove: cleaning
           ? "Files will be removed next time you clean."
           : "Files will be removed when you clean.",
-        downsize: "Pictures will be made smaller when you clean.",
+        downsize: cleaning
+          ? "Pictures will be made smaller next time you clean."
+          : "Pictures will be made smaller when you clean.",
         keep: "Keeping the files.",
         failed: "Couldn't be cleaned.",
         unreviewed: "Not decided yet.",
@@ -188,8 +190,9 @@ function Whole({
   onMark: (status: Choice) => void;
 }) {
   const [whole, setWhole] = useState<WholeText>({ state: "closed" });
-  // In Ready to clean it is what the email will say once cleaned: the same text, with the note.
   const ready = store.view === "queue";
+  // For files to be removed it is what the email will say once cleaned: the same text, with the note.
+  const asResult = ready && row.status !== "downsize";
 
   const toggle = () => {
     if (whole.state === "shown" || whole.state === "loading") {
@@ -200,7 +203,7 @@ function Whole({
     // If the person hides it again before it arrives, it stays hidden.
     const show = (next: WholeText) =>
       setWhole((current) => (current.state === "loading" ? next : current));
-    if (ready) {
+    if (asResult) {
       getResult(row.id).then(
         ({ text, problem }) =>
           show(
@@ -259,7 +262,7 @@ function Whole({
             className="row-text"
             aria-expanded={open}
             aria-label={
-              ready
+              asResult
                 ? `See “${subject}” as it will be`
                 : `Read “${subject}” from ${who}`
             }
@@ -277,13 +280,14 @@ function Whole({
               ) : (
                 row.from_me && <span className="pill">Sent</span>
               )}
-              {store.filters.status === "all" &&
-                row.status !== "unreviewed" &&
-                store.view === "review" && (
-                  <span className="pill pill-chosen">
-                    {STATUS_NAMES[row.status]}
-                  </span>
-                )}
+              {(ready
+                ? row.status === "downsize"
+                : store.filters.status === "all" &&
+                  row.status !== "unreviewed") && (
+                <span className="pill pill-chosen">
+                  {STATUS_NAMES[row.status]}
+                </span>
+              )}
             </span>
             <span className="row-subject">{row.subject || "(no subject)"}</span>
             <Start row={row} />
@@ -343,7 +347,7 @@ function Whole({
       </div>
       {open && (
         <div className="row-whole" aria-live="polite">
-          {ready && whole.state !== "failed" && (
+          {asResult && whole.state !== "failed" && (
             <p className="small">
               What the email will look like after it's cleaned
             </p>

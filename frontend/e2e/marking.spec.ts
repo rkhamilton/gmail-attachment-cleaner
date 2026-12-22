@@ -267,6 +267,47 @@ test("clean, see it in Cleaned, and undo it", async ({ page }) => {
   await decided(page, 5);
 });
 
+test("make pictures smaller, saving the full-size ones first", async ({
+  page,
+}) => {
+  await openApp(page);
+  await goTo(page, /Choose emails/);
+  await page
+    .getByRole("button", { name: /^Make the pictures/ })
+    .first()
+    .click();
+  await goTo(page, /Ready to clean/);
+  await page.getByRole("radio", { name: "1 MP" }).click();
+  await expect(page.getByRole("radio", { name: "1 MP" })).toBeChecked();
+  await page.getByRole("checkbox", { name: /Save the files/ }).click();
+  await expect(page.getByText(/in a folder for each sender/)).toBeVisible();
+  await page.screenshot({ path: "test-results/options.png" });
+  await page.getByRole("button", { name: "Clean 1 email" }).click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Clean 1 email" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "1 email cleaned" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "See what was cleaned" }).click();
+  await page
+    .getByRole("button", { name: /^Emails cleaned/ })
+    .first()
+    .click();
+  await expect(
+    page.getByText(/Made smaller: .* to .*Saved to this computer$/),
+  ).toBeVisible();
+  await page.screenshot({ path: "test-results/downsized.png" });
+  await page
+    .getByRole("button", { name: /^Undo “/ })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "1 email put back" }),
+  ).toBeVisible();
+});
+
 test("on a narrow screen the list still scrolls by itself, with few rows in the page", async ({
   page,
 }) => {

@@ -5,7 +5,6 @@ import {
   Modal,
   ModalOverlay,
 } from "react-aria-components";
-import { OFFERED } from "./marks";
 import { WhereItGoes } from "./WhereItGoes";
 
 const SHORTCUTS: [string, string][] = [
@@ -17,9 +16,7 @@ const SHORTCUTS: [string, string][] = [
   ["Esc", "Close what's open, or clear the selection"],
   ["K", "Keep files"],
   ["R", "Remove files"],
-  ...(OFFERED.includes("downsize")
-    ? [["D", "Downsize"] as [string, string]]
-    : []),
+  ["D", "Downsize: make the pictures smaller"],
   ["U", "Not decided yet"],
   ["G", "Open in Gmail"],
   ["/", "Search"],
@@ -59,8 +56,8 @@ export function Help({
               ))}
             </dl>
             <p className="small">
-              K, R and U apply to every selected email, or to the current one if
-              none is selected.
+              K, R, D and U apply to every selected email, or to the current one
+              if none is selected.
             </p>
             <div className="dialog-actions">
               <Button onPress={() => onOpen(false)}>Close</Button>

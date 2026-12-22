@@ -284,6 +284,12 @@
   white-space: nowrap;
 }
 
+.preview-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .preview-foot > p {
   flex: 1;
 }

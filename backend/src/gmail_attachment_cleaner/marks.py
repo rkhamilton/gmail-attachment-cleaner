@@ -9,10 +9,12 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel
-from sqlalchemy import Engine, case, delete, func, insert, select
+from sqlalchemy import Engine, delete, func, insert, select
 from sqlalchemy.orm import Session
 
+from . import plan
 from .database import DRAFT, Attachment, Cleaned, Decision, Message, MessageLabel, among
+from .options import Options, SavedOptions
 from .rebuild import SIGNATURES
 
 type Mark = Literal["keep", "remove", "downsize"]
@@ -33,9 +35,10 @@ type Reason = Literal[
     "check",  # the copy didn't match
     "deleted",  # the person deleted one version of it before the app had finished
     "unexpected",
+    # Downsize left these alone, and they became Keep:
+    "small",  # its pictures are small already
+    "unshrinkable",  # its pictures couldn't be made smaller
 ]
-SHRINKABLE = ("picture", "video")  # kinds of attachment Downsize can do something with
-DOWNSIZE_READY = False  # Downsize isn't offered until stage 5 builds it
 
 
 class Queue(BaseModel):
@@ -44,6 +47,9 @@ class Queue(BaseModel):
     remove: int = 0  # emails
     downsize: int = 0
     frees: int = 0  # bytes; an estimate if any email is set to Downsize
+    download: int = 0  # bytes of files, about
+    seconds: int = 0  # about how long it takes, if that's within a day
+    days: int = 1  # how many it takes, at the most the app downloads and uploads in one
 
 
 class Review(BaseModel):
@@ -61,7 +67,7 @@ class Marked(BaseModel):
     drafts: int  # skipped: unfinished, so not the app's to change
     signed: int  # skipped: signed or encrypted, which a change would break
     running: int  # skipped: a run is cleaning them
-    nothing_to_downsize: int  # skipped: no pictures or videos
+    nothing_to_downsize: int  # skipped: no photos that are worth making smaller
     undo: int | None  # pass to Marks.undo; None if nothing changed
     queue: Queue
 
@@ -77,7 +83,7 @@ def possible_marks(draft: bool, attachments: list[Attachment]) -> list[Mark]:
     """The marks that can apply to an email."""
     if draft or is_signed(attachments):
         return ["keep"]
-    if DOWNSIZE_READY and any(a.kind in SHRINKABLE for a in attachments):
+    if any(a.shrinkable for a in attachments):
         return ["keep", "remove", "downsize"]
     return ["keep", "remove"]
 
@@ -86,51 +92,52 @@ def is_signed(attachments: list[Attachment]) -> bool:
     return any(a.content_type in SIGNATURES for a in attachments)
 
 
-def frees(status: Status, attachments: list[Attachment]) -> int | None:
-    """The space running the queue would free for one email. None if it isn't queued."""
+def frees(status: Status, attachments: list[Attachment], options: Options) -> int | None:
+    """The space running the queue would free for one email. None if it isn't queued. See plan.frees."""
     match status:
         case "remove":
             return sum(a.stored for a in attachments)
         case "downsize":
-            # Half of each picture, until downsizing has settings to estimate from. Videos count as
-            # nothing, because shrinking them will be off by default.
-            return sum(a.stored // 2 for a in attachments if a.kind == "picture")
+            return sum((a.size - options.smaller(a.size)) * 78 // 57 for a in attachments if a.shrinkable)
     return None
 
 
-_FREES = case(  # the same, in SQL, for one attachment
-    (Decision.status == "remove", Attachment.stored),
-    ((Decision.status == "downsize") & (Attachment.kind == "picture"), Attachment.stored // 2),
-    else_=0,
-)
-
-
-def review(engine: Engine, running: Iterable[str] = ()) -> Review:
+def review(engine: Engine, running: Iterable[str] = (), options: Options | None = None) -> Review:
     """Emails a run has already taken on aren't in the queue: they aren't work for the next one."""
-    status = case((among(Decision.message_id, running), "running"), else_=Decision.status)
     with Session(engine) as session:
         messages = session.scalar(select(func.count(func.distinct(Attachment.message_id))))
-        found = {
-            value: (count, size)
-            for value, count, size in session.execute(
-                # Joining the attachments leaves out decisions about emails no longer in the index.
-                select(status, func.count(func.distinct(Decision.message_id)), func.sum(_FREES))
-                .select_from(Decision)
-                .join(Attachment, Attachment.message_id == Decision.message_id)
-                .group_by(status)
-            )
-        }
+        # Looking at the attachments leaves out decisions about emails no longer in the index.
+        there = select(Attachment.message_id)
+        marked = session.scalar(
+            select(func.count()).select_from(Decision).where(Decision.message_id.in_(there))
+        )
+        # An email that was made smaller has a copy, which is kept, and may have been cleaned again since.
+        # However often it was changed, it was decided on once.
+        good = Cleaned.state.in_(("cleaned", "freed"))
+        copies = select(Cleaned.copy_id).where(good, Cleaned.copy_id.is_not(None))
+        kept_copies = session.scalar(
+            select(func.count())
+            .select_from(Decision)
+            .where(Decision.message_id.in_(there), Decision.message_id.in_(copies))
+        )
         cleaned = session.scalar(
             select(func.count(func.distinct(Cleaned.message_id))).where(
-                Cleaned.state.in_(("cleaned", "freed"))
+                good, Cleaned.message_id.not_in(copies)
             )
         )
-    marked = sum(count for count, _ in found.values())
-    remove, downsize = (found.get(mark, (0, 0)) for mark in QUEUED)
+    work = plan.queued(engine, options or SavedOptions(engine).get(), without=running)
+    downsize = sum(w.action == "downsize" for w in work)
     return Review(
-        reviewed=marked + cleaned,
+        reviewed=marked - kept_copies + cleaned,
         unreviewed=messages - marked,
-        queue=Queue(remove=remove[0], downsize=downsize[0], frees=remove[1] + downsize[1]),
+        queue=Queue(
+            remove=len(work) - downsize,
+            downsize=downsize,
+            frees=sum(w.frees for w in work),
+            download=sum(w.download for w in work if w.whole),
+            seconds=plan.seconds(work),
+            days=plan.days(work),
+        ),
     )
 
 
@@ -145,29 +152,25 @@ class Marks:
         # The latest mark's emails, with the status each had, when it was set and why (None: Unreviewed).
         self._before: dict[str, _Decided | None] = {}
         self.running: set[str] = set()  # emails a run is working through, which can't be marked
+        self.options = SavedOptions(engine)
 
-    def queued(self) -> list[str]:
-        """The emails to remove attachments from, biggest first."""
-        with Session(self.engine) as session:
-            return list(
-                session.scalars(
-                    select(Message.id)
-                    .join(Decision, Decision.message_id == Message.id)
-                    .where(Decision.status == "remove")
-                    .order_by(Message.size.desc(), Message.id)
-                )
-            )
+    def queued(self, options: Options | None = None, confirmed_at: datetime | None = None) -> list[plan.Work]:
+        """The emails to clean, in order. See plan.queued."""
+        return plan.queued(self.engine, options or self.options.get(), confirmed_at)
 
-    def start_run(self) -> list[str]:
+    def start_run(self, options: Options, confirmed_at: datetime | None = None) -> list[plan.Work]:
         """Hold the queued emails for a run. What was marked before it can no longer be undone."""
         with self._lock:
-            ids = self.queued()
-            self.running = set(ids)
+            work = self.queued(options, confirmed_at)
+            self.running = {w.id for w in work}
             self._before = {}
-        return ids
+        return work
 
     def end_run(self) -> None:
         self.running = set()
+
+    def review(self) -> Review:
+        return review(self.engine, self.running, self.options.get())
 
     def mark(self, ids: list[str], status: Choice) -> Marked:
         with self._lock, Session(self.engine) as session:
@@ -185,13 +188,11 @@ class Marks:
                         select(Attachment.message_id).where(Attachment.content_type.in_(SIGNATURES))
                     )
                 )
-            if status == "downsize" and not DOWNSIZE_READY:
-                nothing = emails - drafts - signed
-            elif status == "downsize":
+            if status == "downsize":
                 nothing = (emails - drafts - signed) - set(
                     session.scalars(
                         select(Attachment.message_id).where(
-                            among(Attachment.message_id, ids), Attachment.kind.in_(SHRINKABLE)
+                            among(Attachment.message_id, ids), Attachment.shrinkable
                         )
                     )
                 )
@@ -219,7 +220,7 @@ class Marks:
             running=len(asked) - len(emails),
             nothing_to_downsize=len(nothing),
             undo=undo,
-            queue=review(self.engine, self.running).queue,
+            queue=self.review().queue,
         )
 
     def undo(self, mark: int) -> None:

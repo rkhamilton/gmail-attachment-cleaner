@@ -13,12 +13,15 @@ import {
   type Tile,
   attachmentUrl,
   gmailLink,
+  openFolder,
   openInApp,
+  saveAttachment,
 } from "../api/client";
 import { Icon } from "../components/Icon";
 import { clockTime, shortDate, size } from "../format";
 import { KIND_ICONS, extension, personName, tileName } from "./display";
 import { whyNot } from "./marks";
+import { diskProblem } from "./runs";
 import { MARK_KEYS } from "./useShortcuts";
 
 type Load =
@@ -88,6 +91,7 @@ export function Preview({
                   {shortDate(row.date)}
                 </p>
               </div>
+              <Save key={tile.id} tile={tile} />
               <a
                 className="link"
                 href={gmailLink(account, row.thread_id)}
@@ -141,6 +145,55 @@ export function Preview({
   );
 }
 
+/** Keep a copy of this one file on the computer, in the folder for saved files, and say where it went. */
+function Save({ tile }: { tile: Tile }) {
+  const [saving, setSaving] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const save = () => {
+    setSaving(true);
+    setSaid(null);
+    saveAttachment(tile.id)
+      .then(
+        ({ folder }) => {
+          setSaved(true);
+          setSaid(`Saved in the “${folder}” folder.`);
+        },
+        (error: unknown) =>
+          setSaid(
+            diskProblem(error) ??
+              (error instanceof RequestFailed && error.status === 503
+                ? pausedText(error.retryAt)
+                : "It couldn't be saved. Try again later."),
+          ),
+      )
+      .finally(() => setSaving(false));
+  };
+  return (
+    <span className="preview-save">
+      <span className="small" role="status">
+        {said}
+      </span>
+      {saved ? (
+        <Button
+          className="link"
+          onPress={() =>
+            void openFolder().catch(() =>
+              setSaid("The folder couldn't be opened."),
+            )
+          }
+        >
+          Open folder
+        </Button>
+      ) : (
+        <Button className="link" onPress={save} isDisabled={saving}>
+          {saving ? "Saving…" : "Save"}
+        </Button>
+      )}
+    </span>
+  );
+}
+
 /** What to do with the email the file is in. It says that this covers all of its files. */
 function Decide({
   row,
@@ -153,22 +206,34 @@ function Decide({
   const all = n === 1 ? "the file" : n === 2 ? "both files" : `all ${n} files`;
   const cannot = whyNot(row, "remove");
   const { status } = row;
+  const chosen = !cannot && (status === "remove" || status === "downsize");
   return (
     <div className="preview-foot">
       <p className="small">
         {cannot ??
           (status === "remove"
             ? "The files in this email will be removed when you clean."
-            : status === "keep"
-              ? "You're keeping the files in this email."
-              : "Your choice applies to the whole email.")}
+            : status === "downsize"
+              ? "The pictures in this email will be made smaller when you clean."
+              : status === "keep"
+                ? "You're keeping the files in this email."
+                : "Your choice applies to the whole email.")}
       </p>
-      {status === "remove" && !cannot ? (
-        <Button onPress={() => onMark("unreviewed")}>Don't remove them</Button>
+      {chosen ? (
+        <Button onPress={() => onMark("unreviewed")}>
+          {status === "remove"
+            ? "Don't remove them"
+            : "Don't make them smaller"}
+        </Button>
       ) : (
         <>
           {whyNot(row, "keep") === null && status !== "keep" && (
             <Button onPress={() => onMark("keep")}>Keep the files</Button>
+          )}
+          {whyNot(row, "downsize") === null && (
+            <Button onPress={() => onMark("downsize")}>
+              Make the pictures smaller
+            </Button>
           )}
           {!cannot && (
             <Button className="primary" onPress={() => onMark("remove")}>

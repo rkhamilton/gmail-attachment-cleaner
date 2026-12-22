@@ -10,20 +10,20 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from gmail_attachment_cleaner import copies, history, runner
-from gmail_attachment_cleaner.browse import Index, ListRequest
 from gmail_attachment_cleaner.copies import Copies
 from gmail_attachment_cleaner.database import Cleaned, FileFacts, Run
-from gmail_attachment_cleaner.gmail import API, Gmail, Request, Response
+from gmail_attachment_cleaner.gmail import Response
 from gmail_attachment_cleaner.google import NetworkError, SignInExpired
 from gmail_attachment_cleaner.imap import Throttled
-from gmail_attachment_cleaner.marks import Marks, review
-from gmail_attachment_cleaner.reader import GmailReader, OpenFailed, PauseFile, ReaderClosed
+from gmail_attachment_cleaner.marks import review
+from gmail_attachment_cleaner.reader import OpenFailed, ReaderClosed
 from gmail_attachment_cleaner.rebuild import MARKER
-from gmail_attachment_cleaner.runner import CantRun, Runner
-from gmail_attachment_cleaner.scan import Scanner, Turns, add_messages
+from gmail_attachment_cleaner.runner import CantRun
+from gmail_attachment_cleaner.scan import add_messages
 
 from .conftest import wait_for
-from .fakes import ADDRESS, FakeGmail, Stored, message
+from .fakes import message
+from .running import App
 
 A, B, C, D = "10", "20", "30", "40"
 MAILBOX = [
@@ -34,111 +34,9 @@ MAILBOX = [
 ]
 
 
-@pytest.fixture(autouse=True)
-def quickly(monkeypatch):
-    monkeypatch.setattr(runner, "LOOK_AGAIN", 0)
-    monkeypatch.setattr(runner, "BACKOFF", (0, 0, 0))
-    monkeypatch.setattr(runner, "OFFLINE_WAIT", 0.01)
-    monkeypatch.setattr(runner, "NOT_YET", timedelta(0))
-    monkeypatch.setattr("gmail_attachment_cleaner.gmail.UNITS_PER_MINUTE", 10**9)
-
-
-class App:
-    """The parts of the app a run uses, sharing one mailbox and database across restarts."""
-
-    def __init__(self, engine, folder, messages=MAILBOX):
-        self.engine = engine
-        self.folder = folder
-        self.mail = FakeGmail(messages)
-        self.before = {i: (set(m.labels), m.thread_id, m.date) for i, m in self.mail.stored.items()}
-        self.mail.on_request = lambda name, request: self.check_nothing_is_lost()
-        self.signed_out = 0
-        self.lost: list[str] = []  # emails that at some moment had no good version outside Trash
-        self.runner: Runner | None = None
-        self.may_go: set[str] = set()  # those the test itself deletes for good
-        add_messages(engine, list(messages))
-        self.start()
-
-    def start(self) -> None:
-        self.gmail = Gmail(self.mail.send, lambda: "token", self.folder)
-        self.reader = GmailReader(self.mail.open, PauseFile(self.folder / "pause.json"))
-        self.marks = Marks(self.engine)
-        self.turns = Turns()
-        self.scanner = Scanner(self.engine, self.reader, lambda: None, lambda: None, turns=self.turns)
-        self.runner = Runner(
-            self.engine, self.reader, self.gmail, self.marks, self.turns, on_sign_in_expired=self._expired
-        )
-
-    def _expired(self) -> None:
-        self.signed_out += 1
-
-    def gmail_request(self, method: str, path: str) -> Request:
-        """A request from outside the app, as when the person uses Gmail."""
-        return Request(method, API + path, "token", [], None, None)
-
-    def restart(self) -> None:
-        self.runner.close()
-        self.reader.close()
-        self.start()
-        self.runner.open()
-
-    def run(self, *ids: str) -> None:
-        self.marks.mark(list(ids), "remove")
-        self.runner.run()
-
-    def done(self) -> runner.RunEnded:
-        wait_for(lambda: self.runner.progress is None and self.runner.ended)
-        return self.runner.ended
-
-    def clean(self, *ids: str) -> runner.RunEnded:
-        self.run(*ids)
-        return self.done()
-
-    def idle(self) -> None:
-        """Wait until the background thread has nothing left to do, or has ended."""
-        finished = []
-        self.runner._add_job(lambda: finished.append(True))
-        wait_for(lambda: finished or not self.runner._thread.is_alive())
-
-    # What must always hold
-
-    def copies(self, original: str) -> list[Stored]:
-        """The good copies of an email outside Trash."""
-        name = f"<{original}@example.com>".encode()
-        return [m for m in self.mail.outside_trash().values() if m.raw and name in m.raw]
-
-    def check_nothing_is_lost(self) -> None:
-        for original in self.before:
-            if original not in self.mail.outside_trash() and not self.copies(original):
-                self.lost.append(original)  # the runner would catch an exception, so the fixture checks this
-
-    def check_one_of_each(self) -> None:
-        for original, (labels, thread, date) in self.before.items():
-            kept = [m for m in self.mail.outside_trash().values() if m.id == original]
-            kept += self.copies(original)
-            assert len(kept) == 1, f"{original}: {len(kept)}"
-            assert (kept[0].labels, kept[0].thread_id, kept[0].date) == (labels, thread, date)
-
-    def states(self) -> dict[str, str]:
-        with Session(self.engine) as session:
-            return dict(session.execute(select(Cleaned.message_id, Cleaned.state).order_by(Cleaned.id)).all())
-
-    def queue(self) -> list[str]:
-        return Index(self.engine, ADDRESS).list(ListRequest(view="queue")).ids
-
-    def rows(self, *ids: str):
-        return Index(self.engine, ADDRESS, self.marks).rows(ids)
-
-
 @pytest.fixture
-def app(engine, tmp_path):
-    app = App(engine, tmp_path)
-    yield app
-    app.check_nothing_is_lost()
-    lost = [i for i in app.lost if i not in app.may_go]
-    assert not lost, f"lost: {lost}"
-    app.runner.close()
-    app.reader.close()
+def app(start_app):
+    return start_app(MAILBOX)
 
 
 def test_the_files_of_a_cleaned_email_are_kept_on_record_through_an_undo_and_another_clean(app):
@@ -191,6 +89,7 @@ def test_cleaning_costs_125_units_and_never_downloads_an_attachment(app):
     assert app.gmail.usage.total == 125 + 2 * 5  # and two searches a minute for all of them
     asked = {section.part for _, sections in app.mail.part_requests for section in sections}
     assert asked == {"HEADER", "1", "1.MIME"}
+    assert app.mail.whole == []
 
 
 def test_an_unread_copy_is_added_as_read_so_phones_show_no_notification(app):
@@ -954,13 +853,12 @@ def test_stop_as_a_run_ends_does_not_bring_it_back(app, monkeypatch):
 def test_waiting_is_left_out_of_the_time_left(app, monkeypatch):
     times = []
     app.runner.on_change = lambda: app.runner.progress and times.append(app.runner.progress.seconds_left)
-    monkeypatch.setattr(runner, "BACKOFF", (0.3,))
-    monkeypatch.setattr(runner, "QUICKEST", 0)
+    monkeypatch.setattr(runner, "BACKOFF", (1,))
+    monkeypatch.setattr("gmail_attachment_cleaner.plan.SECONDS_EACH", 0.01)
     app.mail.api_failures = [NetworkError()]
-    app.clean(A, *(B, C, D))
-    waited = app.runner._waited
-    assert waited >= 0.3
-    assert max(times) == 0  # rounded: each email takes a few milliseconds
+    app.clean(A, B, C, D)
+    assert app.runner._waited >= 1
+    assert max(times) <= 1  # the first email took over a second, and three were left
 
 
 def test_an_expired_sign_in_ends_the_run_and_the_next_one_finishes_the_email(app):

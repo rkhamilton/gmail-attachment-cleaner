@@ -81,11 +81,11 @@ Each panel lists its values together with a message count and total size. The co
   - **Couldn't be cleaned.** The row says why, and it can be tried again.
 - Marking a message only records a decision. Nothing changes in Gmail until the person presses Clean.
 - Statuses persist across sessions. The app also remembers the last filters, sort order and scroll position, so returning later picks up where the user left off.
-- **Ready to clean:** the message list showing only messages marked Remove files or Downsize. Above it are how many there are, the space they will free, about how long cleaning takes, a warning that the files aren't saved to the computer, and the **Clean** button. **Take out** removes a message, which leaves the list at once.
+- **Ready to clean:** the message list showing only messages marked Remove files or Downsize. Above it are how many there are, the space they will free, about how long cleaning takes, how small pictures become, whether to save the files to the computer first, and the **Clean** button. **Take out** removes a message, which leaves the list at once.
 - After each mark, a brief message says what happened and offers **Undo**. For Remove or Downsize it gives the new total in Ready to clean.
 - In Choose emails, a marked message folds to one line in its place, with its own Undo, until the filters or view change.
 - **When a whole list is marked at once,** it is replaced by what was done and what to do next: go to Ready to clean, or show all emails. Coming back to a person with nothing left to decide says what became of their emails.
-- A mark that can't apply, such as Downsize on a message with no pictures or videos, or Remove attachments on a draft or a signed or encrypted message, leaves the message's status as it was, and the app says so.
+- A mark that can't apply, such as Downsize on a message with no large photos, or Remove attachments on a draft or a signed or encrypted message, leaves the message's status as it was, and the app says so.
 - Any status can be changed back to Not decided yet at any time before cleaning.
 
 ### 8. Selection and marking
@@ -97,10 +97,10 @@ Each panel lists its values together with a message count and total size. The co
 
 ### 9. Cleaning
 For each message in Ready to clean:
-1. Optionally, save the original attachments to the computer, organized as `<account email>/YYYY/MM/sender/`. This is off by default. The folders are settings, with defaults by type: pictures in `~/Pictures/Gmail Attachment Cleaner`, videos in `~/Movies/Gmail Attachment Cleaner`, and other files in `~/Documents/Gmail Attachment Cleaner`.
+1. Optionally, save the original attachments to the computer, in a folder for each sender inside `Gmail Attachments` in the home folder, which can be changed. This is off by default. One file can also be saved from its preview.
 2. Build a copy of the message with all original headers unchanged:
-   - **Remove attachments:** drop every attachment, including inline images, and add a short note to the body listing each removed file's name and size, and where it was saved if saving is on.
-   - **Downsize:** replace each image with a resized, recompressed version. Settings: maximum resolution in megapixels, file format (JPEG, the default, or WebP), and quality. Videos can optionally be re-encoded smaller (presets: e.g. 720p or 480p). Video re-encoding is off by default and is labelled as slow. Any non-image, non-video attachments stay unchanged. The note lists what was resized and the size before and after.
+   - **Remove attachments:** drop every attachment, including inline images, and add a short note to the body listing each removed file's name and size, and that it was saved if saving is on.
+   - **Downsize:** replace each JPEG and HEIC photo with a smaller JPEG that keeps all its photo information. Settings: size in megapixels, and quality. Everything else stays unchanged. The note lists what was made smaller and the size before and after. Later, videos can optionally be re-encoded smaller (presets: e.g. 720p or 480p), off by default and labelled as slow.
 3. Insert the copy into Gmail so that it keeps:
    - the original date (internal date taken from the `Date` header), so date-range searches still find it
    - the original thread
@@ -109,7 +109,7 @@ For each message in Ready to clean:
 
 Before running, show a confirmation with the number of messages, the space freed, and a plain-words summary of what will happen. During the run, show progress. Stop finishes the message in progress and leaves the rest in Ready to clean, so cleaning again carries on. Messages that couldn't be cleaned are listed with the reason and can be tried again.
 
-Removing attachments never downloads them, so it is quick and light on Google's limits.
+Removing attachments without saving them never downloads them, so it is quick and light on Google's limits. Downsizing and saving do download them, up to 1.5 GB a day. A larger clean carries on by itself the next day while the app is open.
 
 ### 10. Safety and history
 - **See the result first:** pressing the text of a message in Ready to clean shows it as it will be, with the note, without changing anything.

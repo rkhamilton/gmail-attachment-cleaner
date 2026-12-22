@@ -1,0 +1,490 @@
+"""Runs that download emails whole: making pictures smaller, and saving files first."""
+
+import errno
+import io
+import json
+from base64 import encodebytes
+from datetime import UTC, datetime, timedelta
+from email import message_from_bytes
+from pathlib import Path
+
+import pytest
+from PIL import Image
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from gmail_attachment_cleaner import copies, gmail, history, runner, saving
+from gmail_attachment_cleaner.copies import Failure
+from gmail_attachment_cleaner.database import FileFacts, Run
+from gmail_attachment_cleaner.gmail import LimitReached
+from gmail_attachment_cleaner.google import NetworkError
+from gmail_attachment_cleaner.options import Options
+from gmail_attachment_cleaner.reader import ReaderClosed
+from gmail_attachment_cleaner.runner import CantRun
+from gmail_attachment_cleaner.saving import DiskProblem
+from gmail_attachment_cleaner.scan import add_messages
+
+from .conftest import wait_for
+from .fakes import message
+from .pictures import jpeg
+
+PHOTO = jpeg(1200, 1000, quality=95, grainy=True)  # 1.1 MB, and about 470 KB at 1 megapixel
+SMALL = jpeg(1000, 1000, quality=60, grainy=True)
+PDF = b"%PDF-1.4 a contract"
+SIZE = 3_000_000
+A, B, C, D = "10", "20", "30", "40"
+MAILBOX = [
+    message(
+        1, size=SIZE, files=[("dog.jpg", "image/jpeg", 2_000_000), ("a.pdf", "application/pdf", 500_000)]
+    ),
+    message(2, size=SIZE, files=[("cat.jpg", "image/jpeg", 1_900_000)], read=True, thread=1),
+    message(3, size=SIZE, files=[("tidy.jpg", "image/jpeg", 1_800_000)]),
+    message(4, size=SIZE, files=[("torn.jpg", "image/jpeg", 1_700_000)]),
+]
+
+
+def stored(data: bytes) -> bytes:
+    return encodebytes(data).replace(b"\n", b"\r\n").strip()
+
+
+CONTENTS = {
+    1: {"2": stored(PHOTO), "3": stored(PDF)},
+    2: {"2": stored(PHOTO)},
+    3: {"2": stored(SMALL)},
+    4: {"2": stored(PHOTO[:5000])},
+}
+
+
+@pytest.fixture
+def folder(tmp_path):
+    folder = tmp_path / "Saved"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
+def app(start_app):
+    app = start_app(MAILBOX, CONTENTS)
+    app.marks.options.set(Options(megapixels=1))
+    return app
+
+
+@pytest.fixture
+def saving_app(app, folder):
+    app.marks.options.set(Options(megapixels=1, save=True, folder=str(folder)))
+    return app
+
+
+def files_in(copy) -> dict[str, bytes]:
+    return {
+        part.get_filename(): part.get_payload(decode=True)
+        for part in message_from_bytes(copy.raw).walk()
+        if part.get_filename()
+    }
+
+
+def pixels(data: bytes) -> int:
+    width, height = Image.open(io.BytesIO(data)).size
+    return width * height
+
+
+def saved_files(folder: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+
+
+# Downsizing
+
+
+def test_a_photo_is_replaced_by_a_smaller_one_and_the_other_files_stay(app):
+    ended = app.downsize(A)
+    assert (ended.ended, ended.done) == ("finished", 1)
+    app.check_one_of_each()
+    assert "TRASH" in app.mail.stored[A].labels
+    files = files_in(app.copies(A)[0])
+    assert list(files) == ["dog.jpg", "a.pdf"]
+    assert pixels(files["dog.jpg"]) == pytest.approx(1_000_000, rel=0.01)
+    assert files["a.pdf"] == PDF
+
+
+def test_a_smaller_copy_that_a_scan_finds_was_reviewed_already(app):
+    app.downsize(A)
+    copy = app.copies(A)[0].id
+    add_messages(app.engine, [found_by_a_scan(app, copy)])
+    assert app.rows(copy)[0].status == "keep"
+
+
+def found_by_a_scan(app, copy: str):
+    """The copy of the first email, as Gmail then shows it over IMAP."""
+    about = message(99, size=1_500_000, files=[("dog.jpg", "image/jpeg", 600_000)], thread=1)
+    about.id = copy
+    app.mail.messages[99] = about
+    app.mail.contents[99] = {
+        "HEADER": MAILBOX_HEADER,
+        "2": stored(PHOTO),
+    }
+    return about
+
+
+MAILBOX_HEADER = (
+    b"From: Pat <pat@example.com>\r\nSubject: Message 1\r\nDate: Thu, 02 Jan 2020 00:00:00 +0000\r\n"
+    b"Message-ID: <10@example.com>\r\nMIME-Version: 1.0\r\n"
+    b'Content-Type: multipart/mixed; boundary="B"\r\n\r\n'
+)
+
+
+def test_emails_with_nothing_to_make_smaller_are_kept_and_say_why(app):
+    ended = app.downsize(A, C, D)
+    assert (ended.done, ended.failed, ended.small, ended.unshrinkable) == (1, 0, 1, 1)
+    assert {C, D} <= set(app.mail.outside_trash())
+    assert app.copies(C) == app.copies(D) == []
+    assert {row.id: row.status for row in app.rows(C, D)} == {C: "keep", D: "keep"}
+    past = history.emails(app.engine, 1, 0).emails
+    assert {(e.subject, e.reason) for e in past if e.state == "kept"} == {
+        ("Message 3", "small"),
+        ("Message 4", "unshrinkable"),
+    }
+    [run] = history.runs(app.engine)
+    assert (run.cleaned, run.kept, run.size) == (1, 2, ended.size)
+
+
+def test_what_downsizing_did_is_kept_on_record(app):
+    app.downsize(A, D)
+    with Session(app.engine) as session:
+        facts = {f.name: f for f in session.scalars(select(FileFacts))}
+    copy = files_in(app.copies(A)[0])["dog.jpg"]
+    assert (facts["dog.jpg"].new_size, facts["dog.jpg"].megapixels) == (len(copy), 1)
+    assert (facts["torn.jpg"].new_size, facts["torn.jpg"].why) == (None, "damaged")
+    [email] = [e for e in history.emails(app.engine, 1, 0).emails if e.state == "cleaned"]
+    assert [(f.name, f.new_size) for f in email.files] == [("dog.jpg", len(copy))]
+
+
+# Interruptions. The first email takes six requests and the second five: looking at it, downloading it,
+# adding the copy, reading that back, marking it unread if the original is, and trashing the original.
+
+STEPS = range(11)
+DONE = pytest.mark.parametrize("done", [False, True], ids=["before", "after"])
+
+
+def check_everything_saved(app, folder):
+    """Every file taken out of an email is on the disk when its original goes to Trash."""
+    lost = app.mail.on_request
+
+    def look(name, request):
+        lost(name, request)
+        if name == "messages.trash" and f"/{A}/" in request.url:
+            assert set(saved_files(folder).values()) == {PHOTO, PDF}
+
+    app.mail.on_request = look
+
+
+@pytest.mark.parametrize("step", STEPS)
+@DONE
+@pytest.mark.parametrize("action", ["downsize", "remove"])
+def test_losing_the_connection_at_any_step(saving_app, folder, step, done, action):
+    app = saving_app
+    check_everything_saved(app, folder) if action == "remove" else None
+    app.mail.lose_answers = done
+    app.mail.api_failures = [None] * step + [NetworkError()]
+    app.marks.mark([A, B], action)
+    app.runner.run()
+    ended = app.done()
+    assert (ended.ended, ended.done, ended.failed) == ("finished", 2, 0)
+    app.check_one_of_each()
+
+
+@pytest.mark.parametrize("step", STEPS)
+@DONE
+@pytest.mark.parametrize("action", ["downsize", "remove"])
+def test_the_app_closing_at_any_step(saving_app, folder, step, done, action):
+    app = saving_app
+    check_everything_saved(app, folder) if action == "remove" else None
+    app.mail.lose_answers = done
+    app.mail.api_failures = [None] * step + [ReaderClosed()]
+    app.marks.mark([A, B], action)
+    app.runner.run()
+    wait_for(lambda: not app.runner._thread.is_alive())
+    app.restart()
+    assert app.done().ended == "interrupted"
+    app.check_one_of_each()
+    if app.queue():
+        app.runner.run()
+        app.done()
+    app.check_one_of_each()
+    assert set(app.states().values()) == {"cleaned"}
+
+
+@pytest.mark.parametrize("step", range(2, 6))
+def test_an_interruption_never_downloads_an_email_twice(app, step):
+    app.mail.api_failures = [None] * step + [ReaderClosed()]
+    app.marks.mark([A], "downsize")
+    app.runner.run()
+    wait_for(lambda: not app.runner._thread.is_alive())
+    app.restart()
+    app.done()
+    if app.queue():
+        app.runner.run()
+        app.done()
+    assert app.mail.whole == [A]
+    assert list((app.folder / "cleaning").iterdir()) == []  # and nothing is left behind
+
+
+# Runs that take more than a day
+
+
+@pytest.fixture
+def one_a_day(app, monkeypatch):
+    """Room for one email a day."""
+    monkeypatch.setattr(gmail, "DOWNLOADS_PER_DAY", 6_500_000)
+    ended = app.downsize(A, B)
+    assert (ended.ended, ended.done, ended.left) == ("daily_limit", 1, 1)
+    return app
+
+
+def a_day_later(app, monkeypatch):
+    monkeypatch.setattr(gmail, "DOWNLOADS_PER_DAY", 80_000_000)
+
+
+def pass_the_time(app):
+    """As if the time to carry on came while the app was closed."""
+    with Session(app.engine) as session:
+        carry_on_at = datetime.now(UTC) - timedelta(minutes=1)
+        session.execute(update(Run).where(Run.carry_on_at.is_not(None)).values(carry_on_at=carry_on_at))
+        session.commit()
+
+
+def test_a_run_says_when_the_rest_can_carry_on(one_a_day):
+    carry_on = one_a_day.runner.carry_on
+    assert (carry_on.emails, carry_on.ask) == (1, False)
+    assert carry_on.at - datetime.now(UTC) == pytest.approx(timedelta(days=1), abs=timedelta(minutes=3))
+    one_a_day.restart()
+    assert one_a_day.runner.carry_on == carry_on
+    one_a_day.check_one_of_each()
+
+
+def refuse_once(app, monkeypatch, check: int, until: timedelta):
+    """The day's allowance is used at this check of it, counted from 0, and there is room again later."""
+    real, checks = app.gmail.check_allowance, []
+
+    def refuse(download, upload):
+        checks.append(upload)
+        if len(checks) == check + 1:
+            raise LimitReached(datetime.now(UTC) + until, "day")
+        real(download, upload)
+
+    monkeypatch.setattr(app.gmail, "check_allowance", refuse)
+
+
+def test_a_copy_larger_than_expected_waits_until_it_fits(app, monkeypatch):
+    refuse_once(app, monkeypatch, 1, timedelta(hours=2))  # its real size, though the expected one fits
+    app.downsize(A)
+    left = app.runner.carry_on.at - datetime.now(UTC)
+    assert left == pytest.approx(timedelta(hours=2), abs=timedelta(minutes=1))
+
+
+def test_runs_never_start_each_other_over_and_over(app, monkeypatch):
+    refuse_once(app, monkeypatch, 1, timedelta(0))
+    app.downsize(A)
+    assert app.runner.carry_on.at - datetime.now(UTC) > timedelta(minutes=14)
+
+
+def test_the_rest_carry_on_by_themselves(app, monkeypatch):
+    monkeypatch.setattr(runner, "BETWEEN_RUNS", timedelta(0))
+    refuse_once(app, monkeypatch, 2, timedelta(seconds=0.1))  # the first email is checked twice
+    app.marks.mark([A, B], "downsize")
+    app.runner.run()
+    wait_for(lambda: set(app.states()) == {A, B} and app.runner.progress is None)
+    assert [run.ended for run in history.runs(app.engine)] == ["finished", "daily_limit"]
+    assert app.runner.carry_on is None
+    app.check_one_of_each()
+
+
+def test_only_what_was_confirmed_carries_on_with_the_settings_of_then(one_a_day, monkeypatch):
+    app = one_a_day
+    app.marks.mark([C], "remove")
+    app.marks.options.set(Options(megapixels=4))
+    a_day_later(app, monkeypatch)
+    app.runner.carry_on_now()
+    assert app.done().done == 1
+    assert app.queue() == [C]
+    [name] = [n for n in ("dog.jpg", "cat.jpg") if n in files_in(app.copies(B)[0])]
+    assert pixels(files_in(app.copies(B)[0])[name]) == pytest.approx(1_000_000, rel=0.01)
+
+
+def test_the_person_is_asked_if_the_time_passed_while_the_app_was_closed(one_a_day, monkeypatch):
+    app = one_a_day
+    a_day_later(app, monkeypatch)
+    pass_the_time(app)
+    sent = len(app.mail.sent)
+    app.restart()
+    app.idle()
+    assert app.runner.carry_on.ask
+    assert len(app.mail.sent) == sent
+    app.runner.carry_on_now()
+    assert app.done().done == 1
+    assert app.runner.carry_on is None
+
+
+def test_emails_not_carried_on_stay_in_the_queue(one_a_day):
+    app = one_a_day
+    left = app.queue()
+    app.runner.dont_carry_on()
+    app.restart()
+    assert app.runner.carry_on is None
+    assert app.queue() == left and len(left) == 1
+
+
+def test_nothing_carries_on_once_the_queue_is_emptied(one_a_day):
+    one_a_day.marks.mark(one_a_day.queue(), "keep")
+    assert one_a_day.runner.carry_on is None
+
+
+# Undoing an email that was cleaned twice
+
+
+def test_the_latest_change_is_undone_first(app):
+    app.downsize(A, B)
+    copy = app.copies(A)[0].id
+    add_messages(app.engine, [found_by_a_scan(app, copy)])
+    app.marks.options.set(Options())
+    app.clean(copy)
+    second, first = history.runs(app.engine)
+    assert (first.in_trash, first.can_undo, second.can_undo) == (2, 1, 1)
+    app.runner.undo(run_id=1)
+    ended = app.done()
+    assert (ended.done, ended.failed, ended.skipped) == (1, 0, 1)
+    with pytest.raises(CantRun):
+        app.runner.undo(run_id=1)
+    app.runner.undo(run_id=2)
+    app.done()
+    app.runner.undo(run_id=1)
+    app.done()
+    assert {A, B} <= set(app.mail.outside_trash())
+    app.check_one_of_each()
+
+
+# Saving files
+
+
+def test_removed_files_are_saved_and_the_note_says_so(saving_app, folder):
+    ended = saving_app.clean(A)
+    assert (ended.ended, ended.done) == ("finished", 1)
+    day = MAILBOX[0].date.astimezone().strftime("%Y-%m-%d")
+    assert saved_files(folder) == {f"Pat/{day} dog.jpg": PHOTO, f"Pat/{day} a.pdf": PDF}
+    [text] = [
+        part.get_payload(decode=True).decode()
+        for part in message_from_bytes(saving_app.copies(A)[0].raw).walk()
+        if part.get_content_type() == "text/plain"
+    ]
+    assert "[Attachments removed, after saving them to a computer:" in text
+    assert history.emails(saving_app.engine, 1, 0).emails[0].saved
+
+
+def test_only_the_photos_that_change_are_saved_when_downsizing(saving_app, folder):
+    saving_app.downsize(A)
+    assert list(saved_files(folder).values()) == [PHOTO]
+
+
+def before_the_original_goes(app, action):
+    """Do something after the copy was checked, and just before the original goes to Trash."""
+    lost, done = app.mail.on_request, []
+
+    def look(name, request):
+        lost(name, request)
+        # Reading the copy back is the last request that comes before the look at the saved files.
+        reading_back = name == "messages.get" and "/c" in request.url and ("format", "raw") in request.params
+        if reading_back and not done:
+            done.append(True)
+            action()
+
+    app.mail.on_request = look
+
+
+def test_a_saved_file_deleted_before_the_original_goes_is_saved_again(saving_app, folder):
+    before_the_original_goes(saving_app, lambda: next(folder.rglob("*.pdf")).unlink())
+    assert saving_app.clean(A).done == 1
+    assert sorted(saved_files(folder).values()) == sorted([PHOTO, PDF])
+
+
+def test_an_email_whose_files_cannot_be_saved_again_never_holds_up_the_others(
+    saving_app, folder, monkeypatch
+):
+    app = saving_app
+    real = app.runner.copies.originals
+
+    def lost():
+        next(folder.rglob("*.pdf")).unlink()
+
+        def unreadable(job):
+            raise Failure("unreadable")
+
+        monkeypatch.setattr(app.runner.copies, "originals", unreadable)
+
+    before_the_original_goes(app, lost)
+    ended = app.clean(A)
+    assert (ended.done, ended.failed) == (0, 1)
+    assert A in app.mail.outside_trash()
+    monkeypatch.setattr(app.runner.copies, "originals", real)
+    assert app.clean(B).done == 1
+    app.check_one_of_each()
+
+
+def test_no_space_for_a_download_ends_the_run_and_says_so(app, monkeypatch):
+    def full(path, data):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(copies, "write_private", full)
+    ended = app.downsize(A)
+    assert (ended.ended, ended.failed, ended.left) == ("no_room", 0, 1)
+
+
+def test_a_run_remembers_where_its_files_were_saved(saving_app, folder):
+    saving_app.clean(A)
+    saving_app.marks.options.set(Options())
+    saving_app.clean(B)
+    assert [run.saved_in for run in history.runs(saving_app.engine)] == [None, str(folder)]
+
+
+def test_the_original_stays_if_the_folder_goes_away(saving_app, folder):
+    before_the_original_goes(saving_app, lambda: folder.rename(folder.with_name("Elsewhere")))
+    ended = saving_app.clean(A, B)
+    assert (ended.ended, ended.done, ended.failed, ended.left) == ("folder_gone", 0, 0, 2)
+    assert {A, B} <= set(saving_app.mail.outside_trash())
+    assert sorted(saving_app.queue()) == [A, B]
+    saving_app.check_one_of_each()
+    assert not folder.exists()  # it may be on a drive that isn't connected
+
+
+def test_a_full_disk_ends_the_run_with_the_rest_queued(saving_app, monkeypatch):
+    real, files = saving.save, []
+
+    def full(*args):
+        files.append(args)
+        if len(files) > 2:
+            raise DiskProblem("disk_full")
+        return real(*args)
+
+    monkeypatch.setattr(saving, "save", full)
+    saving_app.clean(A, B)
+    ended = saving_app.runner.ended
+    assert (ended.ended, ended.failed) == ("disk_full", 0)
+    assert ended.done + ended.left == 2 and ended.left == len(saving_app.queue()) >= 1
+    saving_app.check_one_of_each()
+
+
+def test_a_run_without_room_for_its_files_never_starts(saving_app, monkeypatch):
+    usage = type("Usage", (), {"free": saving.SPARE + SIZE - 1})
+    monkeypatch.setattr(saving.shutil, "disk_usage", lambda path: usage)
+    saving_app.marks.mark([A], "remove")
+    with pytest.raises(DiskProblem) as problem:
+        saving_app.runner.run()
+    assert problem.value.why == "disk_full"
+    assert saving_app.runner.progress is None
+    assert saving_app.marks.mark([A], "keep").marked == 1  # it isn't taken for running
+
+
+def test_a_record_of_a_saved_file_says_where_it_is(saving_app, folder):
+    saving_app.clean(B)
+    row = saving_app.runner._row(1)
+    [[part, path, size]] = json.loads(row.saved)
+    assert (part, Path(path).read_bytes(), size) == ("2", PHOTO, len(PHOTO))
+    assert row.state not in runner.IN_PROGRESS

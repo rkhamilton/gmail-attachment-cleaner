@@ -16,10 +16,12 @@ from sqlalchemy import (
     ForeignKey,
     String,
     TypeDecorator,
+    and_,
     case,
     create_engine,
     event,
     func,
+    or_,
     select,
 )
 from sqlalchemy.ext.hybrid import hybrid_property
@@ -100,6 +102,11 @@ def kind_of(content_type: str, name: str) -> Kind:
     return "other"
 
 
+PHOTO_TYPES = ("image/jpeg", "image/jpg", "image/pjpeg", "image/heic", "image/heif")
+PHOTO_NAMES = (".jpg", ".jpeg", ".heic", ".heif")
+SMALL_PHOTO = 300_000  # bytes: below this there is little to gain, and it's often a signature's logo
+
+
 class Attachment(Base):
     __tablename__ = "attachments"
     # IDs are never reused: the browser keeps thumbnails by their ID for a year.
@@ -128,6 +135,18 @@ class Attachment(Base):
     @classmethod
     def _stored(cls) -> ColumnElement[int]:
         return case((cls.encoding == "base64", cls.size * 78 // 57), else_=cls.size)
+
+    @hybrid_property
+    def shrinkable(self) -> bool:
+        """Whether Downsize is tried on it: a JPEG or HEIC, by its label, that isn't small already."""
+        photo = self.content_type in PHOTO_TYPES or self.name.lower().endswith(PHOTO_NAMES)
+        return photo and self.size > SMALL_PHOTO
+
+    @shrinkable.inplace.expression
+    @classmethod
+    def _shrinkable(cls) -> ColumnElement[bool]:
+        names = (func.lower(cls.name).endswith(name) for name in PHOTO_NAMES)
+        return and_(or_(cls.content_type.in_(PHOTO_TYPES), *names), cls.size > SMALL_PHOTO)
 
 
 class Recipient(Base):
@@ -188,6 +207,12 @@ class Run(Base):
     finished_at: Mapped[datetime | None]
     ended: Mapped[str | None]  # see runner.End
     total: Mapped[int]  # emails queued when it started
+    options: Mapped[str | None]  # JSON: the options.Options it started with
+    # When the person confirmed it: later than a decision, or the run doesn't act on that. One that carries
+    # on from another run has that run's time.
+    confirmed_at: Mapped[datetime | None]
+    # When the rest carry on in a new run, if the day's allowance ran out. None once that's settled.
+    carry_on_at: Mapped[datetime | None]
 
 
 class Cleaned(Base):
@@ -212,8 +237,10 @@ class Cleaned(Base):
     subject: Mapped[str]
     size: Mapped[int]  # of the original
     copy_size: Mapped[int]
-    files: Mapped[str]  # JSON: [name, size] of each file removed
+    files: Mapped[str]  # JSON: [name, size] of each file removed, or [name, size, new size] if made smaller
     cleaned_at: Mapped[datetime | None]  # when the original went to Trash
+    action: Mapped[str] = mapped_column(server_default="remove")  # or "downsize"
+    saved: Mapped[str | None]  # JSON: [part, path, size] of each file saved to the computer first
 
 
 class FileFacts(Base):
@@ -240,6 +267,12 @@ class FileFacts(Base):
     height: Mapped[int | None]
     mode: Mapped[str | None]
     holds: Mapped[str | None]  # JSON
+    # For a picture that Downsize was tried on. `new_size` is None if it was left alone: `why` says why.
+    megapixels: Mapped[int | None]
+    quality: Mapped[int | None]
+    new_size: Mapped[int | None]
+    why: Mapped[str | None]  # see shrink.Why
+    seconds: Mapped[float | None]
 
 
 class Transfer(Base):

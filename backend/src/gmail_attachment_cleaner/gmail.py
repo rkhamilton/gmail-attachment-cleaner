@@ -52,9 +52,15 @@ UNITS: dict[Method, int] = {
 }
 UNITS_PER_MINUTE = 5000  # of the 6,000 Google allows each person
 MINUTE = 61  # seconds, with one to spare
-# Google gives 500 MB a day for uploads over IMAP, and says the API's limit equals it.
+# Google gives 500 MB a day for uploads and 2,500 MB for downloads over IMAP, and says the API's limits
+# equal them. It publishes nothing by the hour.
 UPLOADS_PER_DAY = 250_000_000
+DOWNLOADS_PER_DAY = 1_500_000_000
+DOWNLOADS_PER_HOUR = 500_000_000
 DAY = 24 * 3600
+HOUR = 3600
+SLOT = 60  # seconds: what is downloaded in the same minute is counted together
+SMALL_ANSWER = 2000  # bytes, about, for a request that downloads no contents
 SET_ASIDE = ("in:snoozed", "is:muted")
 LIMIT_REASONS = ("rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "quotaExceeded")
 
@@ -99,13 +105,16 @@ def send_to_google(request: Request) -> Response:
     )
 
 
-class LimitReached(Exception):
-    """The app isn't using the Gmail API until `until`: Google pushed back, or a day's uploads are used up."""
+type Limit = Literal["google", "hour", "day"]  # Google pushed back, or the app's own allowance is used up
 
-    def __init__(self, until: datetime, daily: bool = False):
+
+class LimitReached(Exception):
+    """The app isn't using the Gmail API until `until`."""
+
+    def __init__(self, until: datetime, limit: Limit = "google"):
         super().__init__(until)
         self.until = until
-        self.daily = daily  # the app's own limit on a day's uploads, not a sign from Google
+        self.limit: Limit = limit
 
 
 class Refused(Exception):
@@ -132,34 +141,71 @@ class Usage:
         try:
             saved = json.loads(path.read_text()) if path.exists() else {}
         except ValueError:
-            # Unknown, so assume the last minute is used up, and half of the day's uploads: with another
-            # whole day's worth, that still stays under what Google allows.
+            # Unknown, so assume the last minute is used up, and half of the day's uploads and downloads:
+            # with another whole day's worth, that still stays under what Google allows.
             log.warning("The record of what the app has used couldn't be read")
-            saved = {"units": [[now, UNITS_PER_MINUTE]], "uploads": [[now, UPLOADS_PER_DAY // 2]]}
+            saved = {
+                "units": [[now, UNITS_PER_MINUTE]],
+                "uploads": [[now, UPLOADS_PER_DAY // 2]],
+                "downloads": [[now, DOWNLOADS_PER_DAY // 2]],
+            }
         self.units: list[list[float]] = saved.get("units", [])  # [when, units]
         self.uploads: list[list[float]] = saved.get("uploads", [])  # [when, bytes]
+        self.downloads: list[list[float]] = saved.get("downloads", [])  # [start of the slot, bytes]
         self.total = 0  # units since the app started
 
     def _recent(self, now: float) -> None:
-        # A time in the future means the clock was put back: count it as now.
-        self.units = [[min(t, now), n] for t, n in self.units if t > now - MINUTE]
-        self.uploads = [[min(t, now), n] for t, n in self.uploads if t > now - DAY]
+        self.units = _since(self.units, now, MINUTE)
+        self.uploads = _since(self.uploads, now, DAY)
+        self.downloads = _since(self.downloads, now, DAY + SLOT)
 
     def wait_for_units(self, units: int, now: float) -> float:
         """Seconds until this many units fit in the minute before."""
         self._recent(now)
         return _wait(self.units, units, UNITS_PER_MINUTE, MINUTE, now)
 
-    def wait_for_upload(self, size: int, now: float) -> float:
+    def wait_for_day(self, download: int, upload: int, now: float) -> float:
+        """Seconds until this many bytes fit in the 24 hours before."""
         self._recent(now)
-        return _wait(self.uploads, size, UPLOADS_PER_DAY, DAY, now)
+        return max(
+            _wait(self.downloads, download, DOWNLOADS_PER_DAY, DAY + SLOT, now) if download else 0.0,
+            _wait(self.uploads, upload, UPLOADS_PER_DAY, DAY, now) if upload else 0.0,
+        )
 
-    def record(self, units: int, uploaded: int, now: float) -> None:
+    def wait_for_hour(self, download: int, now: float) -> float:
+        hour = HOUR + SLOT
+        return _wait(_since(self.downloads, now, hour), download, DOWNLOADS_PER_HOUR, hour, now)
+
+    def record(self, units: int, uploaded: int, expected: int, now: float) -> None:
+        """Count a request about to be sent, whose answer is expected to be this many bytes."""
         self.total += units
         self.units.append([now, units])
         if uploaded:
             self.uploads.append([now, uploaded])
-        write_private(self.path, json.dumps({"units": self.units, "uploads": self.uploads}).encode())
+        self._download(expected, now)
+        self._save()
+
+    def answered(self, expected: int, received: int, now: float) -> None:
+        """Count what came, in place of what was expected. A request with no answer stays as expected."""
+        if received != expected:
+            self._download(received - expected, now)
+            self._save()
+
+    def _download(self, size: int, now: float) -> None:
+        slot = now // SLOT * SLOT
+        if self.downloads and self.downloads[-1][0] == slot:
+            self.downloads[-1][1] += size
+        else:
+            self.downloads.append([slot, size])
+
+    def _save(self) -> None:
+        saved = {"units": self.units, "uploads": self.uploads, "downloads": self.downloads}
+        write_private(self.path, json.dumps(saved).encode())
+
+
+def _since(used: list[list[float]], now: float, period: float) -> list[list[float]]:
+    """What was used in this time. A time in the future means the clock was put back: it counts as now."""
+    return [[min(when, now), n] for when, n in used if when > now - period]
 
 
 def _wait(used: list[list[float]], more: float, limit: float, period: float, now: float) -> float:
@@ -186,6 +232,7 @@ class Gmail:
     ):
         self.send = send
         self.access_token = access_token
+        self.folder = folder  # the account's
         self.usage = Usage(folder / "gmail-api-usage.json", clock())
         self.pause_file = PauseFile(folder / "gmail-api-pause.json")
         self.on_change = on_change
@@ -211,12 +258,13 @@ class Gmail:
         found = self._call("messages.get", "GET", f"/messages/{message_id}", [("format", "minimal")])
         return _info(found) if found else None
 
-    def raw(self, message_id: str) -> tuple[Info, bytes] | None:
-        found = self._call("messages.get.raw", "GET", f"/messages/{message_id}", [("format", "raw")])
-        if not found:
-            return None
-        encoded = found["raw"]
-        return _info(found), base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+    def raw(self, message_id: str, size: int) -> tuple[Info, bytes] | None:
+        """A whole email of about this size, exactly as Gmail stores it."""
+        params = [("format", "raw")]
+        found = self._call(
+            "messages.get.raw", "GET", f"/messages/{message_id}", params, download=as_sent(size)
+        )
+        return (_info(found), _decoded(found["raw"])) if found else None
 
     def insert(self, raw: bytes, labels: list[str], thread_id: str) -> str:
         """Add an email to the mailbox, dated by its Date header. Sends nothing. Returns its ID.
@@ -320,11 +368,13 @@ class Gmail:
         base: str = API,
         content_type: str | None = None,
         body: bytes | None = None,
+        download: int = 0,  # about how many bytes of contents it asks for
     ) -> dict | None:
         """One request, or None if Gmail says there is no such email."""
         with self._lock:
             for attempt in (1, 2):
-                self._make_room(UNITS[name], len(body or b"") if name == "messages.insert" else 0)
+                uploading = len(body or b"") if name == "messages.insert" else 0
+                self._make_room(UNITS[name], uploading, download)
                 if self._token is None:
                     self._token = self.access_token()
                 response = Response(0)
@@ -332,6 +382,7 @@ class Gmail:
                     response = self.send(
                         Request(method, base + path, self._token, params or [], content_type, body)
                     )
+                    self.usage.answered(download or SMALL_ANSWER, len(response.body), self.clock())
                 finally:
                     if self.records:
                         self.records.transferred("api", "cleaning", len(response.body), len(body or b""))
@@ -361,14 +412,27 @@ class Gmail:
         while wait := self.usage.wait_for_units(units, self.clock()):
             self.sleep(wait)
 
-    def _make_room(self, units: int, uploading: int) -> None:
+    def check_allowance(self, download: int, upload: int) -> None:
+        """Raise LimitReached unless this many bytes can go each way now, within the app's own limits."""
+        if wait := self.usage.wait_for_day(download, upload, self.clock()):
+            raise LimitReached(self._now() + timedelta(seconds=wait), "day")
+        if wait := self.usage.wait_for_hour(download, self.clock()) if download else 0:
+            raise LimitReached(self._now() + timedelta(seconds=wait), "hour")
+
+    def allowance_at(self, download: int, upload: int) -> datetime:
+        """When enough of the day's allowance is free for this much, or nearly all of it for more."""
+        most_down, most_up = DOWNLOADS_PER_DAY * 9 // 10, UPLOADS_PER_DAY * 9 // 10
+        wait = self.usage.wait_for_day(min(download, most_down), min(upload, most_up), self.clock())
+        return self._now() + timedelta(seconds=wait)
+
+    def _make_room(self, units: int, uploading: int, downloading: int) -> None:
         """Wait until the request fits in Google's limits, and count it."""
         if until := self.paused_until:
             raise LimitReached(until)
-        if wait := self.usage.wait_for_upload(uploading, self.clock()) if uploading else 0:
-            raise LimitReached(self._now() + timedelta(seconds=wait), daily=True)
+        if uploading or downloading:
+            self.check_allowance(downloading, uploading)
         self.wait_for_room(units)
-        self.usage.record(units, uploading, self.clock())
+        self.usage.record(units, uploading, downloading or SMALL_ANSWER, self.clock())
 
     def _pushed_back(self, name: str, response: Response, reason: str) -> None:
         now = self._now()
@@ -389,6 +453,15 @@ class Gmail:
         )
         self.on_change()
         raise LimitReached(self._pause.until)
+
+
+def as_sent(size: int) -> int:
+    """How many bytes the API sends for this many of contents: it encodes them, as base64 text."""
+    return size * 4 // 3 + SMALL_ANSWER
+
+
+def _decoded(encoded: str) -> bytes:
+    return base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
 
 
 def _info(message: dict) -> Info:

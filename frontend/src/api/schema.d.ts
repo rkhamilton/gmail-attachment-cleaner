@@ -305,6 +305,63 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Choose Options
+     * @description How small pictures become, and whether files are saved first, from the next run on.
+     */
+    patch: operations["choose_options_api_options_patch"];
+    trace?: never;
+  };
+  "/api/options/folder": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Choose Folder
+     * @description Open the computer's own window for choosing the folder to save files in, and wait for it.
+     */
+    post: operations["choose_folder_api_options_folder_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/options/folder/open": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Open Folder */
+    post: operations["open_folder_api_options_folder_open_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/runs": {
     parameters: {
       query?: never;
@@ -318,6 +375,27 @@ export interface paths {
     /** Run Queue */
     post: operations["run_queue_api_runs_post"];
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/runs/carry-on": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Carry On
+     * @description Clean what an earlier run left when it had downloaded or uploaded enough for a day.
+     */
+    post: operations["carry_on_api_runs_carry_on_post"];
+    /** Dont Carry On */
+    delete: operations["dont_carry_on_api_runs_carry_on_delete"];
     options?: never;
     head?: never;
     patch?: never;
@@ -465,6 +543,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/attachments/{attachment_id}/save": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Save Attachment */
+    post: operations["save_attachment_api_attachments__attachment_id__save_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/messages/{message_id}/text": {
     parameters: {
       query?: never;
@@ -486,6 +581,8 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** @enum {string} */
+    Action: "remove" | "downsize";
     /** AppState */
     AppState: {
       view: components["schemas"]["View"];
@@ -504,6 +601,12 @@ export interface components {
       run?: components["schemas"]["RunProgress"] | null;
       run_ended?: components["schemas"]["RunEnded"] | null;
       savings?: components["schemas"]["Savings"] | null;
+      carry_on?: components["schemas"]["CarryOn"] | null;
+      options?: components["schemas"]["Options"] | null;
+      /** Save Folder */
+      save_folder?: string | null;
+      /** Photo Size */
+      photo_size?: number | null;
     };
     /** Body_add_key_api_key_post */
     Body_add_key_api_key_post: {
@@ -512,6 +615,21 @@ export interface components {
        * Format: binary
        */
       file: string;
+    };
+    /**
+     * CarryOn
+     * @description The emails that a new run cleans when the app may download or upload more.
+     */
+    CarryOn: {
+      /**
+       * At
+       * Format: date-time
+       */
+      at: string;
+      /** Emails */
+      emails: number;
+      /** Ask */
+      ask: boolean;
     };
     /** @enum {string} */
     Choice: "unreviewed" | "keep" | "remove" | "downsize";
@@ -537,7 +655,15 @@ export interface components {
       sizes: number[];
     };
     /** @enum {string} */
-    End: "finished" | "stopped" | "problem" | "interrupted";
+    End:
+      | "finished"
+      | "stopped"
+      | "problem"
+      | "interrupted"
+      | "daily_limit"
+      | "disk_full"
+      | "folder_gone"
+      | "no_room";
     /**
      * Facets
      * @description What choosing each value in each filter panel would show, counting the other active filters.
@@ -609,6 +735,8 @@ export interface components {
       name: string;
       /** Size */
       size: number;
+      /** New Size */
+      new_size: number | null;
     };
     /** Filters */
     Filters: {
@@ -734,17 +862,51 @@ export interface components {
       ids: string[];
       status: components["schemas"]["Choice"];
     };
+    /**
+     * NewOptions
+     * @description Those to change. The others stay as they are.
+     */
+    NewOptions: {
+      /** Megapixels */
+      megapixels?: (1 | 2 | 4) | null;
+      /** Quality */
+      quality?: number | null;
+      /** Save */
+      save?: boolean | null;
+    };
     /** NewView */
     NewView: {
       /** Name */
       name: string;
       filters: components["schemas"]["Filters"];
     };
+    /** Options */
+    Options: {
+      /**
+       * Megapixels
+       * @default 2
+       * @enum {integer}
+       */
+      megapixels: 1 | 2 | 4;
+      /**
+       * Quality
+       * @default 80
+       */
+      quality: number;
+      /**
+       * Save
+       * @default false
+       */
+      save: boolean;
+      /** Folder */
+      folder?: string | null;
+    };
     /** PastEmail */
     PastEmail: {
       /** Id */
       id: number;
       state: components["schemas"]["State"];
+      action: components["schemas"]["Action"];
       reason: components["schemas"]["Reason"] | null;
       /** Thread Id */
       thread_id: string;
@@ -765,6 +927,10 @@ export interface components {
       size: number;
       /** Undo Until */
       undo_until: string | null;
+      /** Cleaned Again */
+      cleaned_again: boolean;
+      /** Saved */
+      saved: boolean;
     };
     /** PastEmails */
     PastEmails: {
@@ -789,8 +955,12 @@ export interface components {
       cleaned: number;
       /** Failed */
       failed: number;
+      /** Kept */
+      kept: number;
       /** In Trash */
       in_trash: number;
+      /** Can Undo */
+      can_undo: number;
       /** Undone */
       undone: number;
       /** Size */
@@ -799,6 +969,8 @@ export interface components {
       waiting: number;
       /** Freed By */
       freed_by: string | null;
+      /** Saved In */
+      saved_in: string | null;
     };
     /**
      * Period
@@ -878,6 +1050,21 @@ export interface components {
        * @default 0
        */
       frees: number;
+      /**
+       * Download
+       * @default 0
+       */
+      download: number;
+      /**
+       * Seconds
+       * @default 0
+       */
+      seconds: number;
+      /**
+       * Days
+       * @default 1
+       */
+      days: number;
     };
     /** @enum {string} */
     Reason:
@@ -891,7 +1078,9 @@ export interface components {
       | "refused"
       | "check"
       | "deleted"
-      | "unexpected";
+      | "unexpected"
+      | "small"
+      | "unshrinkable";
     /**
      * Result
      * @description What an email will say once cleaned, or why it can't be.
@@ -975,11 +1164,26 @@ export interface components {
       seconds?: number | null;
       /** Freed By */
       freed_by?: string | null;
+      /**
+       * Small
+       * @default 0
+       */
+      small: number;
+      /**
+       * Unshrinkable
+       * @default 0
+       */
+      unshrinkable: number;
+      /**
+       * Skipped
+       * @default 0
+       */
+      skipped: number;
     };
     /** @enum {string} */
     RunKind: "clean" | "undo";
     /** @enum {string} */
-    RunPhase: "working" | "paused" | "daily_limit" | "offline";
+    RunPhase: "working" | "paused" | "hour_limit" | "daily_limit" | "offline";
     /** RunProgress */
     RunProgress: {
       kind: components["schemas"]["RunKind"];
@@ -1000,6 +1204,13 @@ export interface components {
       seconds_left?: number | null;
       /** Retry At */
       retry_at?: string | null;
+    };
+    /** SavedFile */
+    SavedFile: {
+      /** Name */
+      name: string;
+      /** Folder */
+      folder: string;
     };
     /** Savings */
     Savings: {
@@ -1042,6 +1253,7 @@ export interface components {
       | "undoing"
       | "cleaned"
       | "failed"
+      | "kept"
       | "freed"
       | "undone"
       | "restored";
@@ -1696,6 +1908,82 @@ export interface operations {
       };
     };
   };
+  choose_options_api_options_patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewOptions"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  choose_folder_api_options_folder_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  open_folder_api_options_folder_open_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Insufficient Storage */
+      507: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
   past_runs_api_runs_get: {
     parameters: {
       query?: never;
@@ -1740,6 +2028,69 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["Problem"];
         };
+      };
+      /** @description Insufficient Storage */
+      507: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  carry_on_api_runs_carry_on_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Insufficient Storage */
+      507: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  dont_carry_on_api_runs_carry_on_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
@@ -2002,6 +2353,55 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  save_attachment_api_attachments__attachment_id__save_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        attachment_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SavedFile"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+      /** @description Insufficient Storage */
+      507: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
         };
       };
     };

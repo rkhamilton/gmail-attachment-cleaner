@@ -20,6 +20,7 @@ import type {
   PastEmail,
   PastRun,
   Place,
+  Queue,
   Row,
   Status,
   Tile,
@@ -243,6 +244,8 @@ class FakeServer {
     }
     if (path.startsWith("/api/attachments/") && path.endsWith("/open"))
       return new Response(null, { status: 204 });
+    if (path.startsWith("/api/attachments/") && path.endsWith("/save"))
+      return json({ name: "2019-03-14 photo10.jpg", folder: "Sender 1" });
     if (path.startsWith("/api/attachments/"))
       return new Response("picture", { status: 200 });
     if (path === "/api/runs" && method === "GET") return json(this.runs);
@@ -296,6 +299,9 @@ class FakeServer {
       remove: n("remove"),
       downsize: n("downsize"),
       frees: (n("remove") + n("downsize")) * 1_000_000,
+      download: 0,
+      seconds: 60,
+      days: 1,
     };
   }
 
@@ -1125,6 +1131,25 @@ describe("keyboard", () => {
     );
   });
 
+  it("saves the file shown from the preview, and says where", async () => {
+    await open();
+    await user.keyboard("{ArrowDown}{Enter}");
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(
+      await within(dialog).findByText("Saved in the “Sender 1” folder."),
+    ).toBeVisible();
+    expect(server.asked).toContainEqual(
+      expect.objectContaining({
+        method: "POST",
+        path: "/api/attachments/10/save",
+      }),
+    );
+    // The next file isn't saved yet.
+    await user.keyboard("{ArrowRight}");
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeVisible();
+  });
+
   it("types in the search box instead of marking", async () => {
     await open();
     await user.keyboard("{ArrowDown}/");
@@ -1151,16 +1176,22 @@ describe("keyboard", () => {
   });
 });
 
-describe("Downsize, which isn't built yet", () => {
-  it("is offered nowhere", async () => {
+describe("Downsize", () => {
+  it("is offered only for emails with photos to make smaller, and D says why not", async () => {
+    server.rows[1].marks = ["keep", "remove", "downsize"];
     await open();
-    await user.click(check(1));
-    expect(screen.queryByRole("button", { name: "Downsize" })).toBeNull();
-    await user.keyboard("{Escape}{ArrowDown}d");
+    expect(screen.getAllByRole("button", { name: /^Make the/ })).toHaveLength(
+      1,
+    );
+    await user.keyboard("{ArrowDown}d");
+    expect(
+      screen.getByText("This email has no large photos to make smaller."),
+    ).toBeVisible();
     expect(server.marks()).toEqual([]);
-    await user.keyboard("?");
-    await screen.findByRole("heading", { name: "Keyboard shortcuts" });
-    expect(screen.queryByText(/downsize/i)).toBeNull();
+    await user.keyboard("{ArrowDown}d");
+    await waitFor(() =>
+      expect(server.marks()).toEqual([{ ids: ["m2"], status: "downsize" }]),
+    );
   });
 });
 
@@ -1189,11 +1220,132 @@ const ended = {
   failed: 0,
   left: 0,
   size: 5_000_000,
+  small: 0,
+  unshrinkable: 0,
+  skipped: 0,
 };
 const send = (state: Partial<AppState>) =>
   act(() => FakeEventSource.send({ ...server.state(), ...state }));
 
+const queue = (some: Partial<Queue>): Queue => ({
+  remove: 0,
+  downsize: 0,
+  frees: 0,
+  download: 0,
+  seconds: 60,
+  days: 1,
+  ...some,
+});
+
 describe("cleaning", () => {
+  const saving = {
+    options: { megapixels: 2, quality: 80, save: true, folder: null },
+    save_folder: "/Users/pat/Gmail Attachments",
+    photo_size: 310_000,
+  } as const;
+  const notSaving = { ...saving, options: { ...saving.options, save: false } };
+  const reviewed = (some: Partial<Queue>) => ({
+    review: { reviewed: 2, unreviewed: 1, queue: queue(some) },
+  });
+  const changes = () =>
+    server.asked
+      .filter((a) => a.path === "/api/options")
+      .map((a) => a.body as unknown);
+  const nowAnd = (hours: number) =>
+    new Date(Date.now() + hours * 3_600_000).toISOString();
+
+  it("offers the size of pictures only when some are to be made smaller", async () => {
+    await openReady({ ...notSaving, ...reviewed({ remove: 2 }) });
+    expect(screen.queryByText("Make pictures smaller")).toBeNull();
+    send({ ...notSaving, ...reviewed({ remove: 1, downsize: 1 }) });
+    expect(screen.getByText(/Each photo becomes about 310 KB/)).toBeVisible();
+    await user.click(screen.getByRole("radio", { name: "4 MP" }));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Quality" }),
+      "90%",
+    );
+    // Only what changed, so that a second change can't undo the first.
+    expect(changes()).toEqual([{ megapixels: 4 }, { quality: 90 }]);
+  });
+
+  it("offers to save the files, then says where they go", async () => {
+    await openReady({ ...notSaving, ...reviewed({ remove: 2 }) });
+    expect(screen.getByText(/they're gone for good/)).toBeVisible();
+    await user.click(
+      screen.getByRole("checkbox", { name: /Save the files to this/ }),
+    );
+    expect(changes()).toEqual([{ save: true }]);
+    send({ ...saving, ...reviewed({ remove: 2 }) });
+    expect(screen.queryByText(/they're gone for good/)).toBeNull();
+    expect(screen.getByText("Gmail Attachments")).toBeVisible();
+    await user.click(button("Clean 2 emails"));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "saved to this computer first, in the Gmail Attachments folder",
+    );
+  });
+
+  it("says when it takes days, and why", async () => {
+    await openReady({
+      ...saving,
+      ...reviewed({ remove: 2, download: 4_300_000_000, days: 3 }),
+    });
+    expect(screen.getByText(/4.3 GB to download/)).toHaveTextContent(
+      "about 3 days, because the app downloads up to 1.5 GB a day",
+    );
+    expect(screen.getByRole("link", { name: "Google Takeout" })).toBeVisible();
+    await user.click(button("Clean 2 emails"));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "if the app is open and the computer is awake",
+    );
+  });
+
+  it("says why the files can't be saved", async () => {
+    await openReady({ ...saving, ...reviewed({ remove: 2 }) });
+    await user.click(button("Clean 2 emails"));
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(new Response('{"detail": "disk_full"}', { status: 507 })),
+    );
+    await confirm("Clean 2 emails");
+    expect(await screen.findByText(/doesn't have enough space/)).toBeVisible();
+  });
+
+  it("says when the rest carry on, and can call that off", async () => {
+    await open(server.state());
+    const carry_on = { at: nowAnd(1), emails: 600, ask: false };
+    send({
+      run_ended: { ...ended, ended: "daily_limit", left: 600 },
+      carry_on,
+    });
+    expect(screen.getByText(/^600 emails carry on /)).toHaveTextContent(
+      "if the app is open",
+    );
+    await user.click(button("Don't carry on"));
+    expect(server.asked).toContainEqual(
+      expect.objectContaining({ method: "DELETE", path: "/api/runs/carry-on" }),
+    );
+  });
+
+  it("asks before carrying on if the time passed while the app was closed", async () => {
+    await open(server.state());
+    send({ carry_on: { at: nowAnd(-1), emails: 3, ask: true } });
+    expect(
+      screen.getByRole("heading", { name: "Carry on cleaning?" }),
+    ).toBeVisible();
+    await user.click(button("Carry on"));
+    expect(server.actions()).toEqual(["/api/runs/carry-on"]);
+  });
+
+  it("doesn't count emails left as they were as failures", async () => {
+    await open(server.state());
+    send({ run_ended: { ...ended, small: 3, unshrinkable: 1 } });
+    expect(
+      screen.getByRole("heading", { name: "2 emails cleaned" }),
+    ).toBeVisible();
+    expect(screen.getByText(/already small/)).toHaveTextContent(
+      "3 emails stayed as they were, because their pictures are already small. 1 email stayed as it was, because its pictures couldn't be made smaller.",
+    );
+  });
+
   async function openReady(state: Partial<AppState> = {}) {
     server.rows = plainRows(3);
     server.rows[0].status = server.rows[1].status = "remove";
@@ -1280,7 +1432,7 @@ describe("cleaning", () => {
       review: {
         reviewed: 3,
         unreviewed: 1,
-        queue: { remove: 2, downsize: 0, frees: 2_000_000 },
+        queue: queue({ remove: 2, frees: 2_000_000 }),
       },
     });
     expect(
@@ -1292,7 +1444,7 @@ describe("cleaning", () => {
       review: {
         reviewed: 3,
         unreviewed: 1,
-        queue: { remove: 0, downsize: 0, frees: 0 },
+        queue: queue({}),
       },
     });
     expect(screen.queryByText("Marked for next time")).toBeNull();
@@ -1373,19 +1525,25 @@ describe("Cleaned", () => {
     runs: 1,
   };
 
-  function pastEmail(id: number, overrides: Partial<PastEmail> = {}) {
+  function pastEmail(
+    id: number,
+    overrides: Partial<PastEmail> = {},
+  ): PastEmail {
     return {
       id,
-      state: "cleaned" as const,
+      state: "cleaned",
+      action: "remove",
       reason: null,
       thread_id: `t${id}`,
       date: "2019-03-14T12:00:00Z",
       sender_name: `Sender ${id}`,
       sender_address: `s${id}@example.com`,
       subject: `Past ${id}`,
-      files: [{ name: `old${id}.jpg`, size: 2_000_000 }],
+      files: [{ name: `old${id}.jpg`, size: 2_000_000, new_size: null }],
       size: 2_000_000,
       undo_until: "2019-04-14T12:00:00Z",
+      cleaned_again: false,
+      saved: false,
       ...overrides,
     };
   }
@@ -1399,7 +1557,10 @@ describe("Cleaned", () => {
         seconds: 754,
         cleaned: 3,
         failed: 1,
+        kept: 0,
+        saved_in: null,
         in_trash: 2,
+        can_undo: 2,
         undone: 0,
         size: 6_000_000,
         waiting: 5_000_000,
@@ -1444,6 +1605,39 @@ describe("Cleaned", () => {
     expect(screen.getAllByRole("button", { name: /^Undo “/ })).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Undo “Past 2”" }));
     expect(server.actions()).toEqual(["/api/cleaned/2/undo"]);
+  });
+
+  it("says how much smaller pictures became, and why others were left", async () => {
+    await openCleaned();
+    server.past = [
+      pastEmail(2, {
+        action: "downsize",
+        saved: true,
+        files: [{ name: "dog.jpg", size: 2_400_000, new_size: 310_000 }],
+      }),
+      pastEmail(3, { state: "kept", reason: "small", files: [] }),
+    ];
+    await user.click(
+      screen.getByRole("button", { expanded: false, name: /2019/ }),
+    );
+    expect(
+      await screen.findByText(
+        /Made smaller: dog.jpg \(2.4 MB to 310 KB\). Saved to this computer/,
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(/Its pictures are already small/)).toBeVisible();
+  });
+
+  it("doesn't offer to undo an email that was cleaned again later", async () => {
+    await openCleaned();
+    server.past = [pastEmail(2, { cleaned_again: true })];
+    await user.click(
+      screen.getByRole("button", { expanded: false, name: /2019/ }),
+    );
+    expect(
+      await screen.findByText(/Cleaned again later. Undo that first/),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Undo “/ })).toBeNull();
   });
 
   it("warns about a copy that was never found to match", async () => {

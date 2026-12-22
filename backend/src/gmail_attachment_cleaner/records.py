@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from . import content
 from .database import Attachment, FileFacts, PushBack, Transfer
+from .options import Options
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +42,29 @@ def note_picture(session: Session, attachment: Attachment, data: bytes, whole: b
     look = content.look(data)
     facts.format, facts.width, facts.height, facts.mode = look.format, look.width, look.height, look.mode
     facts.holds = json.dumps(sorted(look.holds))
+
+
+def note_downsized(
+    session: Session,
+    message_id: str,
+    part: str,
+    data: bytes,
+    options: Options,
+    new_size: int | None,
+    why: str | None,
+    seconds: float,
+) -> None:
+    """Keep how making a picture smaller went. `why` it was left alone, if it was."""
+    attachment = session.scalar(
+        select(Attachment).where(Attachment.message_id == message_id, Attachment.part == part)
+    )
+    if attachment is None:
+        return
+    note_picture(session, attachment, data, whole=True)
+    session.flush()
+    facts = _facts(session, attachment)
+    facts.megapixels, facts.quality = options.megapixels, options.quality
+    facts.new_size, facts.why, facts.seconds = new_size, why, seconds
 
 
 def _facts(session: Session, a: Attachment) -> FileFacts:

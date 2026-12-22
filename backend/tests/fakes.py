@@ -106,7 +106,7 @@ class Stored:
     thread_id: str
     labels: set[str]
     date: datetime
-    raw: bytes | None  # None for the emails a test starts with: the app never downloads those whole
+    raw: bytes | None  # None for the emails a test starts with: see FakeGmail._raw
 
 
 # IMAP's names for Gmail's own labels, and the API's.
@@ -143,6 +143,7 @@ class FakeGmail:
         self.stored = {m.id: _stored(m) for m in messages}
         self.trashed: dict[str, MessageDetails] = {}  # emails with attachments, while in Trash
         self.sent: list[Request] = []  # every API request
+        self.whole: list[str] = []  # the originals downloaded whole
         self.api_failures: list[Exception | Response | None] = []  # for the next requests; None lets one by
         self.set_aside: dict[str, set[str]] = {"in:snoozed": set(), "is:muted": set()}  # conversations
         self.set_aside_failures: list[Exception | Response | None] = []  # for the searches that find those
@@ -222,12 +223,46 @@ class FakeGmail:
                 uid = max(self.messages, default=details.uid) + 100_000
                 self.contents[uid] = self.contents.pop(-details.uid, {})
                 self.messages[uid] = replace(details, uid=uid)
+        elif name == "messages.get" and params.get("format") == "raw" and message.raw is None:
+            self.whole.append(message.id)
+            return _ok(_described(replace(message, raw=self._raw(message.id)), params))
         elif name == "messages.modify":
             change = json.loads(request.body)
             if not change["addLabelIds"] and not change["removeLabelIds"]:
                 return Response(400)
             message.labels = (message.labels | set(change["addLabelIds"])) - set(change["removeLabelIds"])
         return _ok(_described(message, params))
+
+    def _raw(self, message_id: str) -> bytes:
+        """The whole of an email that the test started with, from what it shows over IMAP."""
+        [details] = [m for m in self.messages.values() if m.id == message_id]
+        parts = {**self.headers(details.uid), **self.contents.get(details.uid, {})}
+        pieces = [parts["1.MIME"] + parts["1"]]
+        for a in details.attachments:
+            header = parts.get(
+                f"{a.part}.MIME",
+                f'Content-Type: {a.content_type}; name="{a.name}"\r\n'
+                f'Content-Disposition: attachment; filename="{a.name}"\r\n'
+                f"Content-Transfer-Encoding: {a.encoding}\r\n\r\n".encode(),
+            )
+            pieces.append(header + parts.get(a.part, b"QUJDRA=="))
+        return parts["HEADER"] + b"".join(b"--B\r\n" + piece + b"\r\n" for piece in pieces) + b"--B--\r\n"
+
+    def headers(self, uid: int) -> dict[str, bytes]:
+        """The header of an email and of its text, and its text, unless a test gives its own."""
+        details = self.messages.get(uid)
+        if details is None:
+            return {}
+        header = (
+            f"From: {details.sender_name} <{details.sender_address}>\r\nSubject: {details.subject}\r\n"
+            f"Date: {format_datetime(details.date)}\r\nMessage-ID: <{details.id}@example.com>\r\n"
+            'MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="B"\r\n\r\n'
+        )
+        return {
+            "HEADER": header.encode(),
+            "1.MIME": b"Content-Type: text/plain; charset=utf-8\r\n\r\n",
+            "1": f"Hello from {details.subject}".encode(),
+        }
 
     def empty_trash(self) -> None:
         self.stored = self.outside_trash()
@@ -266,7 +301,7 @@ class FakeMailbox:
         self.gmail.part_requests.append((sorted(uids), sections))
         found = {}
         for uid in uids:
-            stored = {**self._headers(uid), **self.gmail.contents.get(uid, {})}
+            stored = {**self.gmail.headers(uid), **self.gmail.contents.get(uid, {})}
             answer = {
                 section: stored[section.part][: section.length] if section.length else stored[section.part]
                 for section in sections
@@ -276,22 +311,6 @@ class FakeMailbox:
                 found[uid] = answer
                 self.received += sum(map(len, answer.values()))
         return found
-
-    def _headers(self, uid: int) -> dict[str, bytes]:
-        """The header of an email and of its text, and its text, unless a test gives its own."""
-        details = self.gmail.messages.get(uid)
-        if details is None:
-            return {}
-        header = (
-            f"From: {details.sender_name} <{details.sender_address}>\r\nSubject: {details.subject}\r\n"
-            f"Date: {format_datetime(details.date)}\r\nMessage-ID: <{details.id}@example.com>\r\n"
-            'MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="B"\r\n\r\n'
-        )
-        return {
-            "HEADER": header.encode(),
-            "1.MIME": b"Content-Type: text/plain; charset=utf-8\r\n\r\n",
-            "1": f"Hello from {details.subject}".encode(),
-        }
 
     def changed_since(self, modseq: int) -> dict[int, LabelState]:
         self.gmail._maybe_fail()
@@ -351,7 +370,6 @@ def _described(message: Stored, params: dict) -> dict:
         "internalDate": str(int(message.date.timestamp() * 1000)),
     }
     if params.get("format") == "raw":
-        assert message.raw is not None, "the app downloaded a whole original"
         found["raw"] = base64.urlsafe_b64encode(message.raw).decode().rstrip("=")
     if params.get("format") == "metadata" and message.raw:
         name = params["metadataHeaders"]

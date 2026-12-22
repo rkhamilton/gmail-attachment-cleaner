@@ -14,13 +14,14 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, selectinload
 
 from . import APP_NAME, content
-from .database import Attachment, Message
+from .database import SENT, Attachment, Message
 from .imap import Section
 from .previews import Preview, thumbnail_file
 from .reader import GmailReader, Priority
@@ -43,6 +44,15 @@ class Download:
     path: Path
     media_type: str
     name: str
+
+
+@dataclass(frozen=True)
+class Original:
+    path: Path
+    name: str
+    sender: str
+    sent: bool  # by the person
+    date: datetime
 
 
 @dataclass(frozen=True)
@@ -128,18 +138,29 @@ class Files:
     def open_in_app(self, attachment_id: int) -> None:
         """Download a file and open it in the computer's app for it."""
         info = self._info(attachment_id)
-        target = self.temporary / str(attachment_id) / _safe_name(info.name)
+        target = self.temporary / str(attachment_id) / safe_name(info.name)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(self._original(attachment_id, info), target)
         mark_as_downloaded(target)
         self.opener(target)
+
+    def original(self, attachment_id: int) -> Original:
+        """A file exactly as it was attached, to save on the person's computer."""
+        info = self._info(attachment_id)
+        with Session(self.engine) as session:
+            message = session.get(Message, info.message_id, options=[selectinload(Message.labels)])
+            if message is None:
+                raise NotFound()
+            sender = message.sender_name or message.sender_address
+            sent, date = any(label.label == SENT for label in message.labels), message.date
+        return Original(self._original(attachment_id, info), info.name, sender, sent, date)
 
     def _info(self, attachment_id: int) -> _Info:
         with Session(self.engine) as session:
             a = session.get(Attachment, attachment_id, options=[selectinload(Attachment.message)])
             if a is None:
                 raise NotFound()
-            name = a.name or _unnamed(a.content_type)
+            name = a.name or unnamed(a.content_type)
             return _Info(
                 a.message_id, a.message.uid, a.part, a.encoding, a.kind, a.thumbnail, a.content_type, name
             )
@@ -303,9 +324,11 @@ def _touch(path: Path) -> None:
     path.touch()
 
 
-def _unnamed(content_type: str) -> str:
+def unnamed(content_type: str) -> str:
+    """What to call a file without a name, with the ending that tells the computer how to open it."""
     kind = content_type.partition("/")[0]
-    return {"image": "picture", "video": "video", "audio": "sound"}.get(kind, "file")
+    name = {"image": "picture", "video": "video", "audio": "sound", "message": "email"}.get(kind, "file")
+    return name + (mimetypes.guess_extension(content_type) or "")
 
 
 def _as_jpeg(path: Path) -> bytes:
@@ -315,12 +338,16 @@ def _as_jpeg(path: Path) -> bytes:
     return jpeg
 
 
+LONGEST_NAME = 100  # Windows allows 260 characters for a file and all its folders
 _WINDOWS_RESERVED = re.compile(r"^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$", re.IGNORECASE)
 
 
-def _safe_name(name: str) -> str:
+def safe_name(name: str) -> str:
     """A file name that is safe on every system: no folders, no characters or names Windows refuses."""
-    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", Path(name).name).strip(" .")[:150]
+    cleaned = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", Path(name).name).strip(" .")
+    if len(cleaned) > LONGEST_NAME:
+        ending = Path(cleaned).suffix[:20]  # kept, or the computer wouldn't know what the file is
+        cleaned = cleaned[: LONGEST_NAME - len(ending)].strip(" .") + ending
     if _WINDOWS_RESERVED.match(cleaned):
         cleaned = "_" + cleaned
     return cleaned or "file"

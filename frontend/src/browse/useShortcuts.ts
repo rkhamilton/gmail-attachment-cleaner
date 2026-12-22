@@ -1,16 +1,13 @@
 import { useEffect, useRef } from "react";
 import type { Choice } from "../api/client";
 import type { EmailListStore } from "./list";
-import { OFFERED } from "./marks";
 
-export const MARK_KEYS: Record<string, Choice> = Object.fromEntries(
-  Object.entries({
-    k: "keep",
-    r: "remove",
-    d: "downsize",
-    u: "unreviewed",
-  } as const).filter(([, mark]) => OFFERED.includes(mark)),
-);
+export const MARK_KEYS: Record<string, Choice> = {
+  k: "keep",
+  r: "remove",
+  d: "downsize",
+  u: "unreviewed",
+};
 
 interface Actions {
   /** Mark the selection, or else the current row, then move to the next. */

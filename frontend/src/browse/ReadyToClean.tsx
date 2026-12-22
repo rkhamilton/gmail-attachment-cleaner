@@ -6,28 +6,41 @@ import {
   Modal,
   ModalOverlay,
 } from "react-aria-components";
-import { type Queue, type RunProgress, runQueue } from "../api/client";
+import {
+  type AppState,
+  type Queue,
+  type RunProgress,
+  dontCarryOn,
+  runQueue,
+} from "../api/client";
 import { Icon } from "../components/Icon";
-import { count, day, duration, size } from "../format";
+import { count, day, size } from "../format";
+import { CleaningOptions, Folder } from "./CleaningOptions";
 import { emails, queued } from "./marks";
 import { RunBar, StopButton } from "./RunCard";
-import { progressText, progressTitle } from "./runs";
+import {
+  carryOnText,
+  diskProblem,
+  progressText,
+  progressTitle,
+  takes,
+} from "./runs";
 import { WhereItGoes } from "./WhereItGoes";
 
-const SECONDS_EACH = 1.8; // at the pace Google allows, one email takes at least 1.5
 const DAYS_IN_TRASH = 30;
 
 /** Above the emails ready to clean: exactly the work Clean will do. While it runs, its progress. */
 export function ReadySummary({
+  state,
   queue,
   run,
-  undoing,
 }: {
+  state: AppState;
   queue: Queue; // without the emails being cleaned now
   run: RunProgress | null;
-  undoing: boolean; // so nothing else can start
 }) {
   const [confirming, setConfirming] = useState(false);
+  const undoing = state.run?.kind === "undo"; // so nothing else can start
   const n = queued(queue);
   if (run) {
     return (
@@ -58,17 +71,32 @@ export function ReadySummary({
     );
   }
   if (n === 0) return null;
+  const about = queue.downsize > 0 ? "about " : "";
   return (
     <section className="card ready" aria-label="Ready to clean">
+      {state.carry_on && !state.carry_on.ask && (
+        <p className="carry-on">
+          <Icon name="clock" size={20} />
+          <span>{carryOnText(state.carry_on)}</span>
+          <button
+            type="button"
+            className="small-button"
+            onClick={() => void dontCarryOn().catch(() => {})}
+          >
+            Don't carry on
+          </button>
+        </p>
+      )}
       <div className="ready-top">
         <div>
           <p className="figure">
-            {emails(n)}, {size(queue.frees)}
+            {emails(n)}, {about}
+            {size(queue.frees)}
           </p>
           <p>
             {undoing
               ? "You can clean these when the undo in progress finishes."
-              : `Nothing has changed in Gmail yet. Cleaning takes ${duration(n * SECONDS_EACH)}.`}
+              : `Nothing has changed in Gmail yet. Cleaning takes ${takes(queue)}.`}
           </p>
         </div>
         <button
@@ -80,50 +108,55 @@ export function ReadySummary({
           Clean {emails(n)}
         </button>
       </div>
-      <p className="caution">
-        <Icon name="warning" size={20} />
-        <span>
-          <strong>The files aren't saved to this computer.</strong> If you want
-          to keep one, open the email in Gmail and save it before you clean.
-        </span>
-      </p>
-      <Confirm queue={queue} open={confirming} onOpen={setConfirming} />
+      <CleaningOptions state={state} queue={queue} />
+      <Confirm
+        state={state}
+        queue={queue}
+        open={confirming}
+        onOpen={setConfirming}
+      />
     </section>
   );
 }
 
 function Confirm({
+  state,
   queue,
   open,
   onOpen,
 }: {
+  state: AppState;
   queue: Queue;
   open: boolean;
   onOpen: (open: boolean) => void;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const n = queued(queue);
   const [back] = useState(
     () => new Date(Date.now() + DAYS_IN_TRASH * 86_400_000),
   );
   const start = () => {
-    setFailed(false);
+    setFailed(null);
     runQueue().then(
       () => onOpen(false),
-      () => setFailed(true),
+      (error: unknown) =>
+        setFailed(
+          diskProblem(error) ??
+            "Cleaning couldn't be started. Check that the app is still running, then try again.",
+        ),
     );
   };
   return (
     <ModalOverlay
       isOpen={open}
       onOpenChange={(open) => {
-        setFailed(false);
+        setFailed(null);
         onOpen(open);
       }}
     >
       <Modal className="react-aria-Modal wide">
         <Dialog role="alertdialog">
-          <Heading slot="title">Remove the files from {emails(n)}?</Heading>
+          <Heading slot="title">{question(queue)}</Heading>
           <WhereItGoes />
           <ul className="points">
             <li>
@@ -131,33 +164,58 @@ function Confirm({
               <span>You can undo this for 30 days, from the Cleaned page.</span>
             </li>
             <li>
-              <Icon name="warning" size={20} />
-              <span>
-                <strong>The files aren't saved to this computer.</strong> After
-                30 days they're gone for good.
-              </span>
+              {state.options?.save ? (
+                <>
+                  <Icon name="check" size={20} />
+                  <span>
+                    <strong>The files are saved to this computer first</strong>,
+                    in{" "}
+                    <Folder
+                      options={state.options}
+                      folder={state.save_folder ?? ""}
+                    />
+                    .
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Icon name="warning" size={20} />
+                  <span>
+                    <strong>
+                      {queue.remove
+                        ? "The files aren't saved to this computer."
+                        : "The full-size pictures aren't saved to this computer."}
+                    </strong>{" "}
+                    After 30 days they're gone for good.
+                  </span>
+                </>
+              )}
             </li>
             <li>
               <Icon name="clock" size={20} />
               <span>
-                It takes {duration(n * SECONDS_EACH)}. You can stop at any time:
-                emails already cleaned stay cleaned, and the rest stay in Ready
-                to clean.
+                It takes {takes(queue)}.{" "}
+                {queue.days > 1 &&
+                  "Each day it carries on by itself, if the app is open and the computer is awake. "}
+                You can stop at any time: emails already cleaned stay cleaned,
+                and the rest stay in Ready to clean.
               </span>
             </li>
             <li>
               <Icon name="trash" size={20} />
               <span>
                 When {n === 1 ? "it's" : `all ${count(n)} emails are`} cleaned,{" "}
-                {size(queue.frees)} is on its way back. You get the space by{" "}
-                {day(back)}, when Gmail deletes the originals from Trash.
+                {queue.downsize > 0 && "about "}
+                {size(queue.frees)} is on its way back.{" "}
+                {queue.days > 1
+                  ? "You get the space 30 days after each email is cleaned, when Gmail deletes the original from Trash."
+                  : `You get the space by ${day(back)}, when Gmail deletes the originals from Trash.`}
               </span>
             </li>
           </ul>
           {failed && (
             <p className="problem" role="alert">
-              Cleaning couldn't be started. Check that the app is still running,
-              then try again.
+              {failed}
             </p>
           )}
           <div className="dialog-actions">
@@ -172,4 +230,10 @@ function Confirm({
       </Modal>
     </ModalOverlay>
   );
+}
+
+function question({ remove, downsize }: Queue): string {
+  if (!downsize) return `Remove the files from ${emails(remove)}?`;
+  if (!remove) return `Make the pictures in ${emails(downsize)} smaller?`;
+  return `Remove the files from ${emails(remove)}, and make the pictures in ${emails(downsize)} smaller?`;
 }

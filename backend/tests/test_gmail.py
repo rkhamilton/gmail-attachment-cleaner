@@ -102,6 +102,72 @@ def test_uploads_stop_at_the_days_limit(google, monkeypatch):
     google.open().insert(b"x" * 1500, [], "t")
 
 
+def raw_email(size: int) -> Response:
+    """An email as the API sends it, in an answer of exactly this many bytes."""
+    around = len(ok({**FOUND, "raw": "", "pad": ""}).body)
+    data = (size - around) // 4 * 4
+    return ok({**FOUND, "raw": "A" * data, "pad": "x" * (size - around - data)})
+
+
+# Each of these emails is 3 million bytes, which the API sends as 4 million and a little.
+EMAIL, TRAVELS = 3_000_000, 4_002_000
+
+
+def test_downloads_stop_at_the_days_limit(google, monkeypatch):
+    monkeypatch.setattr(module, "DOWNLOADS_PER_DAY", 10_000_000)
+    for _ in range(2):
+        google.answers = [raw_email(TRAVELS)]
+        google.open().raw("a", EMAIL)  # started again each time
+    with pytest.raises(LimitReached) as limit:
+        google.open().raw("a", EMAIL)
+    assert (len(google.sent), limit.value.limit) == (2, "day")
+    a_day_later = START + timedelta(days=1)
+    assert a_day_later <= limit.value.until <= a_day_later + timedelta(minutes=2)
+    google.open().info("a")  # small requests go on
+    google.now = limit.value.until.timestamp() + 1
+    google.answers = [raw_email(TRAVELS)]
+    google.open().raw("a", EMAIL)
+
+
+def test_downloads_wait_at_the_hours_limit(google, monkeypatch):
+    monkeypatch.setattr(module, "DOWNLOADS_PER_HOUR", 5_000_000)
+    google.answers = [raw_email(TRAVELS)]
+    google.open().raw("a", EMAIL)
+    with pytest.raises(LimitReached) as limit:
+        google.open().raw("a", EMAIL)
+    assert limit.value.limit == "hour"
+    assert START + timedelta(hours=1) <= limit.value.until <= START + timedelta(hours=1, minutes=2)
+
+
+def downloaded(gmail: Gmail) -> float:
+    return sum(size for _, size in gmail.usage.downloads)
+
+
+def test_what_came_is_counted_and_a_download_with_no_answer_in_full(google):
+    gmail = google.open()
+    google.answers = [raw_email(5_000_000), NetworkError()]
+    gmail.raw("a", EMAIL)
+    assert downloaded(gmail) == 5_000_000
+    with pytest.raises(NetworkError):
+        gmail.raw("a", EMAIL)
+    assert downloaded(google.open()) == 5_000_000 + TRAVELS
+
+
+def test_when_there_is_room_for_the_rest(google, monkeypatch):
+    monkeypatch.setattr(module, "DOWNLOADS_PER_DAY", 10_000_000)
+    gmail = google.open()
+    for hours in (0, 5):
+        google.now = START.timestamp() + hours * 3600
+        google.answers = [raw_email(TRAVELS)]
+        gmail.raw("a", EMAIL)
+    assert gmail.allowance_at(1_000_000, 0) == datetime.fromtimestamp(google.now, UTC)
+    # For four million, the first must be a day old. For more than fits in a day, so must the second.
+    minute = timedelta(minutes=2)
+    assert START + timedelta(days=1) <= gmail.allowance_at(4_000_000, 0) <= START + timedelta(days=1) + minute
+    late = START + timedelta(days=1, hours=5)
+    assert late <= gmail.allowance_at(90_000_000, 0) <= late + minute
+
+
 @pytest.mark.parametrize(
     "answer",
     [error(429), *(error(403, reason) for reason in module.LIMIT_REASONS)],
@@ -185,7 +251,13 @@ def test_trash_is_listed_page_by_page(google):
 @pytest.mark.parametrize("damage", ["", "{", "null-ish"])
 def test_a_damaged_record_of_use_is_taken_as_a_busy_minute(google, damage):
     (google.folder / "gmail-api-usage.json").write_text(damage)
-    google.open().info("a")
+    gmail = google.open()
+    # Half of the day's 1.5 GB counts as used, and in the last hour.
+    for download, reached in ((800_000_000, "day"), (400_000_000, "hour")):
+        with pytest.raises(LimitReached) as limit:
+            gmail.check_allowance(download, 0)
+        assert limit.value.limit == reached
+    gmail.info("a")
     assert google.now - START.timestamp() >= 60
 
 
@@ -260,7 +332,7 @@ def test_requests_go_through_the_web_library_as_written(web, over_the_web):
         (200, {}, b""),
     ]
     assert over_the_web.insert(raw, ["INBOX"], "t") == "new"
-    assert over_the_web.raw("a")[1] == raw
+    assert over_the_web.raw("a", len(raw))[1] == raw
     over_the_web.modify("a", {"X"}, set())
     assert over_the_web.trash("a")
 

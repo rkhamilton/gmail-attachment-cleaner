@@ -1,9 +1,15 @@
 import type { Choice, Mark, Row } from "../api/client";
-import { OFFERED, whyNot } from "./marks";
+import { whyNot } from "./marks";
 
 const MARKS: { mark: Mark; label: string; key: string; does: string }[] = [
+  // First, because only some emails have it, and the others stay in line without it.
+  {
+    mark: "downsize",
+    label: "Downsize",
+    key: "D",
+    does: "Make the pictures smaller in",
+  },
   { mark: "keep", label: "Keep", key: "K", does: "Keep the files in" },
-  { mark: "downsize", label: "Downsize", key: "D", does: "Downsize" },
   {
     mark: "remove",
     label: "Remove files",
@@ -43,30 +49,25 @@ export function MarkButtons({
   }
   return (
     <span className="row-marks">
-      {MARKS.filter(({ mark }) => OFFERED.includes(mark)).map(
-        ({ mark, label, key, does }) => {
-          const reason = whyNot(row, mark);
-          return (
-            <button
-              key={mark}
-              type="button"
-              className={
-                mark === "keep" ? "quiet small-button" : "small-button"
-              }
-              aria-pressed={row.status === mark}
-              // Not `disabled`, so that pointing at it or reaching it by keyboard still says why.
-              aria-disabled={reason !== null}
-              aria-label={`${does} “${subject}”`}
-              title={reason ?? `${does} this email (${key})`}
-              onClick={() => onMark(row.status === mark ? "unreviewed" : mark)}
-            >
-              {mark === "remove" && row.status === "failed"
-                ? "Try again"
-                : label}
-            </button>
-          );
-        },
-      )}
+      {MARKS.map(({ mark, label, key, does }) => {
+        const reason = whyNot(row, mark);
+        if (mark === "downsize" && reason) return null;
+        return (
+          <button
+            key={mark}
+            type="button"
+            className={mark === "keep" ? "quiet small-button" : "small-button"}
+            aria-pressed={row.status === mark}
+            // Not `disabled`, so that pointing at it or reaching it by keyboard still says why.
+            aria-disabled={reason !== null}
+            aria-label={`${does} “${subject}”`}
+            title={reason ?? `${does} this email (${key})`}
+            onClick={() => onMark(row.status === mark ? "unreviewed" : mark)}
+          >
+            {mark === "remove" && row.status === "failed" ? "Try again" : label}
+          </button>
+        );
+      })}
     </span>
   );
 }

@@ -1,11 +1,13 @@
+from datetime import UTC, datetime
+
 import pytest
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from gmail_attachment_cleaner import marks as marks_module
 from gmail_attachment_cleaner.browse import FacetsRequest, Filters, Index, ListRequest
-from gmail_attachment_cleaner.database import Message
+from gmail_attachment_cleaner.database import Cleaned, Message, Run
 from gmail_attachment_cleaner.marks import CantUndo, Marks, review
+from gmail_attachment_cleaner.options import Options
 from gmail_attachment_cleaner.scan import add_messages
 
 from .fakes import ADDRESS, message
@@ -17,8 +19,6 @@ STORED = MB * 78 // 57
 def photo(size=MB):
     return ("photo.jpg", "image/jpeg", size)
 
-
-pytestmark = pytest.mark.usefixtures("downsize_ready")
 
 EMAILS = [
     message(1, size=5 * MB, files=[photo(), ("report.pdf", "application/pdf", MB)]),
@@ -69,8 +69,14 @@ def test_the_queue_is_never_filtered(marks, index):
 def test_marks_that_cant_apply_leave_the_status_as_it_was(marks, index):
     marks.mark([C], "keep")
     marked = marks.mark([A, B, C, DRAFT], "downsize")
-    assert (marked.marked, marked.drafts, marked.nothing_to_downsize) == (2, 1, 1)
-    assert statuses(index) == {A: "downsize", B: "downsize", C: "keep", DRAFT: "unreviewed", E: "unreviewed"}
+    assert (marked.marked, marked.drafts, marked.nothing_to_downsize) == (1, 1, 2)
+    assert statuses(index) == {
+        A: "downsize",
+        B: "unreviewed",
+        C: "keep",
+        DRAFT: "unreviewed",
+        E: "unreviewed",
+    }
     nothing = marks.mark([DRAFT], "remove")
     assert (nothing.marked, nothing.drafts, nothing.undo) == (0, 1, None)
 
@@ -79,16 +85,47 @@ def test_each_row_says_which_marks_can_apply(marks, index):
     possible = {row.id: row.marks for row in index.rows([A, B, C, DRAFT])}
     assert possible == {
         A: ["keep", "remove", "downsize"],
-        B: ["keep", "remove", "downsize"],
+        B: ["keep", "remove"],
         C: ["keep", "remove"],
         DRAFT: ["keep"],
     }
 
 
-def test_downsize_is_not_offered_until_it_is_built(marks, index, monkeypatch):
-    monkeypatch.setattr(marks_module, "DOWNSIZE_READY", False)
-    assert index.rows([A])[0].marks == ["keep", "remove"]
-    assert marks.mark([A], "downsize").marked == 0
+@pytest.mark.parametrize(
+    ("file", "offered"),
+    [
+        (("IMG_1.HEIC", "application/octet-stream", 300_001), True),
+        (("photo", "image/jpeg", 300_001), True),
+        (("logo.jpg", "image/jpeg", 300_000), False),
+        (("screen.png", "image/png", 5 * MB), False),
+    ],
+)
+def test_downsize_is_offered_for_big_jpeg_and_heic_photos(engine, index, file, offered):
+    add_messages(engine, [message(7, files=[file])])
+    assert ("downsize" in index.rows(["70"])[0].marks) == offered
+    assert Marks(engine).mark(["70"], "downsize").marked == offered  # the same rule, in the database
+
+
+def test_an_email_made_smaller_and_cleaned_again_was_decided_on_once(marks, engine):
+    def cleaned(original, copy):
+        about = dict(thread_id="t", labels="[]", date=datetime.now(UTC), sender_name="", sender_address="")
+        sizes = dict(subject="", size=1, copy_size=0, files="[]")
+        return Cleaned(
+            run_id=1, state="cleaned", mark="m", message_id=original, copy_id=copy, **about, **sizes
+        )
+
+    with Session(engine) as session:
+        session.add(Run(id=1, started_at=datetime.now(UTC), total=1))
+        session.flush()
+        session.add(cleaned("gone", A))  # A is the smaller copy, which the last scan found
+        session.commit()
+    marks.mark([A], "keep")
+    assert review(engine).reviewed == 1
+    with Session(engine) as session:
+        session.add(cleaned(A, "newest"))
+        session.execute(delete(Message).where(Message.id == A))
+        session.commit()
+    assert review(engine).reviewed == 1
 
 
 def test_signed_emails_cannot_be_cleaned(engine, index):
@@ -104,7 +141,7 @@ def test_emails_being_cleaned_cannot_be_marked(engine):
     add_messages(engine, EMAILS)
     marks = Marks(engine)
     before = marks.mark([A], "remove")
-    assert marks.start_run() == [A]
+    assert [work.id for work in marks.start_run(Options())] == [A]
     marked = marks.mark([A, B], "keep")
     assert (marked.marked, marked.running) == (1, 1)
     assert Index(engine, ADDRESS, marks).rows([A])[0].cannot == "running"
@@ -119,7 +156,7 @@ def test_emails_being_cleaned_are_not_work_for_the_next_run(engine):
     marks = Marks(engine)
     index = Index(engine, ADDRESS, marks)
     marks.mark([A], "remove")
-    marks.start_run()
+    marks.start_run(Options())
     marked = marks.mark([B], "remove")
     found = review(engine, marks.running)
     assert marked.queue == found.queue
@@ -167,15 +204,51 @@ def test_a_mark_that_marked_nothing_leaves_the_one_before_undoable(marks, index)
 
 
 def test_space_to_free_is_what_gmail_stores(marks, index, engine):
-    marks.mark([A, B], "downsize")
+    marks.mark([A], "downsize")
     marks.mark([C], "remove")
-    freed = {row.id: row.frees for row in index.rows([A, B, C, E])}
-    # Half of the photo; nothing for a video, until its settings exist; all of the PDF.
-    assert freed == {A: STORED // 2, B: 0, C: STORED, E: None}
+    freed = {row.id: row.frees for row in index.rows([A, C, E])}
+    # The photo becomes about 310 KB, of which 690 KB less is stored as 78/57 of that. All of the PDF.
+    assert freed == {A: 944_210, C: STORED, E: None}
     found = review(engine)
-    assert (found.reviewed, found.unreviewed) == (3, 2)
-    assert (found.queue.remove, found.queue.downsize) == (1, 2)
-    assert found.queue.frees == STORED // 2 + STORED
+    assert (found.reviewed, found.unreviewed) == (2, 3)
+    assert (found.queue.remove, found.queue.downsize) == (1, 1)
+    assert found.queue.frees == 944_210 + STORED
+
+
+def test_a_photo_that_would_hardly_get_smaller_frees_nothing(marks, index, engine):
+    marks.options.set(Options(megapixels=4, quality=95))  # about 1.3 MB each, and this one is 1 MB
+    marks.mark([A], "downsize")
+    assert (index.rows([A])[0].frees, review(engine).queue.frees) == (0, 0)
+
+
+def test_what_needs_no_download_goes_first_then_what_frees_most_for_it(engine):
+    marks = Marks(engine)
+    add_messages(
+        engine,
+        [
+            message(1, size=20 * MB, files=[photo(5 * MB), ("a.mov", "video/quicktime", 9 * MB)]),
+            message(2, size=8 * MB, files=[photo(5 * MB)]),
+            message(3, size=1 * MB, files=[("a.pdf", "application/pdf", MB // 2)]),
+            message(4, size=2 * MB, files=[("b.pdf", "application/pdf", MB)]),
+        ],
+    )
+    marks.mark(["10", "20"], "downsize")
+    marks.mark(["30", "40"], "remove")
+    assert [work.id for work in marks.queued()] == ["40", "30", "20", "10"]
+
+
+def test_the_queue_says_what_is_downloaded_and_on_how_many_days(engine):
+    marks = Marks(engine)
+    many = [message(n, size=20 * MB, files=[("a.pdf", "application/pdf", 14 * MB)]) for n in range(1, 101)]
+    add_messages(engine, many)
+    marks.mark([m.id for m in many], "remove")
+    queue = review(engine).queue
+    assert (queue.download, queue.days) == (0, 1)
+    marks.options.set(Options(save=True))
+    queue = marks.review().queue
+    # 2 GB of emails, which travel as 2.7 GB, and their small copies: two days at 1.5 GB a day.
+    assert queue.download == pytest.approx(2.8e9, rel=0.05)
+    assert queue.days == 2
 
 
 def test_the_status_filter_counts_with_the_other_filters(marks, index):

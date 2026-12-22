@@ -589,6 +589,71 @@
         }
       }
     },
+    "/api/options": {
+      "patch": {
+        "summary": "Choose Options",
+        "description": "How small pictures become, and whether files are saved first, from the next run on.",
+        "operationId": "choose_options_api_options_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewOptions"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/options/folder": {
+      "post": {
+        "summary": "Choose Folder",
+        "description": "Open the computer's own window for choosing the folder to save files in, and wait for it.",
+        "operationId": "choose_folder_api_options_folder_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/api/options/folder/open": {
+      "post": {
+        "summary": "Open Folder",
+        "operationId": "open_folder_api_options_folder_open_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "507": {
+            "description": "Insufficient Storage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/runs": {
       "get": {
         "summary": "Past Runs",
@@ -626,6 +691,57 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "Insufficient Storage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/runs/carry-on": {
+      "post": {
+        "summary": "Carry On",
+        "description": "Clean what an earlier run left when it had downloaded or uploaded enough for a day.",
+        "operationId": "carry_on_api_runs_carry_on_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "Insufficient Storage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Dont Carry On",
+        "operationId": "dont_carry_on_api_runs_carry_on_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           }
         }
       }
@@ -923,6 +1039,65 @@
         }
       }
     },
+    "/api/attachments/{attachment_id}/save": {
+      "post": {
+        "summary": "Save Attachment",
+        "operationId": "save_attachment_api_attachments__attachment_id__save_post",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedFile"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Insufficient Storage"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/messages/{message_id}/text": {
       "get": {
         "summary": "Message Text",
@@ -965,6 +1140,10 @@
   },
   "components": {
     "schemas": {
+      "Action": {
+        "type": "string",
+        "enum": ["remove", "downsize"]
+      },
       "AppState": {
         "properties": {
           "view": {
@@ -1078,6 +1257,48 @@
                 "type": "null"
               }
             ]
+          },
+          "carry_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CarryOn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Options"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "save_folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Save Folder"
+          },
+          "photo_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Size"
           }
         },
         "type": "object",
@@ -1103,6 +1324,27 @@
         "type": "object",
         "required": ["file"],
         "title": "Body_add_key_api_key_post"
+      },
+      "CarryOn": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "emails": {
+            "type": "integer",
+            "title": "Emails"
+          },
+          "ask": {
+            "type": "boolean",
+            "title": "Ask"
+          }
+        },
+        "type": "object",
+        "required": ["at", "emails", "ask"],
+        "title": "CarryOn",
+        "description": "The emails that a new run cleans when the app may download or upload more."
       },
       "Choice": {
         "type": "string",
@@ -1155,7 +1397,16 @@
       },
       "End": {
         "type": "string",
-        "enum": ["finished", "stopped", "problem", "interrupted"]
+        "enum": [
+          "finished",
+          "stopped",
+          "problem",
+          "interrupted",
+          "daily_limit",
+          "disk_full",
+          "folder_gone",
+          "no_room"
+        ]
       },
       "Facets": {
         "properties": {
@@ -1312,10 +1563,21 @@
           "size": {
             "type": "integer",
             "title": "Size"
+          },
+          "new_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Size"
           }
         },
         "type": "object",
-        "required": ["name", "size"],
+        "required": ["name", "size", "new_size"],
         "title": "File"
       },
       "Filters": {
@@ -1571,6 +1833,49 @@
         "required": ["ids", "status"],
         "title": "NewMark"
       },
+      "NewOptions": {
+        "properties": {
+          "megapixels": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [1, 2, 4]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Megapixels"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 95.0,
+                "minimum": 50.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "save": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Save"
+          }
+        },
+        "type": "object",
+        "title": "NewOptions",
+        "description": "Those to change. The others stay as they are."
+      },
       "NewView": {
         "properties": {
           "name": {
@@ -1587,6 +1892,41 @@
         "required": ["name", "filters"],
         "title": "NewView"
       },
+      "Options": {
+        "properties": {
+          "megapixels": {
+            "type": "integer",
+            "enum": [1, 2, 4],
+            "title": "Megapixels",
+            "default": 2
+          },
+          "quality": {
+            "type": "integer",
+            "maximum": 95.0,
+            "minimum": 50.0,
+            "title": "Quality",
+            "default": 80
+          },
+          "save": {
+            "type": "boolean",
+            "title": "Save",
+            "default": false
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          }
+        },
+        "type": "object",
+        "title": "Options"
+      },
       "PastEmail": {
         "properties": {
           "id": {
@@ -1595,6 +1935,9 @@
           },
           "state": {
             "$ref": "#/components/schemas/State"
+          },
+          "action": {
+            "$ref": "#/components/schemas/Action"
           },
           "reason": {
             "anyOf": [
@@ -1649,12 +1992,21 @@
               }
             ],
             "title": "Undo Until"
+          },
+          "cleaned_again": {
+            "type": "boolean",
+            "title": "Cleaned Again"
+          },
+          "saved": {
+            "type": "boolean",
+            "title": "Saved"
           }
         },
         "type": "object",
         "required": [
           "id",
           "state",
+          "action",
           "reason",
           "thread_id",
           "date",
@@ -1663,7 +2015,9 @@
           "subject",
           "files",
           "size",
-          "undo_until"
+          "undo_until",
+          "cleaned_again",
+          "saved"
         ],
         "title": "PastEmail"
       },
@@ -1725,9 +2079,17 @@
             "type": "integer",
             "title": "Failed"
           },
+          "kept": {
+            "type": "integer",
+            "title": "Kept"
+          },
           "in_trash": {
             "type": "integer",
             "title": "In Trash"
+          },
+          "can_undo": {
+            "type": "integer",
+            "title": "Can Undo"
           },
           "undone": {
             "type": "integer",
@@ -1752,6 +2114,17 @@
               }
             ],
             "title": "Freed By"
+          },
+          "saved_in": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved In"
           }
         },
         "type": "object",
@@ -1762,11 +2135,14 @@
           "seconds",
           "cleaned",
           "failed",
+          "kept",
           "in_trash",
+          "can_undo",
           "undone",
           "size",
           "waiting",
-          "freed_by"
+          "freed_by",
+          "saved_in"
         ],
         "title": "PastRun"
       },
@@ -1902,6 +2278,21 @@
             "type": "integer",
             "title": "Frees",
             "default": 0
+          },
+          "download": {
+            "type": "integer",
+            "title": "Download",
+            "default": 0
+          },
+          "seconds": {
+            "type": "integer",
+            "title": "Seconds",
+            "default": 0
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days",
+            "default": 1
           }
         },
         "type": "object",
@@ -1921,7 +2312,9 @@
           "refused",
           "check",
           "deleted",
-          "unexpected"
+          "unexpected",
+          "small",
+          "unshrinkable"
         ]
       },
       "Result": {
@@ -2166,6 +2559,21 @@
               }
             ],
             "title": "Freed By"
+          },
+          "small": {
+            "type": "integer",
+            "title": "Small",
+            "default": 0
+          },
+          "unshrinkable": {
+            "type": "integer",
+            "title": "Unshrinkable",
+            "default": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "default": 0
           }
         },
         "type": "object",
@@ -2179,7 +2587,7 @@
       },
       "RunPhase": {
         "type": "string",
-        "enum": ["working", "paused", "daily_limit", "offline"]
+        "enum": ["working", "paused", "hour_limit", "daily_limit", "offline"]
       },
       "RunProgress": {
         "properties": {
@@ -2234,6 +2642,21 @@
         "type": "object",
         "required": ["kind", "done", "failed", "total"],
         "title": "RunProgress"
+      },
+      "SavedFile": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "folder": {
+            "type": "string",
+            "title": "Folder"
+          }
+        },
+        "type": "object",
+        "required": ["name", "folder"],
+        "title": "SavedFile"
       },
       "Savings": {
         "properties": {
@@ -2329,6 +2752,7 @@
           "undoing",
           "cleaned",
           "failed",
+          "kept",
           "freed",
           "undone",
           "restored"
