@@ -5,7 +5,8 @@ import { monthName, periodLabel } from "./filters";
 
 /**
  * Storage by year, or by month within a chosen year. Click a bar to choose it; Shift-click or drag
- * for a range. By keyboard: arrow keys move between bars, Enter chooses, Shift and an arrow extends.
+ * for a range, or choose the years below. By keyboard: arrow keys move between bars, Enter chooses,
+ * Shift and an arrow extends.
  */
 export function Timeline({
   years,
@@ -77,29 +78,22 @@ export function Timeline({
 
   if (bars.length === 0) return null;
   const label = (bar: Count) =>
-    bar.value.length === 4 ? bar.value : monthName(bar.value);
-  const summary = period ? periodLabel(period) : (year ?? "All years");
+    bar.value.length === 4 ? bar.value : monthName(bar.value, "short");
 
   return (
     <section className="panel" aria-labelledby="timeline-title">
       <div className="panel-head">
-        <h2 id="timeline-title">Timeline</h2>
-        {year ? (
-          <button
-            type="button"
-            className="link-button small"
-            onClick={onAllYears}
-          >
+        <h2 id="timeline-title">{year ? `Months of ${year}` : "Year"}</h2>
+        {year && (
+          <button type="button" className="link small" onClick={onAllYears}>
             All years
           </button>
-        ) : (
-          <span className="panel-hint">Shift-click or drag for a range</span>
         )}
       </div>
       <div
         className="timeline"
         role="group"
-        aria-label={`Storage by ${year ? "month" : "year"}. ${summary}`}
+        aria-label={`Storage by ${year ? "month" : "year"}. ${period ? periodLabel(period) : "All years"}`}
         onPointerUp={() => (dragging.current = false)}
         onPointerLeave={() => (dragging.current = false)}
       >
@@ -110,7 +104,7 @@ export function Timeline({
               buttons.current[index] = element;
             }}
             type="button"
-            className="bar"
+            className="timeline-bar"
             tabIndex={index === Math.min(focus, bars.length - 1) ? 0 : -1}
             aria-pressed={chosen(bar.value)}
             aria-label={`${year ? `${monthName(bar.value)} ${year}` : bar.value}: ${size(bar.size)} in ${count(bar.messages)} ${bar.messages === 1 ? "email" : "emails"}`}
@@ -138,18 +132,67 @@ export function Timeline({
             onKeyDown={(event) => onKeyDown(event, index)}
           >
             <span
-              className="bar-fill"
+              className="timeline-fill"
               style={{ height: `${Math.max(3, (bar.size / biggest) * 100)}%` }}
             />
           </button>
         ))}
       </div>
-      <div className="timeline-axis" aria-hidden="true">
-        <span>{label(bars[0])}</span>
-        <span>{summary}</span>
-        <span>{label(bars[bars.length - 1])}</span>
-      </div>
+      {year ? (
+        <div className="timeline-axis" aria-hidden="true">
+          <span>{label(bars[0])}</span>
+          <span>{label(bars[bars.length - 1])}</span>
+        </div>
+      ) : (
+        <YearRange years={years} period={period} onChoose={onChoose} />
+      )}
     </section>
+  );
+}
+
+function YearRange({
+  years,
+  period,
+  onChoose,
+}: {
+  years: Count[];
+  period: Period | null;
+  onChoose: (period: Period | null, zoomYear: string | null) => void;
+}) {
+  const [first, last] = [years[0].value, years[years.length - 1].value];
+  const start = period?.start.slice(0, 4) ?? first;
+  const end = period?.end.slice(0, 4) ?? last;
+  // A chosen year may have no emails with the other filters.
+  const options = [...new Set([...years.map((y) => y.value), start, end])];
+  options.sort();
+  const choose = (from: string, to: string) =>
+    onChoose(
+      from === first && to === last ? null : { start: from, end: to },
+      null,
+    );
+  const select = (
+    label: string,
+    value: string,
+    onChange: (value: string) => void,
+  ) => (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    >
+      {options.map((option) => (
+        <option key={option}>{option}</option>
+      ))}
+    </select>
+  );
+  return (
+    <div className="timeline-range">
+      {select("From year", start, (from) =>
+        choose(from, from > end ? from : end),
+      )}
+      to
+      {select("To year", end, (to) => choose(to < start ? to : start, to))}
+    </div>
   );
 }
 

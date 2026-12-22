@@ -1184,6 +1184,18 @@
             "type": "boolean",
             "title": "More People"
           },
+          "queued": {
+            "type": "integer",
+            "title": "Queued"
+          },
+          "cleaning": {
+            "type": "integer",
+            "title": "Cleaning"
+          },
+          "cleaned": {
+            "type": "integer",
+            "title": "Cleaned"
+          },
           "sent_to": {
             "type": "boolean",
             "title": "Sent To"
@@ -1230,6 +1242,9 @@
           "who",
           "people",
           "more_people",
+          "queued",
+          "cleaning",
+          "cleaned",
           "sent_to",
           "years",
           "months",
@@ -1270,7 +1285,7 @@
             "maximum": 1000.0,
             "minimum": 1.0,
             "title": "People Limit",
-            "default": 10
+            "default": 5
           },
           "year": {
             "anyOf": [
@@ -1721,6 +1736,22 @@
           "size": {
             "type": "integer",
             "title": "Size"
+          },
+          "waiting": {
+            "type": "integer",
+            "title": "Waiting"
+          },
+          "freed_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freed By"
           }
         },
         "type": "object",
@@ -1733,7 +1764,9 @@
           "failed",
           "in_trash",
           "undone",
-          "size"
+          "size",
+          "waiting",
+          "freed_by"
         ],
         "title": "PastRun"
       },
@@ -1801,7 +1834,7 @@
           },
           "thumbnail_size": {
             "$ref": "#/components/schemas/ThumbnailSize",
-            "default": "medium"
+            "default": "small"
           },
           "first_email": {
             "anyOf": [
@@ -2121,6 +2154,18 @@
               }
             ],
             "title": "Seconds"
+          },
+          "freed_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Freed By"
           }
         },
         "type": "object",
@@ -2299,7 +2344,7 @@
       },
       "ThumbnailSize": {
         "type": "string",
-        "enum": ["small", "medium", "large"]
+        "enum": ["small", "large"]
       },
       "Tile": {
         "properties": {

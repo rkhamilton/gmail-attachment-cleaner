@@ -15,6 +15,8 @@ const keyProblems: Record<KeyProblem, string> = {
     "This key is for a different kind of app. On Google's setup page, choose Desktop app, then download the file again.",
 };
 
+const googleSetupPage =
+  "https://console.cloud.google.com/auth/overview/personal";
 const gmailApiPage =
   "https://console.cloud.google.com/apis/library/gmail.googleapis.com";
 
@@ -23,14 +25,14 @@ export function Setup({ state }: { state: AppState }) {
     <>
       <h1>Set up Gmail Attachment Cleaner</h1>
       <p>
-        This app lets you free up Google storage by removing or shrinking email
-        attachments that you select. It runs only on this computer. Nothing in
-        your Gmail changes until you choose to.
+        Free up Google storage by removing the files from emails you choose. The
+        emails stay. The app runs only on this computer, and nothing in your
+        Gmail changes until you choose to.
       </p>
-      <ol className="steps">
+      <ol className="setup-steps">
         <KeyStep done={state.key_added} />
         <SignInStep active={state.key_added} problem={state.sign_in_problem} />
-        <li className="step upcoming">
+        <li className="setup-step upcoming">
           <h2>Find your emails with attachments</h2>
           <p>This starts on its own after you sign in.</p>
         </li>
@@ -48,11 +50,8 @@ function KeyStep({ done }: { done: boolean }) {
   }
 
   return (
-    <li className={done ? "step done" : "step"}>
-      <h2>
-        Add your Google key{" "}
-        {done && <span className="tick" aria-label="done" role="img" />}
-      </h2>
+    <li className={done ? "setup-step done" : "setup-step"}>
+      <h2>Add your Google key</h2>
       {done ? (
         <p>
           Your key is added.{" "}
@@ -60,15 +59,19 @@ function KeyStep({ done }: { done: boolean }) {
             acceptedFileTypes={[".json", "application/json"]}
             onSelect={choose}
           >
-            <Button className="link-button">Choose a different file</Button>
+            <Button className="link">Choose a different file</Button>
           </FileTrigger>
         </p>
       ) : (
         <>
           <p>
-            Choose the file you downloaded from Google during setup. Its name
-            starts with <code>client_secret</code> and ends with{" "}
-            <code>.json</code>.
+            The app needs its own key to your Gmail. You create it once, it's
+            free, and it works only for your account.
+          </p>
+          <GetKey />
+          <p>
+            Then choose the file you downloaded. Its name starts with{" "}
+            <code>client_secret</code> and ends with <code>.json</code>.
           </p>
           <FileTrigger
             acceptedFileTypes={[".json", "application/json"]}
@@ -76,10 +79,6 @@ function KeyStep({ done }: { done: boolean }) {
           >
             <Button className="primary">Choose file</Button>
           </FileTrigger>
-          <p className="hint">
-            Don't have it yet? Follow the steps under "Connect the app to your
-            Gmail" in the app's README file.
-          </p>
         </>
       )}
       {problem && (
@@ -91,6 +90,49 @@ function KeyStep({ done }: { done: boolean }) {
   );
 }
 
+/** The same steps as in README.md. */
+function GetKey() {
+  return (
+    <ol className="key-steps">
+      <li>
+        Open{" "}
+        <Link
+          className="link"
+          href={googleSetupPage}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Google's setup page
+        </Link>
+        , signed in with <strong>the Gmail account you want to clean up</strong>
+        . If you have several accounts, check the picture in the top right
+        corner.
+      </li>
+      <li>
+        For the application type, choose <strong>Desktop app</strong>. Accept
+        the terms and click <strong>Continue</strong>.
+      </li>
+      <li>
+        Click <strong>Download JSON</strong>. Google shows this only once. Keep
+        the file private.
+      </li>
+      <li>
+        Open the{" "}
+        <Link
+          className="link"
+          href={gmailApiPage}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Gmail API page
+        </Link>
+        , check that the project named at the top is the one you just created,
+        and click <strong>Enable</strong>.
+      </li>
+    </ol>
+  );
+}
+
 function SignInStep({
   active,
   problem,
@@ -99,7 +141,7 @@ function SignInStep({
   problem: AppState["sign_in_problem"];
 }) {
   return (
-    <li className={active ? "step" : "step upcoming"}>
+    <li className={active ? "setup-step" : "setup-step upcoming"}>
       <h2>Sign in to Google</h2>
       {active && (
         <>
@@ -109,7 +151,8 @@ function SignInStep({
           </p>
           <p>
             Google will ask to let this app read, change and delete your email.
-            The app needs this to clean up attachments later. Allow all of it.
+            The app needs this to remove files from emails later. Allow all of
+            it.
           </p>
           {problem === "api_not_enabled" ? (
             <ApiNotEnabled />
@@ -141,7 +184,7 @@ function ApiNotEnabled() {
         check that your project is selected at the top, and click{" "}
         <strong>Enable</strong>. It can take a few minutes to start working.
       </p>
-      <div className="actions">
+      <div className="problem-actions">
         <Link
           className="button"
           href={gmailApiPage}

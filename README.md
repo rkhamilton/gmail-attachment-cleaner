@@ -2,7 +2,7 @@
 
 Free up Google storage by removing or shrinking old email attachments, while keeping the emails themselves.
 
-> **Status: in development.** The app isn't ready to use yet. So far it can sign in and count your emails with attachments, but it can't clean anything. The Google setup steps below have been tried and work. The install steps have been tried only on a Mac.
+> **Status: in development.** The app isn't ready for everyday use yet. It can find your emails with attachments, remove the files from the ones you choose, and undo that for 30 days, but so far it has been tried only on a test account. It can't make pictures smaller yet. The Google setup steps below have been tried and work. The install steps have been tried only on a Mac.
 
 ## What it will do
 

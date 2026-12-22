@@ -1,7 +1,7 @@
 """What past runs did, from the record kept of every email cleaned."""
 
 import json
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from pydantic import BaseModel
 from sqlalchemy import Engine, case, func, select
@@ -9,9 +9,8 @@ from sqlalchemy.orm import Session
 
 from .database import Cleaned, Run
 from .marks import Reason
-from .runner import IN_PROGRESS, End, State
+from .runner import IN_PROGRESS, KEPT_IN_TRASH, End, State
 
-KEPT_IN_TRASH = timedelta(days=30)  # then Gmail deletes it for good
 MOST_EMAILS = 100  # in one request
 _FREED = Cleaned.size - Cleaned.copy_size
 
@@ -33,6 +32,8 @@ class PastRun(BaseModel):
     in_trash: int  # emails whose originals are still in Trash, so they can be undone
     undone: int
     size: int  # bytes freed, or that will be, without what was undone
+    waiting: int  # bytes of those that will be, once the originals leave Trash
+    freed_by: datetime | None  # about when Gmail deletes the last of the originals still in Trash
 
 
 class File(BaseModel):
@@ -90,17 +91,29 @@ def runs(engine: Engine) -> list[PastRun]:
                 _count("cleaned"),
                 _count("undone", "restored"),
                 _size("cleaned", "freed"),
+                _size("cleaned"),
+                func.max(case((Cleaned.state == "cleaned", Cleaned.cleaned_at))),
             )
             .outerjoin(Cleaned, Cleaned.run_id == Run.id)
             .group_by(Run.id)
             .order_by(Run.id.desc())
         ).all()
-    names = ("id", "started_at", "ended", "seconds", "cleaned", "failed", "in_trash", "undone", "size")
-    past = []
-    for run_id, started, ended, finished, *counts in found:
-        values = (run_id, started, ended, seconds(started, finished, ended), *counts)
-        past.append(PastRun(**dict(zip(names, values, strict=True))))
-    return past
+    return [
+        PastRun(
+            id=run_id,
+            started_at=started,
+            ended=ended,
+            seconds=seconds(started, finished, ended),
+            cleaned=cleaned,
+            failed=failed,
+            in_trash=in_trash,
+            undone=undone,
+            size=size,
+            waiting=waiting,
+            freed_by=last and last + KEPT_IN_TRASH,
+        )
+        for run_id, started, ended, finished, cleaned, failed, in_trash, undone, size, waiting, last in found
+    ]
 
 
 def seconds(started: datetime, finished: datetime | None, ended: End | None) -> int | None:

@@ -114,6 +114,25 @@ def test_emails_being_cleaned_cannot_be_marked(engine):
     assert marks.mark([A], "keep").marked == 1
 
 
+def test_emails_being_cleaned_are_not_work_for_the_next_run(engine):
+    add_messages(engine, EMAILS)
+    marks = Marks(engine)
+    index = Index(engine, ADDRESS, marks)
+    marks.mark([A], "remove")
+    marks.start_run()
+    marked = marks.mark([B], "remove")
+    found = review(engine, marks.running)
+    assert marked.queue == found.queue
+    assert (found.queue.remove, found.reviewed) == (1, 2)
+    assert found.queue.frees == index.rows([B])[0].frees
+    assert index.list(ListRequest(view="queue")).ids == [B]
+    facets = index.facets(FacetsRequest())
+    assert (facets.queued, facets.cleaning) == (1, 1)
+    marks.end_run()  # stopped before it got to the email
+    assert review(engine, marks.running).queue.remove == 2
+    assert index.list(ListRequest(view="queue")).ids == [A, B]
+
+
 def test_undo_gives_back_mixed_statuses(marks, index):
     marks.mark([A], "keep")
     marks.mark([B], "remove")

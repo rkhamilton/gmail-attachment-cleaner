@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import (
     ColumnElement,
     Engine,
@@ -25,6 +25,7 @@ from .database import (
     DRAFT,
     SENT,
     Attachment,
+    Cleaned,
     Decision,
     Kind,
     Message,
@@ -40,7 +41,7 @@ type Who = Literal["others", "me"]
 type SizeRange = Literal["over_25", "10_25", "5_10", "1_5", "under_1"]
 type StatusFilter = Literal["unreviewed", "keep", "failed", "all"]
 type Sort = Literal["biggest", "newest", "oldest", "sender"]
-type ThumbnailSize = Literal["small", "medium", "large"]
+type ThumbnailSize = Literal["small", "large"]
 
 MB = 1_000_000  # as the interface shows sizes
 SIZE_RANGES: dict[str, tuple[int, int | None]] = {
@@ -59,7 +60,7 @@ SYSTEM_LABELS = {
     "\\Draft": "Drafts",
 }
 _SYSTEM_ORDER = {label: n for n, label in enumerate(SYSTEM_LABELS)}
-PEOPLE_SHOWN = 10
+PEOPLE_SHOWN = 5
 MOST_ROWS = 200  # in one request
 
 
@@ -159,6 +160,10 @@ class Facets(BaseModel):
     who: list[Count]
     people: list[Count]
     more_people: bool
+    # What has become of the emails that match, apart from their status, and are no longer to be decided on:
+    queued: int
+    cleaning: int  # by the run in progress
+    cleaned: int  # emails from the people chosen that are cleaned already, so are listed nowhere here
     sent_to: bool  # the people panel lists recipients, because only "Me" is chosen
     years: list[Count]
     months: list[Count]  # of `year`, if asked for
@@ -178,7 +183,7 @@ class Place(BaseModel):
 
     filters: Filters = Filters()
     sort: Sort = "biggest"
-    thumbnail_size: ThumbnailSize = "medium"
+    thumbnail_size: ThumbnailSize = "small"
     first_email: str | None = None  # the first email on screen that is still in the list
     year: str | None = None  # the year whose months the timeline shows
 
@@ -224,25 +229,39 @@ class Index:
         return conditions
 
     def _people_condition(self, filters: Filters) -> ColumnElement[bool]:
-        addresses = [p.lower() for p in filters.people if not p.startswith("@")]
-        domains = [p.lower() for p in filters.people if p.startswith("@")]
-
-        def matches(column) -> ColumnElement[bool]:
-            lowered = func.lower(column)
-            return or_(
-                lowered.in_(addresses) if addresses else false(),
-                *(lowered.like(f"%{_escape(domain)}", escape="\\") for domain in domains),
-            )
-
         if _sent_to(filters):
-            return _has(Recipient, matches(Recipient.address))
-        return matches(Message.sender_address)
+            return _has(Recipient, _is_one_of(Recipient.address, filters.people))
+        return _is_one_of(Message.sender_address, filters.people)
+
+    def _running(self) -> ColumnElement[bool]:
+        """A run has taken the email on, so it isn't work for the next one."""
+        return among(Message.id, self.marks.running if self.marks else ())
+
+    def _queued(self, session: Session, filters: Filters) -> tuple[int, int]:
+        """How many emails that match the filters, whatever their status, are queued and being cleaned."""
+        matching = (*self._conditions(filters, "status"), _STATUS.in_(QUEUED))
+        queued, cleaning = (
+            session.scalar(select(func.count()).select_from(Message).where(*matching, running))
+            for running in (~self._running(), self._running())
+        )
+        return queued, cleaning
+
+    def _cleaned(self, session: Session, filters: Filters) -> int:
+        if not filters.people or _sent_to(filters):
+            return 0
+        return session.scalar(
+            select(func.count())
+            .select_from(Cleaned)
+            .where(
+                Cleaned.state.in_(("cleaned", "freed")), _is_one_of(Cleaned.sender_address, filters.people)
+            )
+        )
 
     # The list
 
     def list(self, request: ListRequest) -> EmailList:
         if request.view == "queue":
-            conditions = [_has(Attachment), _STATUS.in_(QUEUED)]
+            conditions = [_has(Attachment), _STATUS.in_(QUEUED), ~self._running()]
         else:
             conditions = self._conditions(request.filters)
             if request.keep:
@@ -377,6 +396,8 @@ class Index:
             who = {value: self._who_count(session, filters, value) for value in ("others", "me")}
 
             people, more = self._people_counts(session, request)
+            queued, cleaning = self._queued(session, filters)
+            cleaned = self._cleaned(session, filters)
 
             local = func.datetime(Message.date, "localtime")
             years = sorted(counts(func.strftime("%Y", local), "period"))
@@ -408,15 +429,20 @@ class Index:
             status=[
                 _count(value, label, statuses)
                 for value, label in (
-                    ("unreviewed", "Unreviewed"),
-                    ("keep", "Keep"),
-                    ("failed", "Failed"),
+                    ("unreviewed", "Not decided yet"),
+                    ("keep", "Keeping"),
+                    ("failed", "Couldn't be cleaned"),
                     ("all", "All"),
                 )
             ],
-            who=[_count(value, label, who) for value, label in (("others", "Others"), ("me", "Me"))],
+            who=[
+                _count(value, label, who) for value, label in (("others", "Received"), ("me", "Sent by you"))
+            ],
             people=people,
             more_people=more,
+            queued=queued,
+            cleaning=cleaning,
+            cleaned=cleaned,
             sent_to=_sent_to(filters),
             years=[Count(value=v, label=v, messages=n, size=s) for v, n, s in years],
             months=[Count(value=v, label=v, messages=n, size=s) for v, n, s in months],
@@ -426,16 +452,16 @@ class Index:
                     ("picture", "Pictures"),
                     ("video", "Videos"),
                     ("document", "Documents"),
-                    ("other", "Other"),
+                    ("other", "Other files"),
                 )
             ],
             sizes=[
                 _count(value, label, sizes)
                 for value, label in (
                     ("over_25", "Over 25 MB"),
-                    ("10_25", "10–25 MB"),
-                    ("5_10", "5–10 MB"),
-                    ("1_5", "1–5 MB"),
+                    ("10_25", "10 to 25 MB"),
+                    ("5_10", "5 to 10 MB"),
+                    ("1_5", "1 to 5 MB"),
                     ("under_1", "Under 1 MB"),
                 )
             ],
@@ -464,40 +490,49 @@ class Index:
         lowered = func.lower(address)
         domains = request.people_by == "domains"
         value = ("@" + func.substr(lowered, func.instr(lowered, "@") + 1)) if domains else lowered
-        inner = select(
+        emails = select(
             value.label("value"),
             name.label("name"),
             Message.id.label("id"),
             Message.size.label("size"),
         ).select_from(Message)
         if sent_to:
-            inner = inner.join(Recipient, Recipient.message_id == Message.id)
+            emails = emails.join(Recipient, Recipient.message_id == Message.id)
+
+        def people(*conditions, limit: int | None = None) -> list[Count]:
+            inner = emails.where(*self._conditions(filters, "people"), *conditions).subquery()
+            # Each message counted once per person, even if they are in To and Cc.
+            per_message = (
+                select(inner.c.value, func.max(inner.c.name).label("name"), inner.c.id, inner.c.size)
+                .group_by(inner.c.value, inner.c.id)
+                .subquery()
+            )
+            size = func.sum(per_message.c.size)
+            found = session.execute(
+                select(per_message.c.value, func.max(per_message.c.name), func.count(), size)
+                .group_by(per_message.c.value)
+                .order_by(size.desc(), per_message.c.value)
+                .limit(limit)
+            )
+            return [
+                Count(value=v, label=v if domains or not n else n, messages=c, size=s) for v, n, c, s in found
+            ]
+
         find = [
             or_(name.like(f"%{_escape(word)}%", escape="\\"), lowered.like(f"%{_escape(word)}%", escape="\\"))
             for word in request.people_find.lower().split()
         ]
-        inner = inner.where(*self._conditions(filters, "people"), *find).subquery()
-        # Each message counted once per person, even if they are in To and Cc.
-        per_message = (
-            select(inner.c.value, func.max(inner.c.name).label("name"), inner.c.id, inner.c.size)
-            .group_by(inner.c.value, inner.c.id)
-            .subquery()
-        )
-        rows = session.execute(
-            select(
-                per_message.c.value,
-                func.max(per_message.c.name),
-                func.count(),
-                func.sum(per_message.c.size),
-            )
-            .group_by(per_message.c.value)
-            .order_by(func.sum(per_message.c.size).desc(), per_message.c.value)
-            .limit(request.people_limit + 1)
-        ).all()
-        people = [
-            Count(value=v, label=v if domains or not n else n, messages=c, size=s) for v, n, c, s in rows
-        ]
-        return people[: request.people_limit], len(people) > request.people_limit
+        most = people(*find, limit=request.people_limit + 1)
+        shown, more = most[: request.people_limit], len(most) > request.people_limit
+        # Those chosen are always listed, whatever is being looked for, so that they can be seen and unchosen.
+        chosen = {p.lower() for p in filters.people if p.startswith("@") == domains}
+        missing = chosen - {count.value for count in shown}
+        if missing:
+            others = people(value.in_(missing))
+            gone = sorted(missing - {count.value for count in others})
+            shown += others
+            shown += [Count(value=p, label=_name(session, p), messages=0, size=0) for p in gone]
+        return shown, more
 
     # Saved views
 
@@ -531,7 +566,10 @@ class Index:
     def place(self) -> Place:
         with Session(self.engine) as session:
             saved = session.get(Remembered, "place")
-            return Place.model_validate_json(saved.value) if saved else Place()
+            try:
+                return Place.model_validate_json(saved.value) if saved else Place()
+            except ValidationError:  # saved by a version of the app with other choices
+                return Place()
 
     def save_place(self, place: Place) -> None:
         with Session(self.engine) as session:
@@ -564,6 +602,28 @@ def _has_label(label: str) -> ColumnElement[bool]:
 
 def _sent_to(filters: Filters) -> bool:
     return set(filters.who) == {"me"}
+
+
+def _name(session: Session, address: str) -> str:
+    """What to call someone none of whose emails are listed: they may all be cleaned."""
+    for table in (Message, Cleaned):
+        name = session.scalar(
+            select(func.max(table.sender_name)).where(func.lower(table.sender_address) == address)
+        )
+        if name:
+            return name
+    return address
+
+
+def _is_one_of(column, people: Sequence[str]) -> ColumnElement[bool]:
+    """The address in `column` is one of these, or at one of these domains ("@example.com")."""
+    lowered = func.lower(column)
+    addresses = [p.lower() for p in people if not p.startswith("@")]
+    domains = [p.lower() for p in people if p.startswith("@")]
+    return or_(
+        lowered.in_(addresses) if addresses else false(),
+        *(lowered.like(f"%{_escape(domain)}", escape="\\") for domain in domains),
+    )
 
 
 def _escape(text: str) -> str:

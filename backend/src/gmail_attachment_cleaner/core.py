@@ -234,7 +234,7 @@ class Core:
                 None,
                 progress,
                 index,
-                review(account.engine),
+                review(account.engine, account.marks.running),
                 paused_until,
                 account.previews.downloads.resume(),
                 account.runner.progress,

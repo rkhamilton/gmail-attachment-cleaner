@@ -1,6 +1,7 @@
 from datetime import datetime
 
 import pytest
+from sqlalchemy.orm import Session
 
 from gmail_attachment_cleaner.browse import (
     FacetsRequest,
@@ -10,6 +11,7 @@ from gmail_attachment_cleaner.browse import (
     Period,
     Place,
 )
+from gmail_attachment_cleaner.database import Cleaned, Remembered, Run
 from gmail_attachment_cleaner.scan import add_messages
 
 from .fakes import ADDRESS, message
@@ -211,6 +213,54 @@ def test_people_are_biggest_first_by_person_or_domain_with_more_to_show(index):
     assert [c.value for c in domains.people] == ["@example.com", "@example.org"]
     found = index.facets(FacetsRequest(people_find="sam"))
     assert [c.label for c in found.people] == ["Sam Roe"]
+
+
+def test_people_chosen_stay_listed_with_their_names_even_with_no_emails_left(engine, index):
+    chosen = Filters(people=[SAM[1], "gone@example.net"])
+    with Session(engine) as session:
+        run = Run(started_at=local(2026), total=1)
+        session.add(run)
+        session.flush()
+        session.add(cleaned_from(run, "Una Gone", "Gone@example.net"))
+        session.commit()
+    facets = index.facets(FacetsRequest(filters=chosen, people_limit=1))
+    assert [(c.label, c.messages) for c in facets.people] == [("Pat Doe", 2), ("Sam Roe", 1), ("Una Gone", 0)]
+    assert facets.cleaned == 1
+    finding = index.facets(FacetsRequest(filters=chosen, people_find="pat"))
+    assert [(c.label, c.messages) for c in finding.people] == [
+        ("Pat Doe", 2),
+        ("Sam Roe", 1),
+        ("Una Gone", 0),
+    ]
+    assert index.facets(FacetsRequest()).cleaned == 0
+    by_domain = index.facets(FacetsRequest(filters=chosen, people_by="domains"))
+    assert [c.value for c in by_domain.people] == ["@example.com", "@example.org"]
+
+
+def cleaned_from(run, name, address) -> Cleaned:
+    return Cleaned(
+        run_id=run.id,
+        state="cleaned",
+        mark="m",
+        message_id="x",
+        thread_id="x",
+        labels="[]",
+        date=local(2020),
+        sender_name=name,
+        sender_address=address,
+        subject="Old",
+        size=9,
+        copy_size=1,
+        files="[]",
+        cleaned_at=local(2026),
+    )
+
+
+def test_a_place_saved_with_choices_the_app_no_longer_has_starts_afresh(engine, index):
+    with Session(engine) as session:
+        session.add(Remembered(key="place", value='{"thumbnail_size": "medium"}'))
+        session.commit()
+    assert index.place() == Place()
 
 
 def test_a_view_saved_before_statuses_shows_unreviewed(index):

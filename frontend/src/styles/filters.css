@@ -1,0 +1,213 @@
+/* The filters beside the emails to choose from. */
+
+.sidebar {
+  flex: none;
+  width: 280px;
+  overflow-y: auto;
+  padding: 12px 12px 32px;
+  border-right: 1px solid var(--line);
+  background: white;
+}
+
+.panel {
+  padding: 8px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.panel h2 {
+  padding: 8px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 8px;
+}
+
+.panel-hint {
+  padding: 4px 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.panel-links {
+  display: flex;
+  gap: 16px;
+  padding: 0 8px;
+}
+
+.facet {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 14px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.facet:hover {
+  background: #f2f4f7;
+}
+
+.facet.chosen {
+  background: var(--blue-pale);
+  font-weight: 600;
+}
+
+.facet-label {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  overflow-wrap: anywhere; /* an email address may have nowhere better to break */
+  line-height: 18px;
+  text-align: left;
+}
+
+.facet.no-emails .facet-label {
+  color: var(--muted);
+}
+
+.facet-count,
+.facet-size {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.facet-size {
+  min-width: 54px;
+  text-align: right;
+}
+
+.find {
+  padding: 0 8px 6px;
+}
+
+.switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+
+.switch button {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.switch button[aria-pressed="true"] {
+  background: white;
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgb(27 36 48 / 15%);
+}
+
+.timeline {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 56px;
+  margin: 4px 8px 8px;
+  touch-action: none;
+}
+
+.timeline-bar {
+  flex: 1;
+  align-items: flex-end;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+}
+
+.timeline-bar:hover {
+  background: var(--hover);
+}
+
+.timeline-fill {
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  background: #a9c1ec;
+}
+
+.timeline-bar[aria-pressed="true"] .timeline-fill {
+  background: var(--blue);
+}
+
+.timeline-axis,
+.timeline-range {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.timeline-range select {
+  flex: 1;
+  min-width: 0;
+}
+
+.more-filters {
+  padding-top: 8px;
+}
+
+.more-filters > summary {
+  padding: 8px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.more-filters > summary:hover {
+  background: #f2f4f7;
+}
+
+.more-filters .panel:last-of-type {
+  border-bottom: 0;
+}
+
+.view {
+  display: flex;
+}
+
+@media (width <= 1180px) {
+  .sidebar {
+    width: 264px;
+  }
+
+  .facet {
+    gap: 8px;
+  }
+}
+
+@media (width < 832px) {
+  .sidebar {
+    flex: 0 1 auto;
+    width: auto;
+    max-height: 30vh;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}

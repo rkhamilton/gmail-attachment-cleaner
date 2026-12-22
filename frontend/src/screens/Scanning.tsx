@@ -7,12 +7,14 @@ export function Scanning({ progress }: { progress: ScanProgress | null }) {
   return (
     <>
       <h1>Finding your emails with attachments</h1>
-      {isScanProblem(progress) ? (
-        <ScanProblem progress={progress} />
-      ) : (
-        <Progress progress={progress} />
-      )}
-      <p className="hint">
+      <div className="card">
+        {isScanProblem(progress) ? (
+          <ScanProblem progress={progress} />
+        ) : (
+          <Progress progress={progress} />
+        )}
+      </div>
+      <p className="muted">
         If the app is closed, it carries on from where it stopped the next time
         you open it.
       </p>
@@ -39,8 +41,8 @@ export function Progress({ progress }: { progress: ScanProgress | null }) {
             {text}{" "}
             {progress.seconds_left != null && timeLeft(progress.seconds_left)}
           </Label>
-          <div className="bar">
-            <div className="fill" style={{ width: `${percentage}%` }} />
+          <div className="progress">
+            <div style={{ width: `${percentage}%` }} />
           </div>
         </>
       )}

@@ -1,18 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type Choice,
   type Row,
-  type ThumbnailSize,
   getMessageText,
   getResult,
   gmailLink,
 } from "../api/client";
-import { shortDate, size } from "../format";
-import { personName, recipientsText, stripHeight } from "./display";
+import { Icon } from "../components/Icon";
+import { count as number, shortDate, size } from "../format";
+import {
+  type RowLayout,
+  personName,
+  recipientsText,
+  tilesShown,
+} from "./display";
 import type { EmailListStore } from "./list";
 import { MarkButtons } from "./MarkButtons";
-import { PROBLEMS, STATUS_NAMES, rowFrees } from "./marks";
-import { Tile } from "./Tile";
+import { PROBLEMS, STATUS_NAMES } from "./marks";
+import { MoreTile, Tile } from "./Tile";
 import { isTyping } from "./useShortcuts";
 
 /** The whole message's text, shown in the row on request. */
@@ -26,7 +31,8 @@ export function MessageRow({
   row,
   store,
   account,
-  thumbnailSize,
+  layout,
+  cleaning,
   position,
   count,
   onOpen,
@@ -35,63 +41,21 @@ export function MessageRow({
   row: Row;
   store: EmailListStore; // the list it is in: whether it's selected, current, or in an open conversation
   account: string;
-  thumbnailSize: ThumbnailSize;
+  layout: RowLayout;
+  cleaning: boolean;
   position: number; // in the whole list, from 1, for screen readers
   count: number;
   onOpen: (attachmentIndex: number) => void;
   onMark: (status: Choice) => void;
 }) {
-  const [whole, setWhole] = useState<WholeText>({ state: "closed" });
   const who = row.from_me
     ? `To: ${recipientsText(row)}`
     : personName(row.sender);
-
-  // In the Queue it is what the email will say once cleaned: the same text, with the note.
-  const inQueue = store.view === "queue";
-
-  const toggle = () => {
-    if (whole.state === "shown" || whole.state === "loading") {
-      setWhole({ state: "closed" });
-      return;
-    }
-    setWhole({ state: "loading" });
-    // If the person hides it again before it arrives, it stays hidden.
-    const stillWanted = (next: WholeText) => (current: WholeText) =>
-      current.state === "loading" ? next : current;
-    if (inQueue) {
-      getResult(row.id).then(
-        ({ text, problem }) =>
-          setWhole(
-            stillWanted(
-              problem
-                ? {
-                    state: "failed",
-                    why: `This email can't be cleaned. ${PROBLEMS[problem]}`,
-                  }
-                : { state: "shown", text: text ?? "" },
-            ),
-          ),
-        () => setWhole(stillWanted({ state: "failed" })),
-      );
-      return;
-    }
-    getMessageText(row.id).then(
-      (text) => setWhole(stillWanted({ state: "shown", text })),
-      () => setWhole(stillWanted({ state: "failed" })),
-    );
-  };
-  const open = whole.state !== "closed";
-
   const subject = row.subject || "No subject";
   const selected = store.selected.has(row.id);
   const current = store.current === row.id;
   const inside = store.isInside(row.id);
-  const frees = inQueue ? rowFrees(row) : null;
-  // Marked since the list was opened, so it no longer belongs in it. It stays put until the list changes.
-  const leaving =
-    store.view === "review" &&
-    store.filters.status !== "all" &&
-    row.status !== store.filters.status;
+  const folded = store.isFolded(row.id);
 
   // Moving here with the keyboard brings the focus, so a screen reader reads the row.
   const article = useRef<HTMLElement>(null);
@@ -101,20 +65,21 @@ export function MessageRow({
       article.current?.focus({ preventScroll: true });
   });
 
-  const classes = ["row"];
-  if (current) classes.push("current");
-  if (selected) classes.push("selected");
-  if (inside) classes.push("inside");
-  if (leaving) classes.push("leaving");
-
+  const classes = [
+    "row",
+    current && "current",
+    selected && "selected",
+    inside && "inside",
+    folded && "folded",
+  ];
   return (
     <article
       ref={article}
-      className={classes.join(" ")}
+      className={classes.filter(Boolean).join(" ")}
       tabIndex={current ? 0 : -1}
       aria-label={[
         `${who}: ${subject}`,
-        row.status !== "unreviewed" && `marked ${STATUS_NAMES[row.status]}`,
+        row.status !== "unreviewed" && STATUS_NAMES[row.status],
         selected && "selected",
       ]
         .filter(Boolean)
@@ -128,96 +93,262 @@ export function MessageRow({
       }}
       onFocus={() => store.setCurrent(row.id)}
     >
-      <div className="row-top">
-        <input
-          type="checkbox"
-          className="row-check"
-          checked={selected}
-          aria-label={`Select “${subject}”`}
-          onChange={() => {}} // the click does it, because only a click says whether Shift is held
-          onClick={(event) =>
-            event.shiftKey ? store.selectTo(row.id) : store.toggle(row.id)
-          }
+      {folded ? (
+        <Folded
+          row={row}
+          who={who}
+          subject={subject}
+          back={store.filters.status === "keep" ? "keep" : "unreviewed"}
+          cleaning={cleaning}
+          onMark={onMark}
         />
-        {/* In the Queue every email is marked, and its buttons say how. */}
-        {row.status !== "unreviewed" && store.view === "review" && (
-          <span className={`badge badge-${row.status}`}>
-            {row.status === "remove" ? "Remove" : STATUS_NAMES[row.status]}
-          </span>
-        )}
-        <span
-          className="row-who"
-          title={row.from_me ? who : row.sender.address}
+      ) : (
+        <Whole
+          row={row}
+          store={store}
+          who={who}
+          subject={subject}
+          account={account}
+          layout={layout}
+          onOpen={onOpen}
+          onMark={onMark}
+        />
+      )}
+    </article>
+  );
+}
+
+/** An email decided on in this list: one line, which stays put until the list changes. */
+function Folded({
+  row,
+  who,
+  subject,
+  back,
+  cleaning,
+  onMark,
+}: {
+  row: Row;
+  who: string;
+  subject: string;
+  back: Choice; // what Undo makes it again
+  cleaning: boolean;
+  onMark: (status: Choice) => void;
+}) {
+  const running = row.cannot === "running";
+  const said = running
+    ? "Being cleaned now."
+    : {
+        remove: cleaning
+          ? "Files will be removed next time you clean."
+          : "Files will be removed when you clean.",
+        downsize: "Pictures will be made smaller when you clean.",
+        keep: "Keeping the files.",
+        failed: "Couldn't be cleaned.",
+        unreviewed: "Not decided yet.",
+      }[row.status];
+  return (
+    <>
+      <Icon name={row.status === "failed" ? "warning" : "check"} />
+      <span className="folded-text">
+        <strong>{who}</strong>, <span className="row-subject">{subject}</span>.{" "}
+        <span className="muted">{said}</span>
+      </span>
+      <span className="folded-size">{size(row.size)}</span>
+      {!running && row.status !== back && row.status !== "failed" && (
+        <button
+          type="button"
+          className="quiet small-button"
+          aria-label={`Undo for “${subject}”`}
+          onClick={() => onMark(back)}
         >
-          {who}
-        </span>
-        {row.from_me && !row.draft && (
-          <span className="badge badge-sent">Sent</span>
-        )}
-        {row.draft && <span className="badge badge-draft">Draft</span>}
-        <span className="row-subject">{row.subject || "(no subject)"}</span>
-        <span className="row-date">{shortDate(row.date)}</span>
-        <span className="row-size">{size(row.size)}</span>
-        <MarkButtons row={row} onMark={onMark} />
-      </div>
-      <div className="row-text">
-        {row.problem ? (
-          <span className="row-start row-problem" title={PROBLEMS[row.problem]}>
-            Couldn't be cleaned. {PROBLEMS[row.problem]}
-          </span>
-        ) : (
-          <span
-            className={
-              row.text_start === null ? "row-start waiting" : "row-start"
+          Undo
+        </button>
+      )}
+    </>
+  );
+}
+
+function Whole({
+  row,
+  store,
+  who,
+  subject,
+  account,
+  layout,
+  onOpen,
+  onMark,
+}: {
+  row: Row;
+  store: EmailListStore;
+  who: string;
+  subject: string;
+  account: string;
+  layout: RowLayout;
+  onOpen: (attachmentIndex: number) => void;
+  onMark: (status: Choice) => void;
+}) {
+  const [whole, setWhole] = useState<WholeText>({ state: "closed" });
+  // In Ready to clean it is what the email will say once cleaned: the same text, with the note.
+  const ready = store.view === "queue";
+
+  const toggle = () => {
+    if (whole.state === "shown" || whole.state === "loading") {
+      setWhole({ state: "closed" });
+      return;
+    }
+    setWhole({ state: "loading" });
+    // If the person hides it again before it arrives, it stays hidden.
+    const show = (next: WholeText) =>
+      setWhole((current) => (current.state === "loading" ? next : current));
+    if (ready) {
+      getResult(row.id).then(
+        ({ text, problem }) =>
+          show(
+            problem
+              ? {
+                  state: "failed",
+                  why: `This email can't be cleaned. ${PROBLEMS[problem]}`,
+                }
+              : { state: "shown", text: text ?? "" },
+          ),
+        () => show({ state: "failed" }),
+      );
+      return;
+    }
+    getMessageText(row.id).then(
+      (text) => show({ state: "shown", text }),
+      () => show({ state: "failed" }),
+    );
+  };
+  const open = whole.state !== "closed";
+
+  const current = store.current === row.id;
+  // The rest of a conversation can be shown where emails are chosen, but not among those ready to clean.
+  const conversation =
+    row.conversation > 0 && !store.isInside(row.id) && !ready;
+  const conversationOpen = store.isOpen(row.id);
+
+  const files = row.attachments;
+  const shown = tilesShown(files, layout);
+  const hidden = files.length - shown;
+  // A picture has the number of files not shown over it. After a file, whose name must stay readable,
+  // the number has its own tile.
+  const cover =
+    hidden > 0 && ["picture", "video"].includes(files[shown - 1].kind);
+  const lastTile = cover ? shown - 1 : shown;
+  const tile = current && store.tile !== null ? store.tile : -1;
+
+  return (
+    <>
+      <div className="row-main">
+        <label className="row-check">
+          <input
+            type="checkbox"
+            checked={store.selected.has(row.id)}
+            aria-label={`Select “${subject}”`}
+            onChange={() => {}} // the click does it, because only a click says whether Shift is held
+            onClick={(event) =>
+              event.shiftKey ? store.selectTo(row.id) : store.toggle(row.id)
             }
-          >
-            {row.text_start === null ? "" : row.text_start || "(no text)"}
-          </span>
-        )}
-        {frees && <span className="row-frees">{frees}</span>}
-        {(inQueue || row.text_start !== "") && (
+          />
+        </label>
+        <div className={conversation ? "row-words with-more" : "row-words"}>
           <button
             type="button"
-            className="link-button row-more"
-            onClick={toggle}
+            className="row-text"
             aria-expanded={open}
+            aria-label={
+              ready
+                ? `See “${subject}” as it will be`
+                : `Read “${subject}” from ${who}`
+            }
+            onClick={toggle}
           >
-            {inQueue
-              ? open
-                ? "Hide result"
-                : "See result"
-              : open
-                ? "Hide the message"
-                : "Show the whole message"}
+            <span className="row-line">
+              <span
+                className="row-who"
+                title={row.from_me ? who : row.sender.address}
+              >
+                {who}
+              </span>
+              {row.draft ? (
+                <span className="pill">Draft</span>
+              ) : (
+                row.from_me && <span className="pill">Sent</span>
+              )}
+              {store.filters.status === "all" &&
+                row.status !== "unreviewed" &&
+                store.view === "review" && (
+                  <span className="pill pill-chosen">
+                    {STATUS_NAMES[row.status]}
+                  </span>
+                )}
+            </span>
+            <span className="row-subject">{row.subject || "(no subject)"}</span>
+            <Start row={row} />
           </button>
-        )}
-        {/* The Queue shows only queued emails, so conversations open in Review. */}
-        {row.conversation > 0 && !inside && store.view === "review" && (
-          <button
-            type="button"
-            className="link-button row-more"
-            aria-expanded={store.isOpen(row.id)}
-            onClick={() => void store.toggleConversation(row).catch(() => {})}
-          >
-            {store.isOpen(row.id)
-              ? "Hide conversation"
-              : `${row.conversation} more in this conversation`}
-          </button>
-        )}
-        <a
-          className="row-gmail"
-          href={gmailLink(account, row.thread_id)}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={`Open “${subject}” in Gmail`}
-        >
-          Open in Gmail
-        </a>
+          {conversation && (
+            <button
+              type="button"
+              className="link row-conversation"
+              aria-expanded={conversationOpen}
+              title={
+                conversationOpen
+                  ? "Hide the rest of this conversation"
+                  : `${number(row.conversation)} more in this conversation`
+              }
+              aria-label={
+                conversationOpen
+                  ? "Hide conversation"
+                  : `${number(row.conversation)} more in this conversation`
+              }
+              onClick={() => void store.toggleConversation(row).catch(() => {})}
+            >
+              {conversationOpen
+                ? "Hide the rest"
+                : `+${number(row.conversation)} in conversation`}
+            </button>
+          )}
+        </div>
+        <div className="row-files" role="group" aria-label="Files">
+          {files.slice(0, shown).map((file, index) => (
+            <Tile
+              key={file.id}
+              tile={file}
+              thumbnailSize={layout.size}
+              current={
+                index === tile || (cover && index === lastTile && tile > index)
+              }
+              more={cover && index === lastTile ? hidden : 0}
+              onOpen={() => onOpen(index)}
+            />
+          ))}
+          {hidden > 0 && !cover && (
+            <MoreTile
+              count={hidden}
+              thumbnailSize={layout.size}
+              current={tile >= shown}
+              onOpen={() => onOpen(shown)}
+            />
+          )}
+        </div>
+        <span className="row-size">{size(row.size)}</span>
+        <MarkButtons
+          row={row}
+          subject={subject}
+          ready={ready}
+          onMark={onMark}
+        />
       </div>
       {open && (
         <div className="row-whole" aria-live="polite">
+          {ready && whole.state !== "failed" && (
+            <p className="small">
+              What the email will look like after it's cleaned
+            </p>
+          )}
           {whole.state === "loading" && (
-            <p className="hint">Getting the message from Gmail…</p>
+            <p className="muted">Getting the message from Gmail…</p>
           )}
           {whole.state === "failed" && (
             <p className="problem">
@@ -228,38 +359,44 @@ export function MessageRow({
           {whole.state === "shown" && (
             <p className="row-whole-text">{whole.text || "(no text)"}</p>
           )}
+          <a
+            className="link"
+            href={gmailLink(account, row.thread_id)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Open “${subject}” in Gmail`}
+          >
+            Open in Gmail
+          </a>
         </div>
       )}
-      <div
-        className="strip"
-        role="group"
-        aria-label="Attachments"
-        style={{ height: stripHeight(thumbnailSize) }}
-      >
-        {row.attachments.map((tile, index) => (
-          <Tile
-            key={tile.id}
-            tile={tile}
-            thumbnailSize={thumbnailSize}
-            current={current && store.tile === index}
-            onOpen={() => onOpen(index)}
-          />
-        ))}
-      </div>
-    </article>
+    </>
   );
 }
 
-export function LoadingRow() {
+/** The date and the start of the text, or why the email couldn't be cleaned. */
+function Start({ row }: { row: Row }) {
+  let start: ReactNode = row.text_start || "(no text)";
+  if (row.problem)
+    return (
+      <span className="row-start caution-text" title={PROBLEMS[row.problem]}>
+        {PROBLEMS[row.problem]}
+      </span>
+    );
+  if (row.text_start === null)
+    start = <span className="bone waiting" aria-hidden="true" />;
   return (
-    <div className="row loading" aria-hidden="true">
-      <div className="row-top">
-        <span className="bone" style={{ width: "10rem" }} />
-        <span className="bone" style={{ width: "18rem" }} />
-      </div>
-      <div className="row-text">
-        <span className="bone" style={{ width: "60%" }} />
-      </div>
+    <span className="row-start">
+      {shortDate(row.date)} · {start}
+    </span>
+  );
+}
+
+export function LoadingRow({ height }: { height: number }) {
+  return (
+    <div className="row loading" style={{ height }} aria-hidden="true">
+      <span className="bone" style={{ width: 160 }} />
+      <span className="bone" style={{ width: 260 }} />
     </div>
   );
 }

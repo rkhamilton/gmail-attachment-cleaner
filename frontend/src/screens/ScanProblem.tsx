@@ -8,7 +8,7 @@ export function ScanProblem({ progress }: { progress: ScanProgress | null }) {
     case "paused":
       // No "Try now": asking Gmail again before the pause ends could keep the account limited longer.
       return (
-        <p className="note" role="status">
+        <p role="status">
           Gmail has asked the app to pause for a while. To keep your account
           safe, it will try again{" "}
           {progress.retry_at ? when(progress.retry_at) : "later"}, even if you
@@ -49,11 +49,9 @@ function Problem({
   children: React.ReactNode;
 }) {
   return (
-    <div className="problem" role="alert">
+    <div className="scan-problem" role="alert">
       <p>{children}</p>
-      <Button className="primary" onPress={checkForNewEmails}>
-        {action}
-      </Button>
+      <Button onPress={checkForNewEmails}>{action}</Button>
     </div>
   );
 }

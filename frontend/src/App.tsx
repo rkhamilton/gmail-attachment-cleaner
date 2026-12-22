@@ -33,9 +33,7 @@ export function App() {
     return <Browse key={state.account} state={state} />;
   return (
     <>
-      {state.view === "scanning" && state.account && (
-        <Header account={state.account} />
-      )}
+      <Header account={state.view === "scanning" ? state.account : null} />
       <main className="page">
         {state.view === "setup" && <Setup state={state} />}
         {state.view === "sign_in_again" && (

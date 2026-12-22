@@ -6,6 +6,7 @@ import {
   type Row,
   type Sort,
   type Choice,
+  type Status,
   type View,
   type Window,
   getConversation,
@@ -27,12 +28,14 @@ export function saveInTurn<T>(save: () => Promise<T>): Promise<T> {
 }
 
 /**
- * One list of emails: Review with some filters, or the Queue. It holds the order of the whole list, the
- * rows loaded so far, and what the person is doing in it: the selection, the current row and the open
- * conversations. Choosing other filters makes a new list, so nothing selected ever carries over to one
- * that doesn't show it.
+ * One list of emails: those to choose from, with some filters, or those ready to clean. It holds the
+ * order of the whole list, the rows loaded so far, and what the person is doing in it: the selection,
+ * the current row and the open conversations. Choosing other filters makes a new list, so nothing
+ * selected ever carries over to one that doesn't show it.
  *
- * Emails marked here stay in their place in Review until then, even if they no longer match the filters.
+ * Emails decided on while choosing stay in their place until then, folded to one line, even if they no
+ * longer match the filters. A folded email can't be selected, so nothing done to a selection changes a
+ * decision already made.
  */
 export class EmailListStore {
   readonly view: View;
@@ -43,8 +46,8 @@ export class EmailListStore {
   readonly selected = new Set<string>();
   current: string | null = null; // the row the keyboard is on
   tile: number | null = null; // the current row's attachment, once ← or → chose one
-  /** Rows the list moved by, so the screen can follow. A new object each time. */
-  shift: { rows: number } | null = null;
+  /** An email to keep where it is on screen, because the list moved. A new object each time. */
+  shift: { id: string } | null = null;
   /** A row to bring into view. A new object each time. */
   reveal: { id: string } | null = null;
   /** Whether a row's top line, which says what the email is, is on screen. Set by the list on screen. */
@@ -58,6 +61,10 @@ export class EmailListStore {
   private stale = new Set<string>(); // rows to fetch again
   private loading = new Set<string>();
   private marked = new Set<string>(); // marked here, so kept in the list
+  /** Counts changes to which emails are folded, because that changes the height of their rows. */
+  folds = 0;
+  private decided = new Map<string, Status>(); // from the latest mark here, until the row says
+  private undo = new Map<number, Map<string, Status>>(); // what each mark's emails had before it
   private open = new Map<string, { thread: string; ids: string[] }>(); // by the row it was opened on
   private inside = new Map<string, string>(); // a row in an open conversation to the row it's under
   private early = new Map<string, Preview>(); // previews that came while their rows were loading
@@ -170,10 +177,12 @@ export class EmailListStore {
       if (epoch !== this.epoch) return; // asked for again since
       for (const row of rows) {
         const preview = this.early.get(row.id);
+        const folded = this.isFolded(row.id);
         this.early.delete(row.id);
         this.rows.set(row.id, preview ? withPreview(row, preview) : row);
         this.stale.delete(row.id);
         this.loading.delete(row.id);
+        if (this.isFolded(row.id) !== folded) this.folds += 1;
       }
       // One that has gone stays in `loading`, so it isn't asked for again until the list is.
       this.changed();
@@ -227,17 +236,15 @@ export class EmailListStore {
     this.changed();
   }
 
-  /** The list moved under the screen: say by how many rows, so the same emails stay in view. */
+  /** The list moved under the screen: say which email to follow, so the same ones stay in view. */
   private follow(before: string[], places: Map<string, number>, hold?: string) {
     const { first } = this.screen;
-    let rows = 0;
-    if (hold) {
-      rows = (this.index.get(hold) ?? 0) - (places.get(hold) ?? 0);
-    } else if (first > 0) {
-      const top = before.slice(first).find((id) => this.index.has(id));
-      if (top) rows = this.index.get(top)! - first;
-    }
-    if (rows) this.shift = { rows };
+    const id =
+      hold ??
+      (first > 0
+        ? before.slice(first).find((id) => this.index.has(id))
+        : undefined);
+    if (id && this.index.get(id) !== places.get(id)) this.shift = { id };
   }
 
   /** The first row on screen that will still be here next time, for coming back to. */
@@ -286,7 +293,33 @@ export class EmailListStore {
     );
   }
 
+  /** Decided on since the list was opened, or in an open conversation, so it's shown as one line. */
+  isFolded(id: string): boolean {
+    if (this.view !== "review" || this.filters.status === "all") return false;
+    const status = this.statusOf(id);
+    return status !== undefined && status !== this.filters.status;
+  }
+
+  /** An email's status, as far as it's known here before its row is fetched. */
+  private statusOf(id: string): Status | undefined {
+    const row = this.rows.get(id);
+    if (row && !this.stale.has(id)) return row.status;
+    const status = this.decided.get(id) ?? row?.status;
+    if (status || this.filters.status === "all" || this.inside.has(id))
+      return status;
+    return this.filters.status; // it's listed because it has it
+  }
+
+  /** How many emails Select all selects. */
+  selectable(): number {
+    let folded = 0;
+    for (const id of new Set([...this.marked, ...this.inside.keys()]))
+      if (this.index.has(id) && this.isFolded(id)) folded += 1;
+    return (this.order?.length ?? 0) - folded;
+  }
+
   toggle(id: string) {
+    if (this.isFolded(id)) return;
     if (!this.selected.delete(id)) this.selected.add(id);
     this.startRange(id);
     this.changed();
@@ -302,14 +335,17 @@ export class EmailListStore {
   selectTo(id: string) {
     this.rangeStart ??= id;
     this.rangeEnd = id;
-    for (const other of this.between(this.rangeStart, id))
-      this.selected.add(other);
+    for (const other of this.between(this.rangeStart, id)) this.select(other);
     this.changed();
   }
 
   selectAll() {
-    for (const id of this.order ?? []) this.selected.add(id);
+    for (const id of this.order ?? []) this.select(id);
     this.changed();
+  }
+
+  private select(id: string) {
+    if (!this.isFolded(id)) this.selected.add(id);
   }
 
   clearSelection() {
@@ -384,7 +420,7 @@ export class EmailListStore {
         this.rangeStart = from;
       for (const id of this.between(this.rangeStart, from))
         this.selected.delete(id);
-      for (const id of this.between(this.rangeStart, to)) this.selected.add(id);
+      for (const id of this.between(this.rangeStart, to)) this.select(id);
     }
     this.goTo(to);
     if (extend) this.rangeEnd = to;
@@ -423,6 +459,11 @@ export class EmailListStore {
 
   /** Mark emails and show what changed. Throws if it couldn't be saved. */
   async mark(ids: string[], status: Choice): Promise<Marked> {
+    const before = new Map<string, Status>();
+    for (const id of ids) {
+      const had = this.statusOf(id);
+      if (had) before.set(id, had);
+    }
     const save = saveInTurn(() => markEmails(ids, status));
     if (this.view === "review") {
       // Before it's saved, so that a list asked for meanwhile keeps them.
@@ -431,12 +472,26 @@ export class EmailListStore {
       if (this.relisting) void this.relist(); // the one on its way doesn't know of them
     }
     const result = await save;
+    if (result.undo != null) this.undo.set(result.undo, before);
+    if (result.marked) for (const id of ids) this.decided.set(id, status);
+    this.folds += 1;
     if (this.view === "queue")
       await this.relist(); // the Queue shows only what is queued
     else this.refreshRows();
     // An open preview shows its email's status even if the email has left the list.
     if (ids.length === 1 && !this.index.has(ids[0])) await this.fetch(ids);
     return result;
+  }
+
+  /** A mark was undone, here or in another list. */
+  async undone(mark: number) {
+    for (const [id, had] of this.undo.get(mark) ?? []) {
+      this.decided.set(id, had);
+      if (this.rows.has(id)) this.stale.add(id);
+    }
+    this.undo.delete(mark);
+    this.folds += 1;
+    await this.relist();
   }
 
   private changed() {

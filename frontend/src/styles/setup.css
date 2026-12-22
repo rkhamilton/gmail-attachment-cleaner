@@ -1,0 +1,81 @@
+/* The pages before there are emails to show: setup, the first scan, signing in again, and messages. */
+
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 48px 24px;
+}
+
+.page > * + * {
+  margin-top: 16px;
+}
+
+.page .progress {
+  margin-top: 12px;
+}
+
+.page .scan-problem {
+  flex-wrap: wrap;
+}
+
+.setup-steps {
+  display: grid;
+  gap: 12px;
+  counter-reset: step;
+  list-style: none;
+}
+
+.page > .setup-steps {
+  margin-top: 28px;
+}
+
+.setup-step {
+  position: relative;
+  padding: 20px 24px 20px 64px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  counter-increment: step;
+}
+
+.setup-step > * + * {
+  margin-top: 10px;
+}
+
+.setup-step::before {
+  content: counter(step);
+  position: absolute;
+  top: 19px;
+  left: 22px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: white;
+  font-weight: 600;
+}
+
+.setup-step.done::before {
+  content: "✓";
+  background: var(--green);
+}
+
+.setup-step.upcoming {
+  color: var(--muted);
+}
+
+.setup-step.upcoming::before {
+  border: 1.5px solid #aeb7c2;
+  background: none;
+  color: var(--muted);
+}
+
+.key-steps {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px 14px 36px;
+  border-radius: 10px;
+  background: var(--page);
+}

@@ -1,6 +1,6 @@
 import type { Filters, Kind, Period, SizeRange, Who } from "../api/client";
 
-/** What the list shows to begin with, and after Clear all: every email still to review. */
+/** What the list shows to begin with, and after Show all emails: every email not decided on yet. */
 export const noFilters: Filters = {
   status: "unreviewed",
   who: [],
@@ -14,24 +14,12 @@ export const noFilters: Filters = {
 
 export type ListKey = "who" | "people" | "kinds" | "sizes" | "labels";
 
-/**
- * Choose a value in a panel. A plain click chooses only it (or clears it, if it was the only one);
- * Ctrl or Cmd-click adds it to the others or takes it out.
- */
-export function choose(
-  filters: Filters,
-  key: ListKey,
-  value: string,
-  several: boolean,
-): Filters {
+/** Choose a value as well as any others in its panel, or take it out. */
+export function choose(filters: Filters, key: ListKey, value: string): Filters {
   const current = (filters[key] ?? []) as string[];
-  const chosen = current.includes(value);
-  let next: string[];
-  if (several) {
-    next = chosen ? current.filter((v) => v !== value) : [...current, value];
-  } else {
-    next = chosen && current.length === 1 ? [] : [value];
-  }
+  const next = current.includes(value)
+    ? current.filter((v) => v !== value)
+    : [...current, value];
   return { ...filters, [key]: next };
 }
 
@@ -53,13 +41,13 @@ const KINDS: Record<Kind, string> = {
 
 export const SIZES: Record<SizeRange, string> = {
   over_25: "Over 25 MB",
-  "10_25": "10–25 MB",
-  "5_10": "5–10 MB",
-  "1_5": "1–5 MB",
+  "10_25": "10 to 25 MB",
+  "5_10": "5 to 10 MB",
+  "1_5": "1 to 5 MB",
   under_1: "Under 1 MB",
 };
 
-const WHO: Record<Who, string> = { others: "Sent by others", me: "Sent by me" };
+const WHO: Record<Who, string> = { others: "Received", me: "Sent by you" };
 
 export interface Chip {
   key: string;
@@ -79,9 +67,11 @@ export function chips(filters: Filters, names: Record<string, string>): Chip[] {
   if (filters.status !== "unreviewed")
     result.push({
       key: "status",
-      label: { keep: "Marked Keep", failed: "Failed", all: "Any status" }[
-        filters.status ?? "all"
-      ],
+      label: {
+        keep: "Keeping",
+        failed: "Couldn't be cleaned",
+        all: "Decided or not",
+      }[filters.status ?? "all"],
       remove: (f) => ({ ...f, status: "unreviewed" }),
     });
   for (const who of filters.who ?? [])
@@ -131,7 +121,7 @@ export function chips(filters: Filters, names: Record<string, string>): Chip[] {
   return result;
 }
 
-/** "2019", "March 2019", "2017 – 2019" or "March – June 2019". */
+/** "2019", "March 2019", "2017 to 2019" or "March to June 2019". */
 export function periodLabel(period: Period): string {
   const [start, end] = [period.start, period.end].sort();
   if (start === end) return monthOrYear(start);
@@ -140,9 +130,9 @@ export function periodLabel(period: Period): string {
     end.length === 7 &&
     start.slice(0, 4) === end.slice(0, 4)
   ) {
-    return `${monthName(start)} – ${monthName(end)} ${start.slice(0, 4)}`;
+    return `${monthName(start)} to ${monthName(end)} ${start.slice(0, 4)}`;
   }
-  return `${monthOrYear(start)} – ${monthOrYear(end)}`;
+  return `${monthOrYear(start)} to ${monthOrYear(end)}`;
 }
 
 function monthOrYear(value: string): string {
@@ -159,4 +149,15 @@ export function monthName(
   return new Date(2000, month - 1, 1).toLocaleDateString(undefined, {
     month: style,
   });
+}
+
+/** The one person whose undecided emails are all that the list shows, if that is so. */
+export function onlyPerson(filters: Filters): string | null {
+  const [person, ...others] = filters.people ?? [];
+  const only =
+    person !== undefined &&
+    others.length === 0 &&
+    !sentTo(filters) &&
+    chips(filters, {}).length === 1;
+  return only ? person : null;
 }

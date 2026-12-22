@@ -28,6 +28,7 @@ beforeEach(() => {
           id,
           thread_id: `t-${id}`,
           attachments: [],
+          status: "unreviewed",
         })),
       );
     if (path.startsWith("/api/conversations/"))
@@ -54,7 +55,7 @@ describe("the list", () => {
     store.show(100, 105);
     listed = ["new1", "new2", ...listed];
     await store.relist();
-    expect(store.shift).toEqual({ rows: 2 });
+    expect(store.shift).toEqual({ id: "e100" });
   });
 
   it("stays at the top when the person is there", async () => {
@@ -116,6 +117,30 @@ describe("the list", () => {
     await settled();
     expect(store.order![0]).toBe("e199");
     expect([...store.selected]).toEqual(["e5"]);
+  });
+});
+
+describe("emails decided on", () => {
+  it("are left out of every selection, even before their rows are fetched again", async () => {
+    const store = await open();
+    await store.mark(["e2", "e150"], "keep");
+    expect(store.isFolded("e150")).toBe(true);
+    expect(store.selectable()).toBe(198);
+    store.selectAll();
+    store.toggle("e2");
+    expect(store.selected.size).toBe(198);
+    store.clearSelection();
+    store.toggle("e1");
+    store.selectTo("e3");
+    expect([...store.selected]).toEqual(["e1", "e3"]);
+  });
+
+  it("can be selected again once that's undone", async () => {
+    const store = await open();
+    await store.mark(["e150"], "keep");
+    await store.undone(1);
+    expect(store.isFolded("e150")).toBe(false);
+    expect(store.selectable()).toBe(200);
   });
 });
 
@@ -221,7 +246,7 @@ describe("open conversations", () => {
       "e4",
     ]);
     expect(new Set(store.order).size).toBe(store.order!.length);
-    expect(store.shift).toEqual({ rows: -1 }); // e1 moved below, so follow e3 up
+    expect(store.shift).toEqual({ id: "e3" }); // e1 moved below, and e3 stays where it is
 
     store.selectAll();
     await store.toggleConversation(store.row("e3")!);

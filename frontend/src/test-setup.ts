@@ -60,15 +60,23 @@ Object.defineProperty(HTMLElement.prototype, "clientHeight", {
 });
 Object.defineProperty(HTMLElement.prototype, "clientWidth", {
   configurable: true,
-  value: 1000,
+  value: 1200, // wide enough for the files to go beside the text
 });
 // Every row measures 0 too, which would put them all at the top of the list.
 Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
   configurable: true,
   get(this: HTMLElement) {
-    return this.classList.contains("list-scroll") ? 900 : 208;
+    if (this.classList.contains("content")) return 900;
+    return this.querySelector(".folded") ? 53 : 99;
   },
 });
+Object.defineProperty(HTMLElement.prototype, "offsetTop", {
+  configurable: true,
+  get(this: HTMLElement) {
+    return this.classList.contains("list") ? 60 : 0;
+  },
+});
+window.innerWidth = 1440;
 // jsdom has no scrolling either.
 Element.prototype.scrollTo ??= () => {};
 Element.prototype.scrollIntoView ??= () => {};

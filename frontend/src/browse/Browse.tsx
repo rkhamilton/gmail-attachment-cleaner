@@ -1,4 +1,5 @@
 import {
+  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -26,42 +27,33 @@ import {
   gmailLink,
   onPreviews,
   renameView,
+  runSeen,
   savePlace,
   saveView,
   undoMark,
 } from "../api/client";
 import { Header } from "../components/Header";
+import { Icon } from "../components/Icon";
 import { count, size } from "../format";
+import { Banner, Checked } from "./Banner";
+import { Cleaned } from "./Cleaned";
 import { FilterPanels, PEOPLE_SHOWN, type PeopleOptions } from "./FilterPanels";
-import { chips, isActive, noFilters, sentTo } from "./filters";
+import { chips, noFilters, onlyPerson, sentTo } from "./filters";
+import { Help } from "./Help";
 import { EmailListStore, saveInTurn } from "./list";
-import { emails, markedText, whyNot } from "./marks";
+import { ListBar } from "./ListBar";
+import { emails, markedText, queued, whyNot } from "./marks";
 import { MessageList } from "./MessageList";
-import { History } from "./History";
-import { BackToReview, Navigation, type Page } from "./Navigation";
 import { Notice, type NoticeData } from "./Notice";
 import { Preview } from "./Preview";
-import { QueueBanner } from "./QueueBanner";
-import { RunStatus } from "./RunStatus";
-import { SelectionBar } from "./SelectionBar";
-import { Shortcuts } from "./Shortcuts";
-import { StatusLine } from "./StatusLine";
+import { ReadySummary } from "./ReadyToClean";
+import { RunCard } from "./RunCard";
+import { type Page, Steps } from "./Steps";
 import { useShortcuts } from "./useShortcuts";
 
-const SORTS: { value: Sort; label: string }[] = [
-  { value: "biggest", label: "Biggest first" },
-  { value: "newest", label: "Newest first" },
-  { value: "oldest", label: "Oldest first" },
-  { value: "sender", label: "Sender A–Z" },
-];
+const TIP_HIDDEN = "tip-hidden"; // in the browser's storage, once the first tip is dismissed
 
-const THUMBNAILS: { value: ThumbnailSize; label: string; name: string }[] = [
-  { value: "small", label: "S", name: "Small thumbnails" },
-  { value: "medium", label: "M", name: "Medium thumbnails" },
-  { value: "large", label: "L", name: "Large thumbnails" },
-];
-
-/** The main screen: Review and the Queue, the filters that narrow Review, and the preview. */
+/** The main screen: the three steps, from choosing emails to what has been cleaned. */
 export function Browse({ state }: { state: AppState }) {
   const [place, setPlace] = useState<Place | null>(null);
 
@@ -71,7 +63,7 @@ export function Browse({ state }: { state: AppState }) {
       setPlace({
         filters: noFilters,
         sort: "biggest",
-        thumbnail_size: "medium",
+        thumbnail_size: "small",
         first_email: null,
         year: null,
       }),
@@ -97,16 +89,23 @@ function useList(
     [query],
   );
   useSyncExternalStore(store.subscribe, store.getVersion);
-  // At first, and when a scan finds or drops emails, or the queue changes.
+  // At first, and when a scan finds or drops emails, or what is ready to clean changes.
   useEffect(() => void store.relist(), [store, index]);
   useEffect(() => onPreviews((previews) => store.preview(previews)), [store]);
   return store;
 }
 
+/** A whole list was decided on at once: what to say in its place. */
+interface Done {
+  status: Choice;
+  emails: number;
+  size: number;
+}
+
 function Browsing({ state, saved }: { state: AppState; saved: Place }) {
   const account = state.account ?? "";
-  const [page, setPage] = useState<Page>("review");
-  const view: View = page === "queue" ? "queue" : "review";
+  const [page, setPage] = useState<Page>("choose");
+  const view: View = page === "ready" ? "queue" : "review";
   const [filters, setFilters] = useState<Filters>({
     ...noFilters,
     ...saved.filters,
@@ -117,7 +116,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
   });
   const sort = sorts[view];
   const [thumbnailSize, setThumbnailSize] = useState<ThumbnailSize>(
-    saved.thumbnail_size ?? "medium",
+    saved.thumbnail_size ?? "small",
   );
   const [year, setYear] = useState<string | null>(saved.year ?? null);
   const [search, setSearch] = useState(filters.search ?? "");
@@ -131,23 +130,32 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     facets: Facets;
   } | null>(null);
   const facets = counted?.facets ?? null;
+  // People's and labels' names, for the title and chips. All those seen, because the filters may list
+  // companies by now, while a person is still chosen.
+  const [names, setNames] = useState<Record<string, string>>({});
   const [views, setViews] = useState<NamedView[]>([]);
   const [preview, setPreview] = useState<{ row: Row; index: number } | null>(
     null,
   );
   const [notice, setNotice] = useState<NoticeData | null>(null);
+  const [done, setDone] = useState<Done | null>(null);
   const [help, setHelp] = useState(false);
-  const scroller = useRef<HTMLDivElement>(null);
+  const [tip, setTip] = useState(() => !localStorage.getItem(TIP_HIDDEN));
+  const scroller = useRef<HTMLElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
 
-  // Where Review starts when shown: last time's place, or the top after its filters change.
+  // Where the emails to choose from start when shown: last time's place, or the top after a filter changes.
   const [startAt, setStartAt] = useState(saved.first_email ?? null);
-  const reviewPlace = useRef(startAt);
+  const choosePlace = useRef(startAt);
+
+  const run = state.run ?? null;
+  const cleaning = run?.kind === "clean" ? run : null;
+  const queue = state.review?.queue ?? { remove: 0, downsize: 0, frees: 0 };
+  const ready = queued(queue); // for the next clean, without those being cleaned now
 
   // Rows also change when a run starts, because its emails can't be marked, and when it ends.
-  const cleaning = state.run?.kind === "clean";
-  const indexVersion = `${state.totals?.messages}:${state.totals?.last_checked}:${cleaning}`;
-  // The Queue always lists exactly what is queued, wherever it was marked.
+  const indexVersion = `${state.totals?.messages}:${state.totals?.last_checked}:${cleaning !== null}`;
+  // Ready to clean always lists exactly what will be cleaned, wherever it was marked.
   const store = useList(
     view,
     filters,
@@ -157,23 +165,46 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
       : indexVersion,
   );
 
+  /** If what had the focus has gone, put it on the page, so Tab goes on from there. */
+  const keepFocus = useCallback(
+    () =>
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body)
+          scroller.current?.focus({ preventScroll: true });
+      }),
+    [],
+  );
+
   const changeFilters = useCallback(
     (next: Filters) => {
-      // People chosen with only "Me" chosen are recipients; otherwise senders. A switch clears them.
+      // People chosen with only "Sent by you" chosen are recipients; otherwise senders. A switch clears them.
       if (sentTo(next) !== sentTo(filters)) next = { ...next, people: [] };
       setFilters(next);
       setSearch(next.search ?? "");
       if (!next.period) setYear(null);
       setStartAt(null);
+      setDone(null);
     },
     [filters],
   );
 
   const changePage = (next: Page) => {
     if (next === page) return;
-    setStartAt(next === "review" ? reviewPlace.current : null);
+    setStartAt(next === "choose" ? choosePlace.current : null);
     setPage(next);
     setPreview(null);
+    setDone(null);
+    setNotice(null);
+    // Cleaned says how the latest clean went, so its card isn't needed any more.
+    if (next === "cleaned" && state.run_ended?.kind === "clean")
+      void runSeen().catch(() => {});
+    keepFocus();
+  };
+  const showAll = () => {
+    changeFilters(noFilters);
+    // What had the focus has gone, and so has the list's place.
+    choosePlace.current = null;
+    keepFocus();
   };
 
   // The search box filters as the person types, after a short pause.
@@ -186,7 +217,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
   // What each filter value would give, counting the other filters. Marking changes it too.
   const reviewVersion = JSON.stringify(state.review);
   useEffect(() => {
-    if (view !== "review") return;
+    if (page !== "choose") return;
     const controller = new AbortController();
     // A moment later, so marking quickly doesn't count everything again for each email.
     const timer = setTimeout(() => {
@@ -200,7 +231,15 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
         },
         controller.signal,
       ).then(
-        (found) => setCounted({ filters, facets: found }),
+        (found) => {
+          setCounted({ filters, facets: found });
+          setNames((names) => ({
+            ...names,
+            ...Object.fromEntries(
+              [...found.people, ...found.labels].map((c) => [c.value, c.label]),
+            ),
+          }));
+        },
         () => {},
       );
     }, 100);
@@ -208,19 +247,18 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [view, filters, people, year, indexVersion, reviewVersion]);
+  }, [page, filters, people, year, indexVersion, reviewVersion]);
 
-  useEffect(() => {
-    getViews().then(setViews, () => {});
-  }, []);
+  const loadViews = () => getViews().then(setViews, () => {});
+  useEffect(() => void loadViews(), []);
 
-  // Remember where the person is in Review, a moment after it changes.
+  // Remember where the person is among the emails to choose from, a moment after it changes.
   const remember = useCallback(() => {
     void savePlace({
       filters,
       sort: sorts.review,
       thumbnail_size: thumbnailSize,
-      first_email: reviewPlace.current,
+      first_email: choosePlace.current,
       year,
     }).catch(() => {});
   }, [filters, sorts.review, thumbnailSize, year]);
@@ -232,7 +270,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
   useEffect(scheduleRemember, [scheduleRemember]);
   const onScrolled = useCallback(() => {
     if (store.view !== "review") return;
-    reviewPlace.current = store.place();
+    choosePlace.current = store.place();
     scheduleRemember();
   }, [store, scheduleRemember]);
 
@@ -244,17 +282,25 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
       earlier: true,
       queued: false,
     }));
-  /** If what had the focus has gone, put it on the list, so Tab goes on from there. */
-  const keepFocus = () =>
-    requestAnimationFrame(() => {
-      if (document.activeElement === document.body)
-        scroller.current?.focus({ preventScroll: true });
-    });
+  // When a clean or an undo starts or ends, the buttons for it come and go, and so may a dialog. What was
+  // marked before a clean can't be undone any more.
+  const busy = run?.kind ?? null;
+  const shown = useRef(busy);
+  useEffect(() => {
+    if (shown.current === busy) return;
+    shown.current = busy;
+    if (busy === "clean") setNotice(null);
+    const timer = setTimeout(keepFocus, 300);
+    return () => clearTimeout(timer);
+  }, [busy, keepFocus]);
 
-  const mark = async (ids: string[], status: Choice) => {
+  const mark = async (ids: string[], status: Choice, all?: Done) => {
     try {
       const result = await store.mark(ids, status);
-      const text = markedText(status, result);
+      const text = markedText(status, result, {
+        ready: store.view === "queue",
+        cleaning: cleaning !== null,
+      });
       if (result.undo == null) say(text);
       else
         setNotice({
@@ -263,6 +309,12 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
           earlier: false,
           queued: status === "remove" || status === "downsize",
         });
+      // If some were skipped, the list stays, because it still has them.
+      if (all && result.marked === ids.length) {
+        setDone(all);
+        choosePlace.current = null;
+        scroller.current?.scrollTo({ top: 0 });
+      }
     } catch {
       say(
         "That couldn't be saved. Check that the app is still running, then try again.",
@@ -278,15 +330,28 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     return reason === null;
   };
   const markSelected = (status: Choice) => {
-    void mark([...store.selected], status);
+    const ids = [...store.selected];
+    const all =
+      page === "choose" &&
+      ids.length > 1 &&
+      ids.length === store.selectable() &&
+      status !== "unreviewed" &&
+      filters.status !== "all";
+    void mark(
+      ids,
+      status,
+      all
+        ? { status, emails: ids.length, size: store.selectedSize() }
+        : undefined,
+    );
     store.clearSelection();
-    keepFocus();
   };
   const undo = async (id: number) => {
     try {
       await saveInTurn(() => undoMark(id));
       setNotice({ text: "Undone.", undo: null, earlier: false, queued: false });
-      await store.relist();
+      setDone(null);
+      await store.undone(id);
     } catch (error) {
       if (error instanceof RequestFailed && error.status === 410)
         setNotice({
@@ -302,7 +367,9 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
 
   const openPreview = (id: string, index: number) => {
     const row = store.row(id);
-    if (row?.attachments[index]) setPreview({ row, index });
+    if (!row?.attachments[index]) return;
+    setPreview({ row, index });
+    setNotice(null); // it may be about another email
   };
 
   const shortcuts = {
@@ -320,223 +387,168 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     search: () => searchBox.current?.focus(),
     help: () => setHelp(true),
   };
-  useShortcuts(store, shortcuts, page !== "history");
+  useShortcuts(store, shortcuts, page !== "cleaned" && done === null);
 
-  // Names to show in chips: people's and labels' names from the panels.
-  const names = useMemo(() => {
-    const found: Record<string, string> = {};
-    for (const c of [...(facets?.people ?? []), ...(facets?.labels ?? [])])
-      found[c.value] = c.label;
-    return found;
-  }, [facets]);
-  const inHistory = page === "history";
-  const inQueue = view === "queue";
-  const run = state.run ?? null;
-  const active = inQueue ? [] : chips(filters, names);
+  const person = onlyPerson(filters);
+  const from = person && (names[person.toLowerCase()] ?? person);
+  const active = chips(filters, names);
   const total = store.order?.length ?? null;
+  const unreviewed = state.review?.unreviewed ?? 0;
 
-  // How many emails match. In Review the list may also show marked rows that no longer do, and the rest
-  // of open conversations, so the count comes from the Status panel, which counts exactly those that match.
+  // How many emails match. The list may also show some already decided on, and the rest of open
+  // conversations, so the count comes from the filters, which count exactly those that match.
   const matching =
-    !inQueue && counted?.filters === filters
+    counted?.filters === filters
       ? counted.facets.status.find((c) => c.value === filters.status)
       : null;
-  const summary = inQueue
-    ? "" // the banner says it
-    : matching
-      ? `${emails(matching.messages)}, ${size(matching.size)}`
-      : total === null
-        ? ""
-        : `${emails(total)}, ${size(store.totalSize())}`;
+  const left = matching?.messages ?? total;
+  const summary = left
+    ? `${emails(left)}, ${size(matching?.size ?? store.totalSize())}`
+    : "";
 
-  const said = (
-    <Notice
-      notice={notice}
-      onUndo={(id) => void undo(id)}
-      onViewQueue={
-        inQueue
-          ? null
-          : () => {
-              changePage("queue");
-            }
-      }
-      onDismiss={() => {
-        setNotice(null);
-        keepFocus();
-      }}
-    />
+  const list = (
+    <>
+      <ListBar
+        store={store}
+        from={page === "choose" ? from : null}
+        filtered={page === "choose" && active.length > 0}
+        sort={sort}
+        thumbnailSize={thumbnailSize}
+        onSort={(next) => {
+          setSorts({ ...sorts, [view]: next });
+          store.sortBy(next);
+          scroller.current?.scrollTo({ top: 0 });
+        }}
+        onThumbnailSize={setThumbnailSize}
+        onMark={markSelected}
+        onClear={() => {
+          store.clearSelection();
+          keepFocus();
+        }}
+      />
+      <MessageList
+        key={JSON.stringify([view, filters])}
+        store={store}
+        account={account}
+        thumbnailSize={thumbnailSize}
+        cleaning={cleaning !== null}
+        scroller={scroller}
+        startAt={startAt}
+        onScrolled={onScrolled}
+        onOpen={openPreview}
+        onMark={markRow}
+      />
+    </>
   );
 
-  return (
-    <div className="browse">
-      <Header account={account}>
-        {page === "review" && (
+  const ended = state.run_ended ?? null;
+  const justCleaned = ended?.kind === "clean" && ended.done > 0;
+  let content: ReactNode;
+  if (page === "cleaned")
+    content = state.savings && (
+      <Cleaned
+        account={account}
+        savings={state.savings}
+        stillInEmail={state.totals?.attachment_bytes ?? 0}
+        busy={run !== null}
+        onChoose={() => changePage("choose")}
+      />
+    );
+  else if (page === "ready")
+    content = (
+      <>
+        <h1>Ready to clean</h1>
+        <ReadySummary
+          queue={queue}
+          run={cleaning}
+          undoing={run?.kind === "undo"}
+        />
+        {total === 0 && cleaning ? null : total === 0 ? (
+          <Empty
+            done={justCleaned}
+            title={justCleaned ? "All done" : "Nothing here yet"}
+            text={
+              justCleaned
+                ? "Nothing is waiting to be cleaned."
+                : "Choose emails, then press Remove files. They wait here until you clean them."
+            }
+          >
+            <button
+              type="button"
+              className="primary"
+              onClick={() => changePage("choose")}
+            >
+              Choose emails
+            </button>
+          </Empty>
+        ) : (
+          list
+        )}
+      </>
+    );
+  else {
+    const showOthers = unreviewed > 0 && active.length > 0 && (
+      <button
+        type="button"
+        className={done?.status === "remove" ? "" : "primary"}
+        onClick={showAll}
+      >
+        Show all {emails(unreviewed)}
+      </button>
+    );
+    content = (
+      <>
+        <div className="title">
+          <h1>
+            {filters.status === "failed"
+              ? "Emails that couldn't be cleaned"
+              : from
+                ? `Emails from ${from}`
+                : "Emails with attachments"}
+          </h1>
+          <span className="title-count" aria-live="polite">
+            {done ? "" : summary}
+          </span>
+          <Checked state={state} />
+        </div>
+        {tip && active.length === 0 && !done && (
+          <div className="tip">
+            <Icon name="shield" size={26} />
+            <p>
+              <strong>
+                Your emails stay. Only the files inside them are removed.
+              </strong>
+              <br />
+              Choose emails here first. Nothing changes in Gmail until you press
+              Clean, and you can undo it for 30 days.
+            </p>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Hide this tip"
+              onClick={() => {
+                localStorage.setItem(TIP_HIDDEN, "yes");
+                setTip(false);
+                keepFocus();
+              }}
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+        )}
+        <div className="search-row">
           <SearchField
             className="search"
             aria-label="Search people, subjects and file names"
             value={search}
             onChange={setSearch}
           >
+            <Icon name="search" />
             <Input
               ref={searchBox}
               placeholder="Search people, subjects and file names"
             />
           </SearchField>
-        )}
-        <div className="stat">
-          <span className="stat-label">Attachment storage</span>
-          <span className="stat-value">
-            {size(state.totals?.attachment_bytes ?? 0)}
-          </span>
-        </div>
-        {state.review && (
-          <div className="stat">
-            <span className="stat-label">Progress</span>
-            <span className="stat-value">
-              {count(state.review.reviewed)} of{" "}
-              {count(state.review.reviewed + state.review.unreviewed)} reviewed
-            </span>
-          </div>
-        )}
-        {!!state.savings?.emails && (
-          <div className="stat">
-            <span className="stat-label">Saved so far</span>
-            <span className="stat-value">
-              {size(state.savings.freed)}
-              {state.savings.in_trash > 0 &&
-                `, and ${size(state.savings.in_trash)} in Trash`}
-            </span>
-          </div>
-        )}
-        <Shortcuts open={help} onOpen={setHelp} />
-      </Header>
-      <StatusLine state={state} />
-      <RunStatus
-        run={run}
-        brief={inQueue && cleaning}
-        ended={state.run_ended ?? null}
-        onHistory={() => changePage("history")}
-        onFailed={() => {
-          changeFilters({ ...noFilters, status: "failed" });
-          reviewPlace.current = null;
-          changePage("review");
-        }}
-      />
-      <div className="workspace">
-        <aside className="sidebar">
-          <Navigation
-            page={page}
-            review={state.review ?? null}
-            savings={state.savings ?? null}
-            run={run?.kind === "clean" ? run : null}
-            onPage={changePage}
-          />
-          {page === "review" && (
-            <FilterPanels
-              facets={facets}
-              filters={filters}
-              people={people}
-              year={year}
-              views={views}
-              onFilters={changeFilters}
-              onPeople={setPeople}
-              onYear={setYear}
-              onSaveView={(name) =>
-                void saveView(name, filters).then(() =>
-                  getViews().then(setViews),
-                )
-              }
-              onRenameView={(saved, name) =>
-                void renameView(saved.id, name).then(() =>
-                  getViews().then(setViews),
-                )
-              }
-              onDeleteView={(saved) =>
-                void deleteView(saved.id).then(() => getViews().then(setViews))
-              }
-            />
-          )}
-        </aside>
-        {inHistory && state.savings && (
-          <main className="list-pane">
-            <History
-              account={account}
-              savings={state.savings}
-              busy={run !== null}
-              onBack={() => changePage("review")}
-            />
-          </main>
-        )}
-        <main className="list-pane" hidden={inHistory}>
-          {inQueue && <BackToReview onClick={() => changePage("review")} />}
-          {store.selected.size > 0 ? (
-            <SelectionBar
-              count={store.selected.size}
-              size={store.selectedSize()}
-              onMark={markSelected}
-              onClear={() => {
-                store.clearSelection();
-                keepFocus();
-              }}
-            />
-          ) : (
-            <div className="list-head">
-              <h1>{inQueue ? "Queue" : "Emails with attachments"}</h1>
-              <span className="list-summary" aria-live="polite">
-                {summary}
-              </span>
-              <span className="list-tools">
-                {!!total && (
-                  <button type="button" onClick={() => store.selectAll()}>
-                    Select all
-                  </button>
-                )}
-                <label className="sort">
-                  Sort
-                  <select
-                    value={sort}
-                    onChange={(event) => {
-                      const next = event.target.value as Sort;
-                      setSorts({ ...sorts, [view]: next });
-                      store.sortBy(next);
-                      scroller.current?.scrollTo({ top: 0 });
-                    }}
-                  >
-                    {SORTS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div
-                  className="switch thumbnails"
-                  role="group"
-                  aria-label="Thumbnail size"
-                >
-                  {THUMBNAILS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      aria-pressed={thumbnailSize === option.value}
-                      aria-label={option.name}
-                      title={option.name}
-                      onClick={() => setThumbnailSize(option.value)}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-              </span>
-            </div>
-          )}
-          {inQueue && (!!total || run?.kind === "clean") && state.review && (
-            <QueueBanner
-              queue={state.review.queue}
-              run={run?.kind === "clean" ? run : null}
-              undoing={run?.kind === "undo"}
-            />
-          )}
           {active.length > 0 && (
             <div className="chips" role="group" aria-label="Active filters">
               {active.map((chip) => (
@@ -545,45 +557,132 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
                   type="button"
                   className="chip"
                   aria-label={`Remove filter: ${chip.label}`}
-                  onClick={() => changeFilters(chip.remove(filters))}
+                  onClick={() => {
+                    changeFilters(chip.remove(filters));
+                    keepFocus();
+                  }}
                 >
                   {chip.label}
-                  <span aria-hidden="true"> ×</span>
+                  <Icon name="close" size={16} />
                 </button>
               ))}
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => changeFilters(noFilters)}
-              >
-                Clear all
+              <button type="button" className="link" onClick={showAll}>
+                Show all emails
               </button>
             </div>
           )}
-          {total === 0 ? (
-            <Empty
-              view={view}
-              filtered={isActive(filters)}
-              onClear={() => changeFilters(noFilters)}
-            />
-          ) : (
-            <div className="list-scroll" ref={scroller} tabIndex={-1}>
-              <MessageList
-                key={JSON.stringify([view, filters])}
-                store={store}
-                account={account}
-                thumbnailSize={thumbnailSize}
-                scroller={scroller}
-                startAt={startAt}
-                onScrolled={onScrolled}
-                onOpen={openPreview}
-                onMark={markRow}
-              />
-            </div>
-          )}
+        </div>
+        {done ? (
+          <Empty
+            done
+            title={
+              done.status === "keep"
+                ? `Keeping the files in ${emails(done.emails)}${from ? ` from ${from}` : ""}`
+                : `${emails(done.emails)}${from ? ` from ${from}` : ""} ready to clean`
+            }
+            text={
+              done.status === "keep"
+                ? "Nothing changes in Gmail. They just leave this list."
+                : `That's ${size(done.size)}. Nothing changes in Gmail until you clean them.`
+            }
+          >
+            {done.status !== "keep" && (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => changePage("ready")}
+              >
+                Go to Ready to clean
+              </button>
+            )}
+            {showOthers}
+          </Empty>
+        ) : total === 0 ? (
+          <NothingLeft
+            from={from}
+            filtered={active.length > 0}
+            facets={counted?.filters === filters ? counted.facets : null}
+            ready={ready}
+            onReady={() => changePage("ready")}
+            onCleaned={() => changePage("cleaned")}
+          >
+            {showOthers}
+          </NothingLeft>
+        ) : (
+          list
+        )}
+      </>
+    );
+  }
+
+  const said = (
+    <Notice
+      notice={notice}
+      onUndo={(id) => void undo(id)}
+      onReady={page === "ready" ? null : () => changePage("ready")}
+      onDismiss={() => {
+        setNotice(null);
+        keepFocus();
+      }}
+    />
+  );
+
+  return (
+    <div className="app">
+      {page !== "cleaned" && (
+        <button
+          type="button"
+          className="primary skip"
+          onClick={() => store.move(1)}
+        >
+          Skip to emails
+        </button>
+      )}
+      <Header account={account} help={<Help open={help} onOpen={setHelp} />}>
+        <Steps page={page} ready={ready} onPage={changePage} />
+      </Header>
+      <Banner state={state} />
+      {/* Before the emails, so that Tab reaches them without going through every row. */}
+      <RunCard
+        run={page === "ready" && cleaning ? null : run}
+        next={ready}
+        ended={ended}
+        onCleaned={page === "cleaned" ? null : () => changePage("cleaned")}
+        onDismiss={() => {
+          void runSeen().catch(() => {});
+          setTimeout(keepFocus, 300); // once the app has said it's gone
+        }}
+        onFailed={() => {
+          choosePlace.current = null;
+          changePage("choose");
+          changeFilters({ ...noFilters, status: "failed" });
+        }}
+      />
+      {!preview && said}
+      <div className="workspace">
+        {page === "choose" && (
+          <FilterPanels
+            facets={facets}
+            filters={filters}
+            people={people}
+            year={year}
+            views={views}
+            onFilters={changeFilters}
+            onPeople={setPeople}
+            onYear={setYear}
+            onSaveView={(name) => void saveView(name, filters).then(loadViews)}
+            onRenameView={(saved, name) =>
+              void renameView(saved.id, name).then(loadViews)
+            }
+            onDeleteView={(saved) => void deleteView(saved.id).then(loadViews)}
+          />
+        )}
+        <main key={page} className="content" ref={scroller} tabIndex={-1}>
+          <div className={page === "choose" ? "column" : "column narrow"}>
+            {content}
+          </div>
         </main>
       </div>
-      {!preview && said}
       {preview && (
         <Preview
           row={store.row(preview.row.id) ?? preview.row}
@@ -601,34 +700,91 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
   );
 }
 
+/** In place of a list with nothing in it. */
 function Empty({
-  view,
-  filtered,
-  onClear,
+  title,
+  text,
+  done = false,
+  children,
 }: {
-  view: View;
-  filtered: boolean;
-  onClear: () => void;
+  title: string;
+  text: string;
+  done?: boolean;
+  children: ReactNode;
 }) {
   return (
     <div className="empty">
-      {view === "queue" ? (
-        <>
-          <p className="big">Nothing is queued.</p>
-          <p>
-            Mark emails Remove attachments in Review, and they will wait here.
-          </p>
-        </>
-      ) : filtered ? (
-        <>
-          <p className="big">No emails match these filters.</p>
-          <button type="button" className="primary" onClick={onClear}>
-            Clear all filters
-          </button>
-        </>
-      ) : (
-        <p className="big">There are no emails left to review.</p>
+      {done && (
+        <span className="empty-done">
+          <Icon name="check" size={28} />
+        </span>
       )}
+      <h2>{title}</h2>
+      <p>{text}</p>
+      <div className="empty-actions">{children}</div>
     </div>
+  );
+}
+
+/** No emails match the filters: perhaps because the person has been through them all. */
+function NothingLeft({
+  from,
+  filtered,
+  facets,
+  ready,
+  onReady,
+  onCleaned,
+  children,
+}: {
+  from: string | null;
+  filtered: boolean;
+  facets: Facets | null; // for these filters, once they're counted
+  ready: number;
+  onReady: () => void;
+  onCleaned: () => void;
+  children: ReactNode;
+}) {
+  if (!from && filtered)
+    return (
+      <Empty
+        title="No emails match"
+        text="Try fewer filters, or a different search."
+      >
+        {children}
+      </Empty>
+    );
+  const cleaned = facets?.cleaned ?? 0;
+  const kept = facets?.status.find((c) => c.value === "keep")?.messages ?? 0;
+  const became = [
+    [facets?.cleaning ?? 0, "being cleaned now"],
+    [facets?.queued ?? 0, "in Ready to clean"],
+    [cleaned, "cleaned"],
+    [kept, "keeping their files"],
+  ] as const;
+  const said = became
+    .filter(([n]) => n > 0)
+    .map(([n, what], i) => `${i ? count(n) : emails(n)} ${what}`);
+  return (
+    <Empty
+      done
+      title={`You've gone through everything${from ? ` from ${from}` : ""}`}
+      text={
+        said.length
+          ? `${said.join(", ")}.`
+          : "New emails with attachments will show up here."
+      }
+    >
+      {children}
+      {ready > 0 && (
+        <button type="button" onClick={onReady}>
+          Go to Ready to clean ({count(ready)})
+        </button>
+      )}
+      {cleaned > 0 && (
+        <button type="button" onClick={onCleaned}>
+          See what was cleaned
+        </button>
+      )}
+    </Empty>
   );
 }

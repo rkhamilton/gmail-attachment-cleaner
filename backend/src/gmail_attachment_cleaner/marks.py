@@ -4,7 +4,7 @@ Marking only records the decision here. Nothing is sent to Gmail until the queue
 """
 
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -105,16 +105,19 @@ _FREES = case(  # the same, in SQL, for one attachment
 )
 
 
-def review(engine: Engine) -> Review:
+def review(engine: Engine, running: Iterable[str] = ()) -> Review:
+    """Emails a run has already taken on aren't in the queue: they aren't work for the next one."""
+    status = case((among(Decision.message_id, running), "running"), else_=Decision.status)
     with Session(engine) as session:
         messages = session.scalar(select(func.count(func.distinct(Attachment.message_id))))
         found = {
-            status: (count, size)
-            for status, count, size in session.execute(
+            value: (count, size)
+            for value, count, size in session.execute(
                 # Joining the attachments leaves out decisions about emails no longer in the index.
-                select(Decision.status, func.count(func.distinct(Decision.message_id)), func.sum(_FREES))
+                select(status, func.count(func.distinct(Decision.message_id)), func.sum(_FREES))
+                .select_from(Decision)
                 .join(Attachment, Attachment.message_id == Decision.message_id)
-                .group_by(Decision.status)
+                .group_by(status)
             )
         }
         cleaned = session.scalar(
@@ -123,7 +126,7 @@ def review(engine: Engine) -> Review:
             )
         )
     marked = sum(count for count, _ in found.values())
-    remove, downsize = (found.get(status, (0, 0)) for status in QUEUED)
+    remove, downsize = (found.get(mark, (0, 0)) for mark in QUEUED)
     return Review(
         reviewed=marked + cleaned,
         unreviewed=messages - marked,
@@ -216,7 +219,7 @@ class Marks:
             running=len(asked) - len(emails),
             nothing_to_downsize=len(nothing),
             undo=undo,
-            queue=review(self.engine).queue,
+            queue=review(self.engine, self.running).queue,
         )
 
     def undo(self, mark: int) -> None:

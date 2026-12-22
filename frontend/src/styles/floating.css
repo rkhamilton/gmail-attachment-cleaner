@@ -1,0 +1,313 @@
+/* What floats over the page: the corner card, the quick confirmation, menus, dialogs and the preview. */
+
+/* A run's progress and how it ended */
+
+.run-card-area {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 20;
+  display: grid;
+  gap: 12px;
+  width: 348px;
+  max-width: calc(100vw - 32px);
+}
+
+.run-card {
+  display: grid;
+  gap: 8px;
+  padding: 16px 16px 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  box-shadow: var(--float);
+}
+
+.run-card.compact {
+  padding: 8px 8px 12px 16px;
+}
+
+.run-card.warn {
+  border-color: var(--amber-line);
+  border-top: 4px solid var(--amber-strong);
+}
+
+.run-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.run-card-head > h2 {
+  flex: 1;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.run-card-head > .icon {
+  color: var(--green);
+}
+
+.warn .run-card-head > .icon {
+  color: var(--amber);
+}
+
+.run-card > .stop {
+  justify-self: start;
+  margin-top: 4px;
+}
+
+.run-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* What the latest mark did */
+
+.notice-area {
+  position: fixed;
+  bottom: 24px;
+  left: 24px;
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  max-width: min(480px, 100vw - 32px);
+  border-radius: 10px;
+  background: var(--ink);
+  color: white;
+  box-shadow: var(--float);
+}
+
+.notice {
+  display: block;
+  padding: 14px 8px 14px 16px;
+}
+
+.notice-actions {
+  flex: none;
+  display: flex;
+  padding-right: 8px;
+}
+
+.notice-actions button {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: #a9c8ff;
+}
+
+.notice-actions button:hover {
+  background: #2f3b4b;
+}
+
+.notice-actions :focus-visible {
+  outline-color: white;
+}
+
+/* Menus */
+
+.react-aria-Popover {
+  min-width: 200px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  box-shadow: var(--float);
+}
+
+.react-aria-Menu {
+  outline: none;
+}
+
+.react-aria-Menu .react-aria-Header {
+  padding: 8px 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.react-aria-MenuItem {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+.react-aria-MenuItem[data-focused] {
+  background: var(--hover);
+}
+
+/* Dialogs */
+
+.react-aria-ModalOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: rgb(27 36 48 / 45%);
+}
+
+.react-aria-Modal {
+  width: 480px;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 24px 64px rgb(27 36 48 / 30%);
+}
+
+.react-aria-Modal.wide {
+  width: 600px;
+}
+
+.react-aria-Dialog {
+  padding: 28px;
+  outline: none;
+}
+
+.react-aria-Dialog > * + *,
+.react-aria-Dialog > form > * + * {
+  margin-top: 16px;
+}
+
+.react-aria-Dialog h2 {
+  font-size: 22px;
+  line-height: 30px;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.points {
+  display: grid;
+  gap: 10px;
+}
+
+.points > li {
+  display: flex;
+  gap: 12px;
+}
+
+.points .icon {
+  margin-top: 1px;
+  color: var(--muted);
+}
+
+.shortcuts > div {
+  display: flex;
+  gap: 16px;
+  padding: 4px 0;
+}
+
+.shortcuts dt {
+  flex: 0 0 100px;
+}
+
+/* The preview */
+
+.react-aria-Modal.preview {
+  width: min(980px, 100vw - 48px);
+}
+
+.preview > .react-aria-Dialog {
+  padding: 0;
+}
+
+.preview-head,
+.preview-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 14px 16px 14px 24px;
+}
+
+.preview-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.preview-title > h2 {
+  font-size: 18px;
+  line-height: 26px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-foot > p {
+  flex: 1;
+}
+
+.preview-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: min(520px, 100vh - 260px);
+  background: var(--hover);
+  overflow: hidden;
+}
+
+.preview-picture,
+.preview-video {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.preview-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 448px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.preview-step {
+  position: absolute;
+  top: calc(50% - 22px);
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.preview-previous {
+  left: 16px;
+}
+
+.preview-next {
+  right: 16px;
+}
+
+@media (width <= 1180px) {
+  .run-card-area {
+    right: 16px;
+    bottom: 16px;
+    width: 330px;
+  }
+
+  .notice-area {
+    bottom: 16px;
+    left: 16px;
+  }
+}
+
+@media (width < 832px) {
+  /* Above the corner card, which takes up most of the width. */
+  .notice-area {
+    bottom: 96px;
+  }
+}

@@ -53,6 +53,8 @@ IN_PROGRESS = ("adding", "added", "checked", "rejected", "undoing")
 SUSPICIOUS = {"unreadable", "refused", "check", "unexpected"}
 MOST_IN_A_ROW = 3  # of those, before a run stops
 
+KEPT_IN_TRASH = timedelta(days=30)  # then Gmail deletes it for good
+
 type RunKind = Literal["clean", "undo"]
 type RunPhase = Literal["working", "paused", "daily_limit", "offline"]
 type End = Literal["finished", "stopped", "problem", "interrupted"]
@@ -99,6 +101,7 @@ class RunEnded:
     left: int  # not started
     size: int  # freed, once the originals leave Trash
     seconds: int | None = None  # how long it took, waiting included
+    freed_by: datetime | None = None  # about when Gmail deletes the last of the originals
 
 
 class Failure(Exception):
@@ -805,12 +808,19 @@ class Runner:
                     Cleaned.run_id == run_id, Cleaned.state.in_(("cleaned", "freed"))
                 )
             )
+            last = session.scalar(
+                select(func.max(Cleaned.cleaned_at)).where(
+                    Cleaned.run_id == run_id, Cleaned.state == "cleaned"
+                )
+            )
             total = run.total
             took = _seconds(run.started_at) if ended != "interrupted" else None
             session.commit()
         done = counts.get("cleaned", 0) + counts.get("freed", 0)
         left = 0 if ended == "finished" else min(total, len(self.marks.queued()))
-        return RunEnded("clean", ended, done, counts.get("failed", 0), left, size, took)
+        return RunEnded(
+            "clean", ended, done, counts.get("failed", 0), left, size, took, last and last + KEPT_IN_TRASH
+        )
 
 
 def _seconds(began: datetime) -> int:

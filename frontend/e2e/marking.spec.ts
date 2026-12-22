@@ -1,14 +1,17 @@
 import { type Locator, type Page, expect, test } from "@playwright/test";
 
 // Its own signed-in server from playwright.config.ts, with 3,000 emails. Each test builds on the last.
-test.use({ baseURL: "http://127.0.0.1:8797" });
+test.use({
+  baseURL: "http://127.0.0.1:8797",
+  viewport: { width: 1440, height: 900 }, // wide enough for the files to go beside the text
+});
 test.describe.configure({ mode: "serial" });
 
-const ROW_HEIGHT = 208; // rowHeight("medium") in src/browse/display.ts
+const ROW_HEIGHT = 99; // rowHeight() in src/browse/display.ts, for small pictures beside the text
 
 async function openApp(page: Page) {
   await page.goto("/api/session?token=e2e-token");
-  await expect(page.locator(".list-summary")).toContainText("email", {
+  await expect(page.locator(".title-count")).toContainText("email", {
     timeout: 15_000,
   });
   await expect(page.locator("article").first()).toBeVisible();
@@ -16,10 +19,34 @@ async function openApp(page: Page) {
 
 const rowAt = (page: Page, index: number): Locator =>
   page.locator(`.list-item[data-index="${index}"] article`);
-const progress = (page: Page, reviewed: string) =>
-  expect(page.getByText(`${reviewed} of 3,000 reviewed`)).toBeVisible();
+const remove = (page: Page, index: number) =>
+  rowAt(page, index).getByRole("button", { name: /^Remove the files/ });
+const goTo = (page: Page, name: RegExp) =>
+  page.getByRole("navigation").getByRole("button", { name }).click();
 
-test("review with the keyboard only", async ({ page }) => {
+/** How many emails have been decided on, from the app itself. */
+const decided = (page: Page, n: number) =>
+  expect
+    .poll(async () => {
+      const state = await (await page.request.get("/api/state")).json();
+      return state.review.reviewed;
+    })
+    .toBe(n);
+
+/** Take the filters off, and wait until that's saved, so the next test doesn't start with them. */
+async function showAll(page: Page) {
+  const saved = page.waitForResponse((response) => {
+    const request = response.request();
+    if (!request.url().endsWith("/api/place") || request.method() !== "PUT")
+      return false;
+    const { filters } = request.postDataJSON();
+    return !filters.search && filters.people.length === 0;
+  });
+  await page.getByRole("button", { name: "Show all emails" }).click();
+  await saved;
+}
+
+test("decide with the keyboard only", async ({ page }) => {
   await openApp(page);
   await page.keyboard.press("ArrowDown");
   await expect(rowAt(page, 0)).toBeFocused();
@@ -27,17 +54,17 @@ test("review with the keyboard only", async ({ page }) => {
   await page.keyboard.press("k");
   await page.keyboard.press("r");
   await page.keyboard.press("k");
-  await progress(page, "3");
+  await decided(page, 3);
   await expect(rowAt(page, 3)).toBeFocused();
-  await expect(rowAt(page, 1).locator(".badge-remove")).toBeVisible();
-  await expect(rowAt(page, 0)).toHaveClass(/leaving/);
+  await expect(rowAt(page, 1)).toContainText("Files will be removed");
+  await expect(rowAt(page, 0)).toHaveClass(/folded/);
   await page.keyboard.press("Shift+ArrowDown");
   await page.keyboard.press("Shift+ArrowDown");
-  await expect(page.getByText(/^3 selected/)).toBeVisible();
+  await expect(page.getByText("3 emails selected")).toBeVisible();
   await page.screenshot({ path: "test-results/marking.png" });
   await page.keyboard.press("k");
-  await progress(page, "6");
-  await expect(page.getByText("Marked 3 emails Keep.")).toBeVisible();
+  await decided(page, 6);
+  await expect(page.getByText("Keeping the files in 3 emails.")).toBeVisible();
 
   // Moving on keeps the current row in view.
   for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowDown");
@@ -45,37 +72,58 @@ test("review with the keyboard only", async ({ page }) => {
   await expect(rowAt(page, 17)).toBeInViewport({ ratio: 0.95 });
 });
 
+test("rows below stay where they are on screen when one above folds", async ({
+  page,
+}) => {
+  await openApp(page);
+  await page
+    .locator(".content")
+    .evaluate((e, y) => e.scrollTo({ top: y }), ROW_HEIGHT * 50);
+  await expect(rowAt(page, 51)).toBeVisible();
+  const top = async (index: number) =>
+    (await rowAt(page, index).boundingBox())!.y;
+  const [above, below] = [await top(50), await top(52)];
+  await rowAt(page, 51).getByRole("button", { name: /^Keep/ }).click();
+  await expect(rowAt(page, 51)).toHaveClass(/folded/);
+  expect(await top(50)).toBeCloseTo(above, 0);
+  // The one after it moves up, by as much as the row shrank.
+  expect(await top(52)).toBeCloseTo(below - (ROW_HEIGHT - 53), 0);
+  await rowAt(page, 51).getByRole("button", { name: /^Undo/ }).click();
+  await expect(rowAt(page, 51)).not.toHaveClass(/folded/);
+  expect(await top(52)).toBeCloseTo(below, 0);
+  await decided(page, 6);
+});
+
 test("a mark key never touches an email scrolled out of view", async ({
   page,
 }) => {
   await openApp(page);
   await page.keyboard.press("ArrowDown");
-  const pane = page.locator(".list-scroll");
+  const pane = page.locator(".content");
   await pane.evaluate((e, y) => e.scrollTo({ top: y }), ROW_HEIGHT * 100);
   await expect(rowAt(page, 101)).toBeVisible();
   await page.keyboard.press("k");
   await expect(rowAt(page, 0)).toBeInViewport();
   await page.waitForTimeout(200);
-  await progress(page, "6");
+  await decided(page, 6);
 });
 
 test("Space on a button scrolled out of view brings its row back and presses nothing", async ({
   page,
 }) => {
   await openApp(page);
-  const keep = rowAt(page, 0).getByRole("button", { name: "Keep" });
-  await keep.focus();
+  await rowAt(page, 0).getByRole("button", { name: /^Keep/ }).focus();
   await page
-    .locator(".list-scroll")
-    .evaluate((e, y) => e.scrollTo({ top: y }), ROW_HEIGHT * 3);
+    .locator(".content")
+    .evaluate((e, y) => e.scrollTo({ top: y }), ROW_HEIGHT * 7);
   await page.waitForTimeout(100);
   await page.keyboard.press("Space");
   await expect(rowAt(page, 0)).toBeInViewport({ ratio: 0.95 });
-  await expect(keep).toHaveAttribute("aria-pressed", "false");
-  await progress(page, "6");
+  await expect(rowAt(page, 0)).not.toHaveClass(/folded/);
+  await decided(page, 6);
 });
 
-test("the queue is right when opened while a mark is still being saved", async ({
+test("Ready to clean is right when opened while a choice is still being saved", async ({
   page,
 }) => {
   await openApp(page);
@@ -83,43 +131,47 @@ test("the queue is right when opened while a mark is still being saved", async (
     await new Promise((resolve) => setTimeout(resolve, 300));
     await route.continue();
   });
-  await rowAt(page, 0).getByRole("button", { name: "Remove" }).click();
-  await page.getByRole("button", { name: /^Queue/ }).click();
+  await remove(page, 0).click();
+  await goTo(page, /Ready to clean/);
   await expect(page.locator("article")).toHaveCount(2);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator("article")).toHaveCount(1);
-  await progress(page, "6");
+  await decided(page, 6);
 });
 
-test("mark everything from one sender with the mouse, undo it, then scroll fast", async ({
+test("decide on everything from one sender with the mouse, undo it, then scroll fast", async ({
   page,
 }) => {
   await openApp(page);
-  await page.getByRole("button", { name: /^Mom/ }).click();
+  await page.getByRole("checkbox", { name: /^Mom/ }).check();
   await expect(
-    page.getByRole("button", { name: "Remove filter: Mom" }),
+    page.getByRole("heading", { name: "Emails from Mom" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Select all" }).click();
-  await page
-    .getByRole("region", { name: "Selection" })
-    .getByRole("button", { name: "Keep" })
-    .click();
-  await expect(page.getByText(/^Marked \d+ emails Keep\.$/)).toBeVisible();
-  await expect(page.locator(".list-summary")).toContainText("0 emails");
+  await page.getByRole("checkbox", { name: /^Select all/ }).check();
+  await expect(
+    page.getByText(/^All [\d,]+ emails from Mom selected$/),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Keep files" }).click();
+  await expect(
+    page.getByRole("heading", { name: /^Keeping the files in .* from Mom$/ }),
+  ).toBeVisible();
+  await page.screenshot({ path: "test-results/done.png" });
+  await page.getByRole("button", { name: "Undo" }).click();
+  await decided(page, 6);
 
-  const pane = page.locator(".list-scroll");
+  await expect(page.locator("article").first()).toBeVisible();
+  const pane = page.locator(".content");
   const height = await pane.evaluate((element) => element.scrollHeight);
   for (let top = 0; top < height; top += 4000) {
     await pane.evaluate((element, y) => element.scrollTo({ top: y }), top);
     await page.waitForTimeout(40);
   }
   await expect(page.locator(".row.loading")).toHaveCount(0);
+  await expect(page.locator(".row.folded")).toHaveCount(0);
   for (const item of await page.locator(".list-item").all())
     expect((await item.boundingBox())!.height).toBe(ROW_HEIGHT);
-
-  await page.getByRole("button", { name: "Undo" }).click();
-  await progress(page, "6");
-  await expect(page.locator(".row.leaving")).toHaveCount(0);
+  await pane.evaluate((element) => element.scrollTo({ top: 0 }));
+  await showAll(page);
 });
 
 test("open a conversation in place", async ({ page }) => {
@@ -130,91 +182,89 @@ test("open a conversation in place", async ({ page }) => {
   // Every 25th email in the fake mailbox replies to the one before it.
   await page.getByRole("searchbox").fill("1050");
   await expect(button.first()).toBeVisible();
-  await page.getByRole("checkbox").first().check();
+  await page.locator("article").first().getByRole("checkbox").check();
   const before = await page.locator("article").count();
   await button.first().click();
   await expect(page.locator("article.inside")).toHaveCount(1);
   expect(await page.locator("article").count()).toBeLessThanOrEqual(before + 1);
-  await expect(page.getByText(/^1 selected/)).toBeVisible();
+  await expect(page.getByText(/1 email selected$/)).toBeVisible();
   await page.screenshot({ path: "test-results/conversation.png" });
   await page.getByRole("button", { name: "Hide conversation" }).click();
   await expect(page.locator("article.inside")).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await showAll(page);
 });
 
-test("the queue holds exactly what was queued, and decisions survive reopening", async ({
+test("Ready to clean holds exactly what was chosen, and decisions survive reopening", async ({
   page,
 }) => {
   await openApp(page);
-  await rowAt(page, 0)
-    .getByRole("button", { name: "Remove attachments" })
-    .click();
-  await rowAt(page, 1)
-    .getByRole("button", { name: "Remove attachments" })
-    .click();
-  await expect(page.getByText(/The queue has 3 emails, /)).toBeVisible();
-  await page.getByRole("button", { name: "View queue" }).click();
+  await remove(page, 0).click();
+  await remove(page, 1).click();
+  await expect(page.getByText(/Ready to clean, now 3 emails, /)).toBeVisible();
+  await page.getByRole("button", { name: "View", exact: true }).click();
   await expect(page.locator("article")).toHaveCount(3);
   await expect(page.getByRole("searchbox")).toHaveCount(0);
-  await expect(page.locator(".row-frees")).toHaveCount(3);
-  await page.screenshot({ path: "test-results/queue.png" });
+  await page.screenshot({ path: "test-results/ready.png" });
   await page
-    .locator("article")
+    .getByRole("button", { name: /^Take out/ })
     .first()
-    .getByRole("button", { name: "Keep" })
     .click();
   await expect(page.locator("article")).toHaveCount(2);
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.locator("article")).toHaveCount(3);
 
   await page.reload();
-  await expect(page.locator(".list-summary")).toContainText("2,992 emails");
-  await progress(page, "8");
+  await expect(page.locator(".title-count")).toContainText("2,992 emails");
+  await decided(page, 8);
 });
 
-test("run the queue, see it in History, and undo it", async ({ page }) => {
+test("clean, see it in Cleaned, and undo it", async ({ page }) => {
   await openApp(page);
-  await page.getByRole("button", { name: /^Queue/ }).click();
+  await goTo(page, /Ready to clean/);
   await expect(page.locator("article")).toHaveCount(3);
   const first = page.locator("article").first();
-  await first.getByRole("button", { name: "See result" }).click();
+  await first.getByRole("button", { name: /as it will be$/ }).click();
   await expect(first.getByText(/Attachments removed:/)).toBeVisible();
   await page.screenshot({ path: "test-results/result.png" });
 
-  await page.getByRole("button", { name: "Run queue" }).click();
-  await expect(page.getByRole("alertdialog")).toBeVisible();
-  await page.screenshot({ path: "test-results/confirm.png" });
   await page.getByRole("button", { name: "Clean 3 emails" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  await page.screenshot({ path: "test-results/confirm.png" });
+  await dialog.getByRole("button", { name: "Clean 3 emails" }).click();
   await expect(page.getByRole("progressbar")).toBeVisible();
   await page.screenshot({ path: "test-results/running.png" });
   await expect(
-    page.getByText(/^Cleaned 3 emails in \d+ seconds?\./),
+    page.getByRole("heading", { name: "3 emails cleaned" }),
   ).toBeVisible();
-  await expect(page.getByText("Nothing is queued.")).toBeVisible();
-  await progress(page, "8"); // cleaned emails still count
+  await expect(page.getByRole("heading", { name: "All done" })).toBeVisible();
+  await expect(page.locator("body")).not.toBeFocused(); // though the dialog and Clean have gone
+  await decided(page, 8); // cleaned emails still count
 
-  await page.getByRole("button", { name: "View history" }).click();
-  await page.locator(".run-open").click();
+  await page.getByRole("button", { name: "See what was cleaned" }).click();
+  await page.getByRole("button", { name: /^Emails cleaned/ }).click();
   await expect(page.locator(".run-emails li")).toHaveCount(3);
-  await page.screenshot({ path: "test-results/history.png" });
+  await page.screenshot({ path: "test-results/cleaned.png" });
   await page
     .getByRole("button", { name: /^Undo “/ })
     .first()
     .click();
   await expect(
-    page.getByText(/^Put back 1 email, with attachments in \d+ seconds?\./),
+    page.getByRole("heading", { name: "1 email put back" }),
   ).toBeVisible();
-  await expect(page.locator(".run-email-state")).toHaveText("Undone");
-  await page.getByRole("button", { name: "Undo run" }).click();
-  await page.getByRole("button", { name: "Put back" }).click();
+  await expect(page.locator(".run-email-state")).toHaveText("Put back");
+  await page.locator(".run-undo").click();
+  await page.getByRole("button", { name: "Put back 2 emails" }).click();
   await expect(
-    page.getByText(/^Put back 2 emails, with attachments in \d+ seconds?\./),
+    page.getByRole("heading", { name: "2 emails put back" }),
   ).toBeVisible();
-  await expect(page.locator(".run").getByText("Undone").first()).toBeVisible();
+  await expect(page.locator(".run-state")).toHaveText("Put back");
 
-  // A scan follows by itself, and the emails can be reviewed again.
-  await page.getByRole("button", { name: /^Review/ }).click();
-  await expect(page.locator(".list-summary")).toContainText("2,995 emails");
-  await progress(page, "5");
+  // A scan follows by itself, and the emails can be chosen again.
+  await goTo(page, /Choose emails/);
+  await expect(page.locator(".title-count")).toContainText("2,995 emails");
+  await decided(page, 5);
 });
 
 test("on a narrow screen the list still scrolls by itself, with few rows in the page", async ({

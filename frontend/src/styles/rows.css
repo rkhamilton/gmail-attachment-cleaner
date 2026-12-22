@@ -1,0 +1,454 @@
+/*
+ * The emails and the bar above them. Heights and widths here match display.ts, which works out each row's
+ * height before it's drawn.
+ */
+
+.list-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 60px; /* BAR */
+  padding: 0 12px 0 17px;
+  border: 1px solid var(--line);
+  border-radius: 12px 12px 0 0;
+  background: white;
+}
+
+.list-bar.selecting {
+  border-color: var(--blue-line);
+  background: var(--blue-pale);
+}
+
+.list-bar > label {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.list-bar strong {
+  font-weight: 600;
+}
+
+.list-bar-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.picture-size {
+  display: flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.picture-size button {
+  width: 40px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: var(--muted);
+}
+
+.picture-size button + button {
+  border-left: 1px solid var(--line-strong);
+}
+
+.picture-size button[aria-pressed="true"] {
+  background: var(--blue-pale);
+  color: var(--blue);
+}
+
+.picture-size button:focus-visible {
+  outline-offset: -3px;
+}
+
+.list {
+  position: relative;
+  box-sizing: content-box;
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: white;
+  overflow: clip;
+}
+
+.list-item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+
+/* A row */
+
+.row {
+  padding: 14px 16px 14px 6px;
+  border-bottom: 1px solid var(--line);
+  background: white;
+  outline: none;
+}
+
+.row:hover {
+  background: #fbfcfd;
+}
+
+.row.selected {
+  background: #f4f8ff;
+}
+
+/* The rest of a conversation, under the row it was opened on. */
+.row.inside {
+  background: var(--page);
+  box-shadow: inset 4px 0 0 var(--blue-line);
+}
+
+.row.current {
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+
+.row-main {
+  --marks: 188px;
+  display: grid;
+  gap: 10px 16px;
+  align-items: center;
+}
+
+.list-ready .row-main {
+  --marks: 100px;
+}
+
+.beside .row-main {
+  grid-template-columns: 40px 300px minmax(0, 1fr) 72px var(--marks);
+  height: 70px;
+}
+
+.under .row-main {
+  grid-template-columns: 40px minmax(0, 1fr) 72px var(--marks);
+  grid-template-rows: 62px auto;
+}
+
+.under .row-files {
+  grid-row: 2;
+  grid-column: 2 / -1;
+}
+
+.row-check {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  cursor: pointer;
+}
+
+.row-words {
+  position: relative;
+  min-width: 0;
+}
+
+.row-text {
+  display: block;
+  width: 100%;
+  height: 62px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-weight: 400;
+  text-align: left;
+}
+
+.row-text:hover {
+  background: none;
+}
+
+.row-text:hover .row-subject {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.row-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+}
+
+.with-more .row-line {
+  padding-right: 130px; /* the conversation's button is there */
+}
+
+.row-line .pill {
+  height: 20px;
+  font-size: 12px;
+}
+
+.row-who {
+  font-weight: 600;
+}
+
+.row-who,
+.row-text > .row-subject,
+.row-start,
+.folded-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-text > .row-subject,
+.row-start {
+  display: block;
+}
+
+.row-start {
+  height: 18px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.row-start:not(.caution-text) {
+  color: var(--muted);
+}
+
+.row-conversation {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 22px;
+  font-size: 13px;
+}
+
+.row-files {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.row-size {
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.row-marks {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.row-whole {
+  max-width: 740px;
+  margin: 14px 0 4px 56px;
+}
+
+.row-whole > * + * {
+  margin-top: 8px;
+}
+
+.row-whole-text {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--page);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.row.inside .row-whole-text {
+  background: white;
+}
+
+/* An email decided on: one line, until the list changes. */
+.row.folded {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 53px;
+  padding: 0 16px 0 18px;
+  background: #fafbfc;
+}
+
+.folded > .icon {
+  color: var(--green);
+}
+
+.folded-text {
+  flex: 1;
+}
+
+.folded-text strong {
+  font-weight: 600;
+}
+
+.folded-size {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* A row on its way */
+
+.row.loading {
+  display: grid;
+  align-content: center;
+  gap: 10px;
+  padding-left: 62px;
+}
+
+.bone {
+  display: inline-block;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--hover);
+}
+
+.bone.waiting {
+  width: 60%;
+  height: 10px;
+}
+
+/* Files: the same size whether or not the picture has arrived */
+
+.tile {
+  position: relative;
+  flex: none;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: #e8ecf2;
+  color: #4a5667;
+  overflow: hidden;
+}
+
+.tile:hover {
+  background: #dde3eb;
+  box-shadow:
+    0 0 0 2px white,
+    0 0 0 4px #aeb7c2;
+}
+
+.tile[data-current] {
+  box-shadow:
+    0 0 0 2px white,
+    0 0 0 4px var(--blue);
+}
+
+.tile-video {
+  background: linear-gradient(160deg, #e6ebf3, #d3dbe7);
+}
+
+.tile-video > .icon {
+  margin-top: -14px;
+}
+
+.tile-video-size {
+  position: absolute;
+  inset: auto 0 4px;
+  font-size: 12px;
+  line-height: 14px;
+  text-align: center;
+}
+
+.tile-document,
+.tile-other,
+.tile-rest {
+  border: 1px solid var(--line);
+  background: #f2f4f7;
+}
+
+.tile-document,
+.tile-other {
+  justify-content: flex-start;
+  padding: 0 10px;
+}
+
+.tile-rest {
+  width: 48px;
+}
+
+.tile-file {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+}
+
+.tile-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  color: var(--ink);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.tile-details {
+  display: block;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-thumbnail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tile-repeat {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--amber-pale);
+  color: var(--amber);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.tile-more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(20 28 38 / 66%);
+  color: white;
+  font-size: 16px;
+}
+
+@media (width < 1100px) {
+  .list-bar-note {
+    display: none;
+  }
+}
+
+@media (width < 832px) {
+  .sort {
+    font-size: 0; /* only the menu, which names itself */
+  }
+}

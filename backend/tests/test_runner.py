@@ -195,6 +195,19 @@ def test_a_run_and_an_undo_say_how_long_they_took(app):
     assert app.done().seconds >= 1
 
 
+def test_a_run_says_how_much_waits_in_trash_and_until_when(app):
+    in_a_month = datetime.now(UTC) + timedelta(days=30)
+    ended = app.clean(A, B)
+    run = history.runs(app.engine)[0]
+    assert abs(ended.freed_by - in_a_month) < timedelta(minutes=1)
+    assert run.freed_by == ended.freed_by
+    assert run.waiting == run.size == ended.size
+    app.runner.undo(run_id=1)
+    app.done()
+    run = history.runs(app.engine)[0]
+    assert (run.waiting, run.freed_by) == (0, None)
+
+
 def test_cleaned_emails_count_as_reviewed(app):
     app.marks.mark([D], "keep")
     app.clean(A, B)

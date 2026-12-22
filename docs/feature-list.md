@@ -30,44 +30,38 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
 - Scans show progress, can be resumed after interruption, and re-scan incrementally (only new or changed messages).
 
 ### 3. Layout
-The screen has one main working area, the **message list**. Everything else either narrows down what the list shows or summarizes it. All marking, selecting and processing happens in the list.
-
-- **Header** (summary only, no navigation or actions):
-  - the account switcher (section 12)
-  - the search box
-  - totals: attachment storage, review progress ("1,240 of 3,900 messages reviewed"), and **Saved so far** for this account (space freed, plus space still waiting in Trash)
-  - a keyboard shortcuts button
-- **Left sidebar:**
-  - **Navigation, at the top.** It is the only navigation in the app:
-    - **Review:** the message list, with a count of unreviewed messages.
-    - **Queue:** a prominent card showing how many messages are queued and how much space they will free, with a "Review and run" prompt. It is visually strong when the queue has items and quiet when it is empty. The queue is the only place processing starts.
-    - **History:** past runs and space saved (section 12).
-  - **Filter panels** below the navigation (section 5). They are shown only in Review.
-- **Main pane:** the message list (section 4), or the History page. Active filters appear above the list as removable chips, with a **Clear all** option.
-- **The Queue is never filtered:** it always shows exactly the work that Run queue will do. Going back to Review restores the Review filters, sort order and scroll position.
+- **Three steps across the top** are the only navigation in the app:
+  1. **Choose emails:** the message list (section 4), with the filters beside it (section 5).
+  2. **Ready to clean:** the emails whose files will be removed, how much space that frees, and the **Clean** button. The step shows how many there are. It is the only place cleaning starts.
+  3. **Cleaned:** what has been cleaned and the space it frees (section 12).
+- **Header:** the steps, Help (how it works, and the keyboard shortcuts) and the account switcher (section 12).
+- **Above the list on Choose emails:** how many emails match and their size, when Gmail was last checked, the search box, and the active filters as removable chips with **Show all emails**.
+- **Ready to clean is never filtered:** it always shows exactly the work that Clean will do. During a clean it shows the progress, and under it only what has been marked for next time. Going back to Choose emails restores its filters, sort order and scroll position.
+- **Messages never move the page:** a clean's progress and result are a card in the bottom right corner, a choice just made is confirmed at the bottom left with **Undo**, and only a limit or something that needs the person takes a banner under the header.
 
 ### 4. Message list
 - A Gmail-style list with one row per message. Each row shows:
-  - a checkbox and a status badge
+  - a checkbox, and buttons to keep or remove its files
   - sender, subject and the start of the message text. For an email the person sent, the recipients ("To: Pat Doe and 2 others") and a **Sent** badge instead of the sender. Sent emails are often the best to clean, because the person already has the originals.
   - date and total size
-  - below that, a **thumbnail strip** that runs the full width of the pane. It shows picture thumbnails and video tiles, plus file-type tiles (name and size) for PDF, Office and other files. When there are more attachments than fit, the strip scrolls horizontally. An attachment that also appears in another message of the same conversation is marked as a repeat.
-- **Thumbnail size** setting: small, medium or large. Medium is the default, and large is better for readability.
-- Each row has an **Open in Gmail** link that opens its thread in the Gmail website. Message body text can be expanded within the row.
+  - its files: picture thumbnails and video tiles, plus tiles with the name and size for PDF, Office and other files. They sit beside the text where there's room, and under it otherwise. When there are more than fit, the last tile says how many more, and the preview shows them all. An attachment that also appears in another message of the same conversation is marked as a repeat.
+- **Picture size** setting: small (the default) or large.
+- Pressing the row's text shows the whole message, with an **Open in Gmail** link to its thread in the Gmail website.
 - Sorted biggest first by default. The list can also be sorted by date or sender.
-- Footer totals: message count and size for the current filter and for the current selection.
+- A bar that stays above the list as it scrolls: select all, sort and picture size. With emails selected, it shows their number and size, and what to do with them.
 - Scrolling is smooth at any speed: rows never jump, every attachment shows its name and size at once, and thumbnails are fetched ahead of the scroll, filled in while the app is idle, and kept on the computer. The list handles thousands of messages without paging.
 
 ### 5. Filter panels (sidebar)
-Each panel lists its values together with a message count and total size. The counts reflect the other active filters, so the panels always describe what the list could show. Clicking a value filters the list. Ctrl or Cmd-click selects several values within one panel.
+Each panel lists its values together with a message count and total size. The counts reflect the other active filters, so the panels always describe what the list could show. Each value has a checkbox, so several can be chosen in one panel. The last four are under **More filters**.
 
-- **Status:** Unreviewed (the default), Keep, Failed, All. Queued messages are reached through Queue in the navigation, and cleaned ones through History.
-- **Who sent it:** Others or Me.
-- **Senders:** sorted by total size, with a toggle to group by domain and a type-to-find box. With Me chosen above, it lists the people the emails were sent to.
-- **Timeline:** a small bar chart of storage by year. Clicking a year narrows the list to that year and breaks the chart down by month. The user can also drag across bars to select a range.
-- **File type:** image / video / document / other.
-- **Size:** over 25 MB, 10–25 MB, 5–10 MB, 1–5 MB, under 1 MB.
-- **Labels:** Gmail labels.
+- **Couldn't be cleaned:** at the top, only when there are any.
+- **Sender:** sorted by total size, with a toggle to group by company (domain) and a type-to-find box. With only Sent by you chosen below, it lists the people the emails were sent to.
+- **Type of file:** pictures, videos, documents, other files.
+- **Year:** a small bar chart of storage by year. Clicking a year narrows the list to that year and breaks the chart down by month. A range can be chosen by dragging across bars, or from two menus.
+- **Size of email:** over 25 MB, 10 to 25 MB, 5 to 10 MB, 1 to 5 MB, under 1 MB.
+- **Sent or received.**
+- **Your decision:** not decided yet (the default), keeping, or all.
+- **Gmail labels.**
 - **Saved views:** named filter combinations, such as "Videos over 20 MB before 2020". The current filters can be saved as a new view.
 
 ### 6. Previewing
@@ -75,33 +69,34 @@ Each panel lists its values together with a message count and total size. The co
   - images at full size
   - video in a player (the full file is downloaded only when it plays)
   - next/previous navigation through the message's attachments
-- The email can be marked from the lightbox, by button or with the same keys as in the list.
+- The email can be marked from the lightbox, by button or with the same keys as in the list. The button says how many files it covers ("Remove all 5 files"), because a choice always applies to the whole email.
 - Clicking a PDF, Office or other file tile opens the file in the system's default app.
 
-### 7. Review status and the queue
+### 7. Decisions and Ready to clean
 - Each message has a status:
-  - **Unreviewed**
-  - **Keep:** leave as is and hide from the default view
-  - **Remove attachments**
+  - **Not decided yet**
+  - **Keep files:** leave as is and hide from the default view
+  - **Remove files**
   - **Downsize**
-  - **Failed:** a run couldn't clean it. The row says why, and it can be queued again.
-- Marking a message only records a decision. Nothing changes in Gmail until the queue is run.
+  - **Couldn't be cleaned.** The row says why, and it can be tried again.
+- Marking a message only records a decision. Nothing changes in Gmail until the person presses Clean.
 - Statuses persist across sessions. The app also remembers the last filters, sort order and scroll position, so returning later picks up where the user left off.
-- **Queue view:** the message list showing only messages marked Remove attachments or Downsize. A banner at the top shows the number of queued messages, how many are set to Remove and how many to Downsize, the total space they will free, and the **Run queue** button. Each row shows the space it will free. Marking a message Keep or Unreviewed takes it out of the queue.
-- After each mark, a brief message says what happened and offers **Undo**. For Remove or Downsize it names the queue and its new total.
-- In Review, marked messages stay in place in the list, faded, until the filters or view change. In the Queue, a message taken out of the queue leaves the list at once.
+- **Ready to clean:** the message list showing only messages marked Remove files or Downsize. Above it are how many there are, the space they will free, about how long cleaning takes, a warning that the files aren't saved to the computer, and the **Clean** button. **Take out** removes a message, which leaves the list at once.
+- After each mark, a brief message says what happened and offers **Undo**. For Remove or Downsize it gives the new total in Ready to clean.
+- In Choose emails, a marked message folds to one line in its place, with its own Undo, until the filters or view change.
+- **When a whole list is marked at once,** it is replaced by what was done and what to do next: go to Ready to clean, or show all emails. Coming back to a person with nothing left to decide says what became of their emails.
 - A mark that can't apply, such as Downsize on a message with no pictures or videos, or Remove attachments on a draft or a signed or encrypted message, leaves the message's status as it was, and the app says so.
-- Any status can be changed back to Unreviewed at any time before processing.
+- Any status can be changed back to Not decided yet at any time before cleaning.
 
 ### 8. Selection and marking
 - A checkbox on each row, shift-click to select a range, select all in the current filter, and clear selection.
 - Changing the filters clears the selection, as in Gmail. Changing the sort order keeps it.
 - **Nothing acts on messages that aren't in the current list.** Select all covers the whole list, including rows scrolled off screen.
-- Rows can be marked one at a time or in bulk. For example, choose a sender in the sidebar, select all, then mark them all Keep.
+- Rows can be marked one at a time or in bulk. For example, choose a sender in the sidebar, select all, then remove the files from them all.
 - **Whole conversations:** a button on a row brings the rest of its conversation into the list, under that row, so those messages can be selected and marked too. Replies often carry the same attachments as earlier messages.
 
-### 9. Processing (when the queue runs)
-For each queued message:
+### 9. Cleaning
+For each message in Ready to clean:
 1. Optionally, save the original attachments to the computer, organized as `<account email>/YYYY/MM/sender/`. This is off by default. The folders are settings, with defaults by type: pictures in `~/Pictures/Gmail Attachment Cleaner`, videos in `~/Movies/Gmail Attachment Cleaner`, and other files in `~/Documents/Gmail Attachment Cleaner`.
 2. Build a copy of the message with all original headers unchanged:
    - **Remove attachments:** drop every attachment, including inline images, and add a short note to the body listing each removed file's name and size, and where it was saved if saving is on.
@@ -112,12 +107,12 @@ For each queued message:
    - all labels, including Inbox, Sent, Starred, Important, categories, read/unread, and user labels
 4. Check that the copy exists with the same date, thread and labels, then move the original to Trash.
 
-Before running, show a confirmation with the number of messages, the space freed, and a plain-words summary of what will happen. During the run, show progress. Stop finishes the message in progress and leaves the rest queued, so running the queue again carries on. Failed messages are listed with the reason and can be queued again.
+Before running, show a confirmation with the number of messages, the space freed, and a plain-words summary of what will happen. During the run, show progress. Stop finishes the message in progress and leaves the rest in Ready to clean, so cleaning again carries on. Messages that couldn't be cleaned are listed with the reason and can be tried again.
 
 Removing attachments never downloads them, so it is quick and light on Google's limits.
 
 ### 10. Safety and history
-- **See result:** each message in the Queue can show its text as it will be, with the note, without changing anything.
+- **See the result first:** pressing the text of a message in Ready to clean shows it as it will be, with the note, without changing anything.
 - Originals go to Trash, never straight to permanent deletion. A separate **Permanently delete processed originals** action requires its own confirmation and explains that storage is freed only after this step (or after Gmail empties Trash at 30 days).
 - **Undo:** for one message or a whole run, while the original is still in Trash: restore it, with any label changes made since, and move the cleaned copy to Trash.
 - A persistent local log of every processed message: original ID, new ID, action, files affected, space freed, and where the attachments were saved, if they were.
@@ -128,14 +123,14 @@ Removing attachments never downloads them, so it is quick and light on Google's 
 |---|---|
 | ↑ / ↓ | Move between rows |
 | Shift + ↑ / ↓ | Extend the selection |
-| ← / → | Move between attachments in the current row (the strip scrolls to follow) |
+| ← / → | Move between attachments in the current row |
 | Space | Select or deselect the current row |
 | Enter | Preview the current attachment |
 | Esc | Close the preview or clear the selection |
-| K | Mark Keep |
-| R | Mark Remove attachments |
-| D | Mark Downsize |
-| U | Mark Unreviewed |
+| K | Keep files |
+| R | Remove files |
+| D | Downsize |
+| U | Not decided yet |
 | G | Open in Gmail |
 | / | Focus search |
 | ? | Show shortcut help |
@@ -152,11 +147,9 @@ Removing attachments never downloads them, so it is quick and light on Google's 
   - processing log and history
   - saved attachments, when saving is on (each account in its own `<account email>` folder)
 - **Account switcher** in the header: shows the current account and can switch to another account or add one. Adding an account includes the steps for creating that account's own OAuth client. Data for one account is never shown while another is selected.
-- **History page** for the current account:
-  - **Saved so far:** total space freed, counting only originals that have been permanently deleted.
-  - **Waiting in Trash:** space that will be freed when Trash is emptied.
-  - **Messages cleaned:** total count, and the number of runs.
-  - **A table of runs:** date, number of messages, what was done (removed / downsized), space, status (In Trash / Freed), and where the attachments were saved, if they were.
+- **Cleaned page** for the current account:
+  - **Where the storage is:** freed (counting only originals that have been permanently deleted), waiting in Trash, and still in the email. It leads with what is on its way back, and when.
+  - **Each time emails were cleaned:** date, number of messages, how long it took, space, and until when it can be undone, or that it is freed or put back. Each opens to its emails, with what was removed or why it failed, and where the attachments were saved, if they were.
   - **Permanently delete originals now:** requires its own confirmation, saying that this can't be undone.
 - When Gmail empties Trash on its own after 30 days, the app detects this on the next scan and marks those runs as Freed.
 - Totals are calculated from the per-message log, so they stay correct across sessions and app updates.

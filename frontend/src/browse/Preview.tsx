@@ -15,10 +15,10 @@ import {
   gmailLink,
   openInApp,
 } from "../api/client";
+import { Icon } from "../components/Icon";
 import { clockTime, shortDate, size } from "../format";
-import { extension, personName, tileName } from "./display";
-import { MarkButtons } from "./MarkButtons";
-import { KindIcon } from "./Tile";
+import { KIND_ICONS, extension, personName, tileName } from "./display";
+import { whyNot } from "./marks";
 import { MARK_KEYS } from "./useShortcuts";
 
 type Load =
@@ -29,7 +29,7 @@ type Load =
   | { state: "failed" };
 
 /**
- * A picture, video or file from one email, over the list. ← and → step through the email's attachments,
+ * A picture, video or file from one email, over the list. ← and → step through the email's files,
  * and K, R, D and U mark the email, as in the list.
  */
 export function Preview({
@@ -77,27 +77,32 @@ export function Preview({
       className="react-aria-ModalOverlay preview-overlay"
     >
       <Modal className="react-aria-Modal preview">
-        <Dialog
-          aria-label={`${tileName(tile)}, attachment ${index + 1} of ${count}`}
-        >
+        <Dialog aria-label={`${tileName(tile)}, file ${index + 1} of ${count}`}>
           <div>
             <div className="preview-head">
               <div className="preview-title">
                 <Heading slot="title">{tileName(tile)}</Heading>
-                <p>
-                  {size(tile.size)} ·{" "}
+                <p className="small">
+                  {size(tile.size)}, file {index + 1} of {count}.{" "}
                   {row.from_me ? "Sent" : `From ${personName(row.sender)}`},{" "}
-                  {shortDate(row.date)} · {index + 1} of {count}
+                  {shortDate(row.date)}
                 </p>
               </div>
               <a
+                className="link"
                 href={gmailLink(account, row.thread_id)}
                 target="_blank"
                 rel="noopener noreferrer"
               >
                 Open in Gmail
               </a>
-              <Button onPress={onClose}>Close (Esc)</Button>
+              <Button
+                className="icon-button"
+                aria-label="Close"
+                onPress={onClose}
+              >
+                <Icon name="close" size={20} />
+              </Button>
             </div>
             <div className="preview-stage">
               {/* Keyed by the attachment, so each starts fresh. */}
@@ -106,27 +111,22 @@ export function Preview({
                 <>
                   <Button
                     className="preview-step preview-previous"
-                    aria-label="Previous attachment"
+                    aria-label="Previous file"
                     onPress={() => step(-1)}
                   >
-                    <Chevron path="M15 5l-7 7 7 7" />
+                    <Icon name="left" size={22} />
                   </Button>
                   <Button
                     className="preview-step preview-next"
-                    aria-label="Next attachment"
+                    aria-label="Next file"
                     onPress={() => step(1)}
                   >
-                    <Chevron path="M9 5l7 7-7 7" />
+                    <Icon name="right" size={22} />
                   </Button>
                 </>
               )}
             </div>
-            <div className="preview-foot">
-              <MarkButtons row={row} onMark={onMark} />
-              {count > 1 && (
-                <p>← and → step through this email's attachments.</p>
-              )}
-            </div>
+            <Decide row={row} onMark={onMark} />
             {notice}
           </div>
         </Dialog>
@@ -135,21 +135,43 @@ export function Preview({
   );
 }
 
-function Chevron({ path }: { path: string }) {
+/** What to do with the email the file is in. It says that this covers all of its files. */
+function Decide({
+  row,
+  onMark,
+}: {
+  row: Row;
+  onMark: (status: Choice) => void;
+}) {
+  const n = row.attachments.length;
+  const all = n === 1 ? "the file" : n === 2 ? "both files" : `all ${n} files`;
+  const cannot = whyNot(row, "remove");
+  const { status } = row;
   return (
-    <svg
-      viewBox="0 0 24 24"
-      width="24"
-      height="24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d={path} />
-    </svg>
+    <div className="preview-foot">
+      <p className="small">
+        {cannot ??
+          (status === "remove"
+            ? "The files in this email will be removed when you clean."
+            : status === "keep"
+              ? "You're keeping the files in this email."
+              : "Your choice applies to the whole email.")}
+      </p>
+      {status === "remove" && !cannot ? (
+        <Button onPress={() => onMark("unreviewed")}>Don't remove them</Button>
+      ) : (
+        <>
+          {whyNot(row, "keep") === null && status !== "keep" && (
+            <Button onPress={() => onMark("keep")}>Keep the files</Button>
+          )}
+          {!cannot && (
+            <Button className="primary" onPress={() => onMark("remove")}>
+              Remove {all}
+            </Button>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -231,16 +253,12 @@ function Video({ tile }: { tile: Tile }) {
   if (!play) {
     return (
       <div className="preview-message">
-        <Button
-          className="play"
-          aria-label="Play"
-          onPress={() => setPlay(true)}
-        >
-          <KindIcon kind="video" />
+        <Button onPress={() => setPlay(true)}>
+          <Icon name="play" />
+          Play video
         </Button>
         <p>
-          Press play to watch. The full video ({size(tile.size)}) downloads only
-          when you play it.
+          The full video ({size(tile.size)}) downloads only when you play it.
         </p>
       </div>
     );
@@ -294,13 +312,9 @@ function File({ tile, note }: { tile: Tile; note?: string }) {
   };
   return (
     <div className="preview-message">
-      <span className="preview-ext">{extension(tile) || "FILE"}</span>
+      <span className="pill">{extension(tile) || "FILE"}</span>
       {note && <p>{note}</p>}
-      <Button
-        className="primary"
-        onPress={open}
-        isDisabled={state === "opening"}
-      >
+      <Button onPress={open} isDisabled={state === "opening"}>
         {state === "opening" ? "Downloading…" : "Open in my computer's app"}
       </Button>
       {state === "opened" && <p>It opened in your computer's app.</p>}
@@ -323,7 +337,7 @@ function Waiting({
 }) {
   return (
     <div className="preview-message" aria-live="polite">
-      <KindIcon kind={tile.kind} />
+      <Icon name={KIND_ICONS[tile.kind]} size={48} />
       {load.state === "paused" && <p>{pausedText(load.retryAt)}</p>}
       {load.state === "failed" && (
         <p>{`${capitalize(what)} couldn't be downloaded from Gmail. Try again later.`}</p>

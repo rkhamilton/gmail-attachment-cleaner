@@ -32,7 +32,7 @@ export function duration(seconds: number): string {
 /** How long something took: "19 seconds", "12 minutes" or "1 hour 5 minutes". */
 export function took(seconds: number): string {
   const some = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
-  if (seconds < 90) return some(seconds, "second");
+  if (seconds < 60) return some(seconds, "second");
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return some(minutes, "minute");
   const hours = some(Math.floor(minutes / 60), "hour");
@@ -75,6 +75,17 @@ export function shortDate(iso: string, now: Date = new Date()): string {
     day: "numeric",
     month: "short",
     year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  });
+}
+
+/** A day some weeks away: "Jan 20", with the year if it isn't this one or the next few months. */
+export function day(iso: string | Date): string {
+  const date = new Date(iso);
+  const far = Math.abs(date.getTime() - Date.now()) > 200 * 86_400_000;
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: far ? "numeric" : undefined,
   });
 }
 

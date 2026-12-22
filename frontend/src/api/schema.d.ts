@@ -551,6 +551,12 @@ export interface components {
       people: components["schemas"]["Count"][];
       /** More People */
       more_people: boolean;
+      /** Queued */
+      queued: number;
+      /** Cleaning */
+      cleaning: number;
+      /** Cleaned */
+      cleaned: number;
       /** Sent To */
       sent_to: boolean;
       /** Years */
@@ -591,7 +597,7 @@ export interface components {
       people_find: string;
       /**
        * People Limit
-       * @default 10
+       * @default 5
        */
       people_limit: number;
       /** Year */
@@ -789,6 +795,10 @@ export interface components {
       undone: number;
       /** Size */
       size: number;
+      /** Waiting */
+      waiting: number;
+      /** Freed By */
+      freed_by: string | null;
     };
     /**
      * Period
@@ -834,7 +844,7 @@ export interface components {
       filters: components["schemas"]["Filters"];
       /** @default biggest */
       sort: components["schemas"]["Sort"];
-      /** @default medium */
+      /** @default small */
       thumbnail_size: components["schemas"]["ThumbnailSize"];
       /** First Email */
       first_email?: string | null;
@@ -963,6 +973,8 @@ export interface components {
       size: number;
       /** Seconds */
       seconds?: number | null;
+      /** Freed By */
+      freed_by?: string | null;
     };
     /** @enum {string} */
     RunKind: "clean" | "undo";
@@ -1038,7 +1050,7 @@ export interface components {
     /** @enum {string} */
     StatusFilter: "unreviewed" | "keep" | "failed" | "all";
     /** @enum {string} */
-    ThumbnailSize: "small" | "medium" | "large";
+    ThumbnailSize: "small" | "large";
     /** Tile */
     Tile: {
       /** Id */

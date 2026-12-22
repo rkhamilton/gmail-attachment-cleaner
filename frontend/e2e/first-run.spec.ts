@@ -46,8 +46,8 @@ test("first run: add the key, sign in, scan, see the list, sign out", async ({
   ).toBeVisible({
     timeout: 15_000,
   });
-  await expect(page.locator(".list-summary")).toContainText("1,500 emails");
-  await expect(page.getByText(/Last checked today at/)).toBeVisible();
+  await expect(page.locator(".title-count")).toContainText("1,500 emails");
+  await expect(page.getByText(/Checked today at/)).toBeVisible();
   await page.screenshot({ path: "test-results/browse-after-first-scan.png" });
 
   await page.getByRole("button", { name: "Check for new emails" }).click();

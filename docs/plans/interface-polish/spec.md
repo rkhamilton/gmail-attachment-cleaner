@@ -2,7 +2,7 @@
 
 ## Status
 
-Agreed on 2026-12-21, not started.
+Agreed and built on 2026-12-21.
 
 The design is in [mockup.html](mockup.html): open it in a browser and use the dark strip at the top to switch screens. Screens 1 to 7 are the design. Screen 8 is the sidebar layout that wasn't chosen. Its pictures are drawn stand-ins and its numbers are made up. Where the mockup and this page differ, this page wins.
 

@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -85,7 +92,10 @@ const count = (
 
 const facets: Facets = {
   status: [],
-  who: [count("others", "Others", 2), count("me", "Me", 1)],
+  queued: 0,
+  cleaning: 0,
+  cleaned: 0,
+  who: [count("others", "Received", 2), count("me", "Sent by you", 1)],
   people: [
     count("s1@example.com", "Sender 1"),
     count("s2@example.com", "Sender 2"),
@@ -102,7 +112,7 @@ const facets: Facets = {
     count("picture", "Pictures", 3),
     count("video", "Videos", 0),
     count("document", "Documents", 1),
-    count("other", "Other", 0),
+    count("other", "Other files", 0),
   ],
   sizes: [count("over_25", "Over 25 MB", 3)],
   labels: [count("\\Inbox", "Inbox", 2), count("Family", "Family", 1)],
@@ -125,11 +135,12 @@ class FakeServer {
   place: Place = {
     filters: noFilters(),
     sort: "biggest",
-    thumbnail_size: "medium",
+    thumbnail_size: "small",
     first_email: null,
     year: null,
   };
   others: Row[] = []; // in conversations, but not matching any list
+  cleaned = 0; // emails already cleaned from the people chosen
   runs: PastRun[] = [];
   past: PastEmail[] = []; // in every run, two at a time
   result: { text: string | null; problem: string | null } = {
@@ -177,7 +188,7 @@ class FakeServer {
           return count(value, value, shown.length, total(shown));
         },
       );
-      return json({ ...facets, status });
+      return json({ ...facets, status, cleaned: this.cleaned });
     }
     if (path === "/api/list") {
       const request = body as ListRequest;
@@ -325,6 +336,7 @@ let server: FakeServer;
 let user: ReturnType<typeof userEvent.setup>;
 
 beforeEach(() => {
+  localStorage.clear();
   server = new FakeServer();
   user = userEvent.setup(); // one session, so held keys such as Shift apply to clicks
 });
@@ -343,13 +355,7 @@ describe("message list", () => {
     expect(
       within(first).getByRole("button", { name: /photo10.jpg, 2.4 MB/ }),
     ).toBeVisible();
-    expect(
-      within(first).getByRole("link", { name: /Open “Subject 1” in Gmail/ }),
-    ).toHaveAttribute(
-      "href",
-      "https://mail.google.com/mail/?authuser=pat%40example.com#all/t1",
-    );
-    expect(screen.getByText("3 emails, 90 MB")).toBeVisible();
+    expect(await screen.findByText("3 emails, 90 MB")).toBeVisible();
   });
 
   it("shows who a sent email went to", async () => {
@@ -372,7 +378,7 @@ describe("message list", () => {
       ]),
     );
     const first = screen.getByRole("article", { name: "Sender 1: Subject 1" });
-    expect(within(first).getByText("Here are the photos")).toBeVisible();
+    expect(within(first).getByText(/Here are the photos/)).toBeVisible();
     expect(
       within(first)
         .getByRole("button", { name: /photo10.jpg/ })
@@ -380,15 +386,23 @@ describe("message list", () => {
     ).toHaveAttribute("src", "/api/thumbnails/10");
   });
 
-  it("shows the whole message as plain text on request", async () => {
+  it("shows the whole message as plain text on request, with the way to Gmail", async () => {
     await open();
     const first = screen.getByRole("article", { name: "Sender 1: Subject 1" });
     await user.click(
-      within(first).getByRole("button", { name: "Show the whole message" }),
+      within(first).getByRole("button", {
+        name: "Read “Subject 1” from Sender 1",
+      }),
     );
     expect(
       await within(first).findByText(/The photos from Sunday/),
     ).toBeVisible();
+    expect(
+      within(first).getByRole("link", { name: /Open “Subject 1” in Gmail/ }),
+    ).toHaveAttribute(
+      "href",
+      "https://mail.google.com/mail/?authuser=pat%40example.com#all/t1",
+    );
   });
 
   it("tells the app which rows are on screen", async () => {
@@ -424,20 +438,22 @@ describe("development", () => {
   });
 });
 
+const facet = (name: RegExp) => screen.findByRole("checkbox", { name });
+
 describe("filters", () => {
-  it("clears the recipients chosen when Me is no longer the only choice", async () => {
+  it("clears the recipients chosen when Sent by you is no longer the only choice", async () => {
     await open();
-    const who = await screen.findByRole("region", { name: "Who sent it" });
-    await user.click(await within(who).findByRole("button", { name: /^Me/ }));
+    await user.click(screen.getByText("More filters"));
+    await user.click(await facet(/^Sent by you/));
     await waitFor(() => expect(server.lastFilters().who).toEqual(["me"]));
-    await user.click(await screen.findByRole("button", { name: /^Sender 1/ }));
+    await user.click(await facet(/^Sender 1/));
     await waitFor(() =>
       expect(server.lastFilters().people).toEqual(["s1@example.com"]),
     );
-    await user.click(within(who).getByRole("button", { name: /^Others/ }));
+    await user.click(await facet(/^Received/));
     await waitFor(() =>
       expect(server.lastFilters()).toMatchObject({
-        who: ["others"],
+        who: ["me", "others"],
         people: [],
       }),
     );
@@ -445,7 +461,7 @@ describe("filters", () => {
 
   it("narrows the list to a sender and shows it as a chip", async () => {
     await open();
-    await user.click(await screen.findByRole("button", { name: /^Sender 2/ }));
+    await user.click(await facet(/^Sender 2/));
     await waitFor(() =>
       expect(server.lastFilters().people).toEqual(["s2@example.com"]),
     );
@@ -456,22 +472,25 @@ describe("filters", () => {
     await waitFor(() => expect(server.lastFilters().people).toEqual([]));
   });
 
-  it("chooses several values with Ctrl or Cmd-click", async () => {
+  it("chooses several values, and takes one out again", async () => {
     await open();
-    await user.click(await screen.findByRole("button", { name: /^Pictures/ }));
-    await user.keyboard("{Meta>}");
-    await user.click(screen.getByRole("button", { name: /^Documents/ }));
-    await user.keyboard("{/Meta}");
+    await user.click(await facet(/^Pictures/));
+    await user.click(await facet(/^Documents/));
     await waitFor(() =>
       expect(server.lastFilters().kinds).toEqual(["picture", "document"]),
+    );
+    await user.click(await facet(/^Pictures/));
+    await waitFor(() =>
+      expect(server.lastFilters().kinds).toEqual(["document"]),
     );
   });
 
   it("clears every filter at once", async () => {
     await open();
-    await user.click(await screen.findByRole("button", { name: /^Pictures/ }));
-    await user.click(await screen.findByRole("button", { name: /^Family/ }));
-    await user.click(screen.getByRole("button", { name: "Clear all" }));
+    await user.click(await facet(/^Pictures/));
+    await user.click(screen.getByText("More filters"));
+    await user.click(await facet(/^Family/));
+    await user.click(screen.getByRole("button", { name: "Show all emails" }));
     await waitFor(() =>
       expect(server.lastFilters()).toMatchObject({ kinds: [], labels: [] }),
     );
@@ -490,9 +509,9 @@ describe("filters", () => {
     await open();
     await user.type(screen.getByRole("searchbox"), "nothing");
     expect(
-      await screen.findByText("No emails match these filters."),
+      await screen.findByRole("heading", { name: "No emails match" }),
     ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Clear all filters" }));
+    await user.click(screen.getByRole("button", { name: "Show all emails" }));
     expect(await screen.findByText("Subject 1")).toBeVisible();
   });
 });
@@ -558,7 +577,7 @@ describe("timeline", () => {
 });
 
 describe("preview", () => {
-  it("shows a picture full size and steps to the next attachment", async () => {
+  it("shows a picture full size and steps to the next file", async () => {
     await open();
     await user.click(screen.getByRole("button", { name: /photo10.jpg/ }));
     const dialog = await screen.findByRole("dialog");
@@ -599,7 +618,9 @@ describe("preview", () => {
     expect(server.asked.some((a) => a.path === "/api/attachments/5")).toBe(
       false,
     );
-    await user.click(within(dialog).getByRole("button", { name: "Play" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Play video" }),
+    );
     await waitFor(() =>
       expect(server.asked.some((a) => a.path === "/api/attachments/5")).toBe(
         true,
@@ -654,7 +675,7 @@ describe("remembering the place", () => {
 
   it("saves changes", async () => {
     await open();
-    await user.click(screen.getByRole("button", { name: "Large thumbnails" }));
+    await user.click(screen.getByRole("button", { name: "Large pictures" }));
     await waitFor(
       () => {
         const saved = server.asked.filter(
@@ -667,10 +688,10 @@ describe("remembering the place", () => {
   });
 });
 
-describe("status line", () => {
+describe("checking for new emails", () => {
   it("says when the app last checked, and checks again on request", async () => {
     await open();
-    expect(screen.getByText(/Last checked today at/)).toBeVisible();
+    expect(screen.getByText(/Checked today at/)).toBeVisible();
     await user.click(
       screen.getByRole("button", { name: "Check for new emails" }),
     );
@@ -682,7 +703,7 @@ describe("status line", () => {
     retry.setHours(23, 15, 0, 0);
     await open({ paused_until: retry.toISOString() });
     expect(
-      screen.getByText(/pause.*fill in again/, { selector: "[role=status]" }),
+      screen.getByText(/pause.*fill in again/).closest("[role=status]"),
     ).toHaveTextContent(/today at 11:15/);
     expect(screen.queryByRole("button", { name: /Check|Try/ })).toBeNull();
   });
@@ -692,8 +713,8 @@ describe("status line", () => {
     resume.setHours(23, 15, 0, 0);
     await open({ thumbnails_resume: resume.toISOString() });
     expect(
-      screen.getByText(/without a thumbnail/, { selector: "[role=status]" }),
-    ).toHaveTextContent(/until today at 11:15/);
+      screen.getByText(/today at 11:15/).closest("[role=status]"),
+    ).toHaveTextContent(/today at 11:15/);
     expect(
       screen.getByRole("button", { name: "Check for new emails" }),
     ).toBeVisible();
@@ -704,59 +725,65 @@ const article = (n: number) =>
   screen.getByRole("article", { name: new RegExp(`Subject ${n}`) });
 const check = (n: number) =>
   screen.getByRole("checkbox", { name: `Select “Subject ${n}”` });
-const markOf = (n: number, name: string) =>
-  within(article(n)).getByRole("button", { name });
+const button = (name: string) => screen.getByRole("button", { name });
+const keep = (n: number) => button(`Keep the files in “Subject ${n}”`);
+const remove = (n: number) => button(`Remove the files from “Subject ${n}”`);
+const takeOut = (n: number) => button(`Take out “Subject ${n}”`);
+const goTo = (page: RegExp) =>
+  user.click(
+    within(screen.getByRole("navigation")).getByRole("button", { name: page }),
+  );
 
 /** Rows for a list where each sender is different and row 3 isn't special. */
 function plainRows(n: number): Row[] {
   return Array.from({ length: n }, (_, i) => row(i + 1));
 }
 
+const selectAll = () => screen.getByRole("checkbox", { name: /^Select all/ });
+
 describe("marking", () => {
-  it("marks one email, which stays in place with its status, and undoes it", async () => {
+  it("marks one email, which folds to a line in its place, and undoes it", async () => {
     await open();
-    await user.click(markOf(2, "Keep"));
-    expect(await screen.findByText("Marked Keep.")).toBeVisible();
+    await user.click(keep(2));
+    expect(
+      await screen.findByText("Keeping the files.", { selector: ".notice" }),
+    ).toBeVisible();
     expect(server.marks()).toEqual([{ ids: ["m2"], status: "keep" }]);
-    await waitFor(() =>
-      expect(markOf(2, "Keep")).toHaveAttribute("aria-pressed", "true"),
-    );
-    expect(article(2)).toHaveClass("leaving");
+    await waitFor(() => expect(article(2)).toHaveClass("folded"));
     expect(screen.getAllByRole("article")).toHaveLength(3);
 
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(await screen.findByText("Undone.")).toBeVisible();
-    await waitFor(() => expect(article(2)).not.toHaveClass("leaving"));
+    await waitFor(() => expect(article(2)).not.toHaveClass("folded"));
   });
 
-  it("puts an email back to Unreviewed by pressing its mark again", async () => {
+  it("puts an email back by pressing Undo on its line", async () => {
     await open();
-    await user.click(markOf(1, "Keep"));
-    await waitFor(() => expect(article(1)).toHaveClass("leaving"));
-    await user.click(markOf(1, "Keep"));
+    await user.click(keep(1));
+    await waitFor(() => expect(article(1)).toHaveClass("folded"));
+    await user.click(button("Undo for “Subject 1”"));
     await waitFor(() =>
       expect(server.marks().at(-1)!.status).toBe("unreviewed"),
     );
   });
 
-  it("names the queue and its new total", async () => {
+  it("names Ready to clean and its new total", async () => {
     await open();
-    await user.click(markOf(1, "Remove attachments"));
+    await user.click(remove(1));
     expect(
       await screen.findByText(
-        "Added to the queue: Remove attachments. The queue has 1 email, 1 MB to free.",
+        "1 email added to Ready to clean, now 1 email, 1 MB.",
       ),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "View queue" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "View" })).toBeVisible();
   });
 
   it("says why a mark can't apply, and marks nothing", async () => {
     server.rows[0].marks = ["keep"];
     server.rows[0].cannot = "signed";
     await open();
-    const remove = markOf(1, "Remove attachments");
-    expect(remove).toHaveAttribute("aria-disabled", "true");
-    await user.click(remove);
+    expect(remove(1)).toHaveAttribute("aria-disabled", "true");
+    await user.click(remove(1));
     expect(
       screen.getByText(/^This email is signed or encrypted/),
     ).toBeVisible();
@@ -766,24 +793,20 @@ describe("marking", () => {
   it("says how many of a selection were skipped", async () => {
     server.rows[0].marks = ["keep"];
     await open();
-    await user.click(screen.getByRole("button", { name: "Select all" }));
-    await user.click(
-      within(screen.getByRole("region", { name: "Selection" })).getByRole(
-        "button",
-        { name: "Remove attachments" },
-      ),
-    );
+    await user.click(selectAll());
+    await user.click(button("Remove files from 3 emails"));
     expect(
       await screen.findByText(
-        /Added 2 emails to the queue.*1 is signed or encrypted and was left as it was\./,
+        /^2 emails added to Ready to clean.*1 is signed or encrypted and was left as it was\./,
       ),
     ).toBeVisible();
+    expect(article(1)).toBeVisible(); // still here to be decided on
   });
 
   it("says so when a mark couldn't be saved", async () => {
     await open();
     fetchMock.mockRejectedValue(new Error("stopped"));
-    await user.click(markOf(1, "Keep"));
+    await user.click(keep(1));
     expect(await screen.findByText(/couldn't be saved/)).toBeVisible();
   });
 });
@@ -797,8 +820,9 @@ describe("selecting", () => {
     await user.click(check(4));
     await user.keyboard("{/Shift}");
     const bar = screen.getByRole("region", { name: "Selection" });
-    expect(within(bar).getByText("3 selected, 90 MB")).toBeVisible();
-    await user.click(within(bar).getByRole("button", { name: "Keep" }));
+    expect(within(bar).getByText("3 emails selected")).toBeVisible();
+    expect(within(bar).getByText("90 MB")).toBeVisible();
+    await user.click(within(bar).getByRole("button", { name: "Keep files" }));
     await waitFor(() =>
       expect(server.marks()).toEqual([
         { ids: ["m2", "m3", "m4"], status: "keep" },
@@ -814,15 +838,98 @@ describe("selecting", () => {
     await user.keyboard("{Shift>}");
     await user.click(check(3));
     await user.keyboard("{/Shift}");
-    expect(screen.getByText(/^3 selected/)).toBeVisible();
+    expect(screen.getByText("3 emails selected")).toBeVisible();
+  });
+
+  it("leaves out emails already decided on, which are folded away", async () => {
+    await open();
+    await user.click(keep(1));
+    await waitFor(() => expect(article(1)).toHaveClass("folded"));
+    await user.click(selectAll());
+    await user.click(button("Remove files from 2 emails"));
+    await waitFor(() =>
+      expect(server.marks().at(-1)!.ids).toEqual(["m2", "m3"]),
+    );
+  });
+
+  it("keeps the keyboard's place on Select all when it's ticked", async () => {
+    await open(server.state());
+    const box = selectAll();
+    await user.click(box);
+    expect(box).toBeInTheDocument();
+    expect(box).toBeChecked();
+    expect(box).toHaveFocus();
   });
 
   it("clears the selection when the filters change", async () => {
     await open();
     await user.click(check(1));
-    await user.click(await screen.findByRole("button", { name: /^Pictures/ }));
+    await user.click(await facet(/^Pictures/));
     await waitFor(() => expect(check(1)).not.toBeChecked());
     expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
+  });
+});
+
+describe("deciding on a whole list", () => {
+  it("says what was done, and leads on to cleaning", async () => {
+    server.rows = plainRows(2);
+    await open(server.state());
+    await user.click(selectAll());
+    await user.click(button("Remove files from 2 emails"));
+    expect(
+      await screen.findByRole("heading", { name: "2 emails ready to clean" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("article")).toBeNull();
+    send({});
+    await user.click(button("Go to Ready to clean"));
+    expect(await screen.findByText("Subject 1")).toBeVisible();
+    expect(server.lists().at(-1)!.view).toBe("queue");
+  });
+
+  it("brings the list back when it's undone", async () => {
+    await open();
+    await user.click(selectAll());
+    await user.click(button("Keep files"));
+    await screen.findByRole("heading", {
+      name: "Keeping the files in 3 emails",
+    });
+    await user.click(button("Undo"));
+    expect(await screen.findByText("Subject 1")).toBeVisible();
+    expect(article(1)).not.toHaveClass("folded");
+  });
+
+  it("offers everyone else's emails after one person's", async () => {
+    await open(server.state());
+    await user.click(await facet(/^Sender 2/));
+    await screen.findByRole("heading", { name: "Emails from Sender 2" });
+    await waitFor(() => expect(screen.queryByText("Subject 1")).toBeNull());
+    await user.click(await screen.findByRole("button", { name: /^Keep the/ }));
+    send({});
+    server.cleaned = 4;
+    await goTo(/Ready to clean/);
+    await goTo(/Choose emails/);
+    expect(
+      await screen.findByRole("heading", {
+        name: "You've gone through everything from Sender 2",
+      }),
+    ).toBeVisible();
+    expect(
+      await screen.findByText("4 emails cleaned, 1 keeping their files."),
+    ).toBeVisible();
+    await user.click(button("Show all 2 emails"));
+    expect(await screen.findByText("Subject 1")).toBeVisible();
+  });
+});
+
+describe("the first tip", () => {
+  it("stays hidden once it's dismissed", async () => {
+    await open();
+    expect(screen.getByText(/^Your emails stay/)).toBeVisible();
+    await user.click(button("Hide this tip"));
+    expect(screen.queryByText(/^Your emails stay/)).toBeNull();
+    cleanup();
+    await open();
+    expect(screen.queryByText(/^Your emails stay/)).toBeNull();
   });
 });
 
@@ -831,11 +938,11 @@ describe("messages after a mark", () => {
     server.rows[1].marks = ["keep"];
     server.rows[1].cannot = "draft";
     await open();
-    await user.click(markOf(1, "Keep"));
-    await screen.findByText("Marked Keep.");
-    await user.click(markOf(2, "Remove attachments"));
+    await user.click(keep(1));
+    await screen.findByText("Keeping the files.", { selector: ".notice" });
+    await user.click(remove(2));
     await user.click(
-      screen.getByRole("button", { name: "Undo the last mark" }),
+      screen.getByRole("button", { name: "Undo the last choice" }),
     );
     expect(await screen.findByText("Undone.")).toBeVisible();
   });
@@ -845,14 +952,18 @@ describe("messages after a mark", () => {
     await user.click(screen.getByRole("button", { name: /photo10.jpg/ }));
     const dialog = await screen.findByRole("dialog");
     await user.keyboard("k");
-    expect(await within(dialog).findByText("Marked Keep.")).toBeVisible();
+    expect(
+      await within(dialog).findByText("Keeping the files.", {
+        selector: ".notice",
+      }),
+    ).toBeVisible();
     expect(within(dialog).getByRole("button", { name: "Undo" })).toBeVisible();
   });
 
   it("say when a mark can no longer be undone", async () => {
     await open();
-    await user.click(markOf(1, "Keep"));
-    await screen.findByText("Marked Keep.");
+    await user.click(keep(1));
+    await screen.findByText("Keeping the files.", { selector: ".notice" });
     fetchMock.mockResolvedValue(new Response("{}", { status: 410 }));
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(
@@ -865,9 +976,7 @@ describe("conversations", () => {
   it("opens the rest of a conversation under its row, where it can be marked", async () => {
     server.rows = plainRows(3);
     server.rows[0].conversation = 1;
-    server.others = [
-      row(9, { thread_id: "t1", status: "keep", conversation: 1 }),
-    ];
+    server.others = [row(9, { thread_id: "t1", conversation: 1 })];
     await open();
     await user.click(check(2));
     await user.click(
@@ -881,15 +990,15 @@ describe("conversations", () => {
     expect(check(2)).toBeChecked();
 
     await user.click(check(9));
-    expect(screen.getByText(/2 selected/)).toBeVisible();
+    expect(screen.getByText("2 emails selected")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Hide conversation" }));
     // What is hidden is no longer selected.
-    expect(screen.getByText(/1 selected/)).toBeVisible();
+    expect(screen.getByText("1 email selected")).toBeVisible();
   });
 });
 
-describe("the queue", () => {
-  it("shows only queued emails, without filters, and drops one marked Keep at once", async () => {
+describe("Ready to clean", () => {
+  it("shows only what is ready, without filters, and drops one taken out at once", async () => {
     server.rows = plainRows(3);
     server.rows[0].status = "remove";
     server.rows[1].status = "remove";
@@ -898,32 +1007,39 @@ describe("the queue", () => {
     await screen.findByText("Subject 3");
     expect(screen.queryByText("Subject 1")).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: /^Queue/ }));
+    await goTo(/Ready to clean/);
     await screen.findByText("Subject 1");
-    expect(screen.getByText("2 emails, 2 MB to free")).toBeVisible();
+    expect(screen.getByText("2 emails, 2 MB")).toBeVisible();
     expect(screen.queryByRole("searchbox")).toBeNull();
-    expect(screen.queryByRole("region", { name: "Filters" })).toBeNull();
+    expect(screen.queryByRole("complementary", { name: "Filters" })).toBeNull();
     expect(server.lists().at(-1)!.view).toBe("queue");
 
-    await user.click(markOf(1, "Keep"));
+    await user.click(takeOut(1));
     await waitFor(() => expect(screen.queryByText("Subject 1")).toBeNull());
+    expect(server.marks()).toEqual([{ ids: ["m1"], status: "unreviewed" }]);
     expect(screen.getByText("Subject 2")).toBeVisible();
+    expect(screen.getByText("Taken out. The files stay.")).toBeVisible();
+
+    await goTo(/Choose emails/); // the message was about the other page
+    expect(screen.queryByText("Taken out. The files stay.")).toBeNull();
   });
 
   it("says what to do when it's empty", async () => {
     await open(server.state());
-    await user.click(screen.getByRole("button", { name: /^Queue/ }));
-    expect(await screen.findByText("Nothing is queued.")).toBeVisible();
+    await goTo(/Ready to clean/);
+    expect(await screen.findByText("Nothing here yet")).toBeVisible();
   });
 
-  it("shows how far the person has got", async () => {
-    server.rows[0].status = "keep";
+  it("counts what is ready in the header, and what is left to decide", async () => {
+    server.rows[0].status = "remove";
     render(<App />);
     act(() => FakeEventSource.send(server.state()));
-    expect(await screen.findByText("1 of 3 reviewed")).toBeVisible();
-    expect(screen.getByRole("button", { name: /^Review/ })).toHaveTextContent(
-      "2 left",
-    );
+    expect(await screen.findByText("2 emails, 60 MB")).toBeVisible();
+    expect(
+      within(screen.getByRole("navigation")).getByRole("button", {
+        name: /Ready to clean/,
+      }),
+    ).toHaveTextContent(/1/);
   });
 });
 
@@ -954,11 +1070,11 @@ describe("keyboard", () => {
     server.rows = plainRows(5);
     await open();
     await user.keyboard("{ArrowDown}{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
-    expect(screen.getByText(/3 selected/)).toBeVisible();
+    expect(screen.getByText("3 emails selected")).toBeVisible();
     await user.keyboard("{Shift>}{ArrowUp}{/Shift}");
-    expect(screen.getByText(/2 selected/)).toBeVisible();
+    expect(screen.getByText("2 emails selected")).toBeVisible();
     await user.keyboard("{Escape}");
-    expect(screen.queryByText(/selected/)).toBeNull();
+    expect(screen.queryByText(/ selected$/)).toBeNull();
     await user.keyboard(" ");
     expect(check(2)).toBeChecked();
     await user.keyboard("r");
@@ -967,7 +1083,7 @@ describe("keyboard", () => {
     );
   });
 
-  it("steps through attachments and previews one, where the marks work too", async () => {
+  it("steps through files and previews one, where the marks work too", async () => {
     await open();
     await user.keyboard("{ArrowDown}{ArrowRight}{ArrowRight}{Enter}");
     const dialog = await screen.findByRole("dialog");
@@ -976,10 +1092,16 @@ describe("keyboard", () => {
     await waitFor(() =>
       expect(server.marks()).toEqual([{ ids: ["m1"], status: "keep" }]),
     );
+    expect(
+      await within(dialog).findByText(
+        "You're keeping the files in this email.",
+      ),
+    ).toBeVisible();
+    await user.click(
+      within(dialog).getByRole("button", { name: "Remove both files" }),
+    );
     await waitFor(() =>
-      expect(
-        within(dialog).getByRole("button", { name: "Keep" }),
-      ).toHaveAttribute("aria-pressed", "true"),
+      expect(server.marks().at(-1)).toEqual({ ids: ["m1"], status: "remove" }),
     );
   });
 
@@ -1022,6 +1144,14 @@ describe("Downsize, which isn't built yet", () => {
   });
 });
 
+/** Press a button in the dialog that asks first. */
+const confirm = async (name: string) =>
+  user.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name,
+    }),
+  );
+
 const running = {
   kind: "clean" as const,
   done: 38,
@@ -1043,21 +1173,23 @@ const ended = {
 const send = (state: Partial<AppState>) =>
   act(() => FakeEventSource.send({ ...server.state(), ...state }));
 
-describe("running the queue", () => {
-  async function openQueue(state: Partial<AppState> = {}) {
+describe("cleaning", () => {
+  async function openReady(state: Partial<AppState> = {}) {
     server.rows = plainRows(3);
     server.rows[0].status = server.rows[1].status = "remove";
     render(<App />);
     send(state);
     await screen.findByText("Subject 3");
-    await user.click(screen.getByRole("button", { name: /^Queue/ }));
+    await goTo(/Ready to clean/);
     await screen.findByText("Subject 1");
   }
 
   it("shows what an email will say, and nothing is changed", async () => {
-    await openQueue();
+    await openReady();
     await user.click(
-      within(article(1)).getByRole("button", { name: "See result" }),
+      within(article(1)).getByRole("button", {
+        name: "See “Subject 1” as it will be",
+      }),
     );
     expect(await screen.findByText(/Attachments removed:/)).toBeVisible();
     expect(server.actions()).toEqual([]);
@@ -1065,9 +1197,11 @@ describe("running the queue", () => {
 
   it("shows why an email can't be cleaned instead of its result", async () => {
     server.result = { text: null, problem: "nothing" };
-    await openQueue();
+    await openReady();
     await user.click(
-      within(article(1)).getByRole("button", { name: "See result" }),
+      within(article(1)).getByRole("button", {
+        name: "See “Subject 1” as it will be",
+      }),
     );
     expect(
       await screen.findByText(
@@ -1076,30 +1210,26 @@ describe("running the queue", () => {
     ).toBeVisible();
   });
 
-  it("asks first, and says the attachments aren't saved", async () => {
-    await openQueue();
-    await user.click(screen.getByRole("button", { name: "Run queue" }));
+  it("asks first, and says the files aren't saved", async () => {
+    await openReady();
+    await user.click(button("Clean 2 emails"));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("Remove the attachments from 2 emails?");
+    expect(dialog).toHaveTextContent("Remove the files from 2 emails?");
     expect(dialog).toHaveTextContent("aren't saved to this computer");
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(server.actions()).toEqual([]);
 
-    await user.click(screen.getByRole("button", { name: "Run queue" }));
-    await user.click(
-      await screen.findByRole("button", { name: "Clean 2 emails" }),
-    );
+    await user.click(button("Clean 2 emails"));
+    await confirm("Clean 2 emails");
     await waitFor(() => expect(server.actions()).toEqual(["/api/runs"]));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
   it("says so when the run couldn't be started", async () => {
-    await openQueue();
-    await user.click(screen.getByRole("button", { name: "Run queue" }));
+    await openReady();
+    await user.click(button("Clean 2 emails"));
     fetchMock.mockRejectedValue(new Error("stopped"));
-    await user.click(
-      await screen.findByRole("button", { name: "Clean 2 emails" }),
-    );
+    await confirm("Clean 2 emails");
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "couldn't be started",
     );
@@ -1108,49 +1238,73 @@ describe("running the queue", () => {
   it("shows its progress on every page, and can be stopped", async () => {
     await open(server.state());
     send({ run: running });
-    expect(
-      screen.getByText("Cleaned 38 of 212. About 5 minutes left."),
-    ).toBeVisible();
+    expect(screen.getByText("38 of 212. About 5 minutes left.")).toBeVisible();
     expect(screen.getByRole("progressbar")).toHaveAttribute(
       "aria-valuenow",
       "38",
     );
-    expect(screen.getByRole("button", { name: /^Queue/ })).toHaveTextContent(
-      "Cleaning 38 of 212…",
-    );
-    await user.click(screen.getByRole("button", { name: "Stop the run" }));
+    await user.click(button("Stop cleaning"));
     expect(server.actions()).toEqual(["/api/runs/stop"]);
     send({ run: { ...running, stopping: true } });
-    expect(screen.queryByRole("button", { name: "Stop the run" })).toBeNull();
+    // Still the same button, so the keyboard keeps its place, but it does nothing more.
+    expect(button("Stopping…")).toHaveFocus();
+    await user.click(button("Stopping…"));
+    expect(server.actions()).toEqual(["/api/runs/stop"]);
     expect(screen.getByText(/Finishing the email in progress/)).toBeVisible();
   });
 
+  it("lists only what is marked for next time under its progress", async () => {
+    await openReady();
+    send({
+      run: running,
+      review: {
+        reviewed: 3,
+        unreviewed: 1,
+        queue: { remove: 2, downsize: 0, frees: 2_000_000 },
+      },
+    });
+    expect(
+      screen.getByRole("heading", { name: "Marked for next time" }),
+    ).toBeVisible();
+    expect(screen.getByText("2 emails, 2 MB")).toBeVisible();
+    send({
+      run: running,
+      review: {
+        reviewed: 3,
+        unreviewed: 1,
+        queue: { remove: 0, downsize: 0, frees: 0 },
+      },
+    });
+    expect(screen.queryByText("Marked for next time")).toBeNull();
+  });
+
   it("fetches the rows again when it starts, as its emails can't be marked now", async () => {
-    await openQueue();
+    await openReady();
     server.rows[0].cannot = "running";
     server.rows[0].marks = [];
     send({ run: running });
-    expect(screen.getAllByText(/^Cleaned 38 of 212/)).toHaveLength(1);
+    expect(screen.getAllByText(/^38 of 212/)).toHaveLength(1);
     await waitFor(() =>
-      expect(markOf(1, "Keep")).toHaveAttribute("aria-disabled", "true"),
+      expect(takeOut(1)).toHaveAttribute("aria-disabled", "true"),
     );
-    await user.click(markOf(1, "Keep"));
+    await user.click(takeOut(1));
     expect(screen.getByText("This email is being cleaned now.")).toBeVisible();
     expect(server.marks()).toEqual([]);
   });
 
   it("can't be started while an undo is under way", async () => {
-    await openQueue({ run: { ...running, kind: "undo" } });
-    expect(screen.getByRole("button", { name: /^Run queue/ })).toBeDisabled();
+    await openReady({ run: { ...running, kind: "undo" } });
+    expect(button("Clean 2 emails")).toBeDisabled();
   });
 
   it("announces how it ended in an area that was already there", async () => {
     await open(server.state());
     send({ run: running });
-    const area = document.querySelector(".run-status [role=status]")!;
+    const area = document.querySelector(".run-card-area [role=status]")!;
     expect(area).toBeEmptyDOMElement();
     send({ run_ended: { ...ended, seconds: 19 } });
-    expect(area).toHaveTextContent("Cleaned 2 emails in 19 seconds.");
+    expect(area).toHaveTextContent("2 emails cleaned");
+    expect(area).toHaveTextContent("Took 19 seconds");
     expect(area).toBeInTheDocument();
   });
 
@@ -1176,21 +1330,22 @@ describe("running the queue", () => {
     server.rows[1].problem = "check";
     await open(server.state());
     send({ run_ended: { ...ended, failed: 1 } });
-    expect(screen.getByText(/^Cleaned 2 emails\. 1 email/)).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "1 email couldn't be cleaned" }),
+    ).toBeVisible();
+    expect(screen.getByText(/^It's unchanged in Gmail/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(server.actions()).toEqual(["/api/runs/seen"]);
 
-    await user.click(
-      screen.getByRole("button", { name: "Show failed emails" }),
-    );
+    await user.click(button("See the email"));
     await waitFor(() => expect(server.lastFilters().status).toBe("failed"));
     expect(
-      await screen.findByText(/Couldn't be cleaned\. The cleaned copy didn't/),
+      await screen.findByText(/^The cleaned copy didn't match/),
     ).toBeVisible();
   });
 });
 
-describe("history", () => {
+describe("Cleaned", () => {
   const savings = {
     freed: 1_000_000,
     in_trash: 5_000_000,
@@ -1215,7 +1370,7 @@ describe("history", () => {
     };
   }
 
-  async function openHistory(state: Partial<AppState> = {}) {
+  async function openCleaned(state: Partial<AppState> = {}) {
     server.runs = [
       {
         id: 4,
@@ -1227,6 +1382,8 @@ describe("history", () => {
         in_trash: 2,
         undone: 0,
         size: 6_000_000,
+        waiting: 5_000_000,
+        freed_by: "2019-04-14T12:00:00Z",
       },
     ];
     server.past = [
@@ -1237,30 +1394,32 @@ describe("history", () => {
     render(<App />);
     send({ savings, ...state });
     await screen.findByText("Subject 1");
-    await user.click(screen.getByRole("button", { name: /^History/ }));
-    await screen.findByText(/^3 emails cleaned/);
+    await goTo(/Cleaned/);
+    await screen.findByText(/^3 emails, took/);
   }
 
-  it("says how long a run took, and leads back to Review", async () => {
-    await openHistory();
-    expect(screen.getByText(/^3 emails cleaned/)).toHaveTextContent(
-      "3 emails cleaned, 1 failed, in 13 minutes",
+  it("says when the space comes back, and how each run went", async () => {
+    await openCleaned();
+    expect(screen.getByText("5 MB on its way back")).toBeVisible();
+    expect(screen.getByText(/^5 MB by Apr/)).toHaveTextContent(
+      "when Gmail deletes the originals",
     );
-    await user.click(screen.getByRole("button", { name: "← Back to Review" }));
-    expect(await screen.findByText("Emails with attachments")).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Back to Review/ })).toBeNull();
+    expect(screen.getByText(/^3 emails, took/)).toHaveTextContent(
+      "3 emails, took 13 minutes. 1 couldn't be cleaned",
+    );
+    expect(screen.getByText(/^Can undo until Apr/)).toBeVisible();
   });
 
   it("lists a run's emails, with what was removed and what failed", async () => {
-    await openHistory();
+    await openCleaned();
     await user.click(
       screen.getByRole("button", { expanded: false, name: /2019/ }),
     );
-    expect(await screen.findByText("Removed old2.jpg (2 MB)")).toBeVisible();
-    expect(screen.getByText(/^Its date doesn't match/)).toBeVisible();
-    expect(screen.queryByText("Past 3")).toBeNull();
+    expect(await screen.findByText(/Removed old2.jpg \(2 MB\)/)).toBeVisible();
+    expect(screen.getByText(/Its date doesn't match/)).toBeVisible();
+    expect(screen.queryByText(/Past 3/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Show more" }));
-    expect(await screen.findByText("Past 3")).toBeVisible();
+    expect(await screen.findByText(/Past 3/)).toBeVisible();
     // Only an original still in Trash can be put back.
     expect(screen.getAllByRole("button", { name: /^Undo “/ })).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Undo “Past 2”" }));
@@ -1268,7 +1427,7 @@ describe("history", () => {
   });
 
   it("warns about a copy that was never found to match", async () => {
-    await openHistory();
+    await openCleaned();
     server.past = [pastEmail(2, { reason: "check" })];
     await user.click(
       screen.getByRole("button", { expanded: false, name: /2019/ }),
@@ -1279,23 +1438,27 @@ describe("history", () => {
   });
 
   it("asks before undoing a whole run", async () => {
-    await openHistory();
-    await user.click(screen.getByRole("button", { name: "Undo run" }));
+    await openCleaned();
+    await user.click(
+      screen.getByRole("button", { name: /^Undo (on )?March 15/ }),
+    );
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
       "Put back 2 emails?",
     );
     expect(server.actions()).toEqual([]);
-    await user.click(screen.getByRole("button", { name: "Put back" }));
+    await confirm("Put back 2 emails");
     expect(server.actions()).toEqual(["/api/runs/4/undo"]);
   });
 
   it("can't undo while a run is in progress", async () => {
-    await openHistory({ run: running });
-    expect(screen.getByRole("button", { name: "Undo run" })).toBeDisabled();
+    await openCleaned({ run: running });
+    expect(
+      screen.getByRole("button", { name: /^Undo (on )?March 15/ }),
+    ).toBeDisabled();
   });
 
   it("never marks emails in the list behind it", async () => {
-    await openHistory();
+    await openCleaned();
     await user.keyboard("{ArrowDown}kr");
     expect(server.marks()).toEqual([]);
   });

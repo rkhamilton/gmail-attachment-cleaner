@@ -16,7 +16,7 @@ The decisions behind how the app is built, and why. What it does is in [feature-
 - **One SQLite database per account**, through SQLAlchemy, with Alembic migrations. WAL mode, so the interface reads while a scan writes. Each account's data (index, thumbnails, downloads, statuses, history) stays separate.
 - **Pictures:** Pillow, with pillow-heif for HEIC. **Video:** ffmpeg from the `imageio-ffmpeg` package. Both install with the other libraries and have ready-made versions for Macs and Windows.
 - **Messages are rebuilt** with Python's email library, keeping the original header lines byte for byte and every picture in its place.
-- **The message list is virtual** (TanStack Virtual), so it handles tens of thousands of emails. Every row's height is known before anything is fetched from Gmail, so the list never jumps.
+- **The message list is virtual** (TanStack Virtual), so it handles tens of thousands of emails. Every row's height is known before anything is fetched from Gmail, so the list never jumps. The heights are worked out in `display.ts`, and `rows.css` must match them. The page scrolls as one, title included, so a small window still has room for the emails.
 - **The interface holds the order of the whole list** and fetches rows by ID, so marking emails never moves or skips rows. The server works the order out once per set of filters and keeps nothing about the screen.
 - **What the person decided about each email is kept by Gmail's message ID, apart from the index.** A scan can delete and rebuild the index at any time; the decisions can't be rebuilt, so nothing in a scan or a migration may drop them.
 
