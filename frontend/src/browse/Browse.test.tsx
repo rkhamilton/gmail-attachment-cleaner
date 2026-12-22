@@ -1066,6 +1066,26 @@ describe("keyboard", () => {
     expect(article(1)).toHaveClass("current");
   });
 
+  it("doesn't outline a clicked row, and a key then only shows which row it would act on", async () => {
+    await open();
+    await user.click(article(2));
+    expect(document.querySelector(".row.current")).toBeNull();
+    await user.keyboard("r");
+    expect(article(2)).toHaveClass("current");
+    expect(server.marks()).toEqual([]);
+    await user.keyboard("r");
+    await waitFor(() =>
+      expect(server.marks()).toEqual([{ ids: ["m2"], status: "remove" }]),
+    );
+  });
+
+  it("goes on with the arrows from a clicked row", async () => {
+    await open();
+    await user.click(article(1));
+    await user.keyboard("{ArrowDown}");
+    expect(article(2)).toHaveClass("current");
+  });
+
   it("selects with Space and Shift + arrows, shrinks the range, marks it, and Esc clears", async () => {
     server.rows = plainRows(5);
     await open();

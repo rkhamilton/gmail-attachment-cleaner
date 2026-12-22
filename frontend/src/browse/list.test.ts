@@ -93,7 +93,7 @@ describe("the list", () => {
   it("goes on from the same place when the current email leaves the queue", async () => {
     const store = await open("queue");
     store.show(0, 5);
-    store.setCurrent("e2");
+    store.focused("e2");
     listed = listed.filter((id) => id !== "e2");
     await store.mark(["e2"], "keep");
     expect(store.current).toBe("e3");
@@ -148,7 +148,7 @@ describe("a row scrolled out of view", () => {
   it("is brought back by a key, which does nothing else", async () => {
     const store = await open();
     store.show(0, 5);
-    store.setCurrent("e2");
+    store.focused("e2");
     store.show(80, 85);
     expect(store.currentInView()).toBe(false);
     expect(store.reveal).toEqual({ id: "e2" });
@@ -159,7 +159,7 @@ describe("a row scrolled out of view", () => {
   it("is left behind by the arrow keys, which start from the screen", async () => {
     const store = await open();
     store.show(0, 5);
-    store.setCurrent("e2");
+    store.focused("e2");
     store.show(80, 85);
     store.move(1);
     expect(store.current).toBe("e80");
@@ -170,9 +170,9 @@ describe("ranges", () => {
   it("Shift + arrow starts from the current row after moving without Shift", async () => {
     const store = await open();
     store.show(0, 20);
-    store.setCurrent("e3");
+    store.focused("e3");
     store.toggle("e3");
-    store.setCurrent("e5");
+    store.focused("e5");
     store.toggle("e5");
     store.move(-1);
     store.move(-1);
@@ -214,7 +214,7 @@ describe("things that arrive out of order", () => {
   it("keys pressed faster than the list scrolls go on from the row they reached", async () => {
     const store = await open();
     store.show(0, 2);
-    store.setCurrent("e2");
+    store.focused("e2");
     store.move(1);
     store.move(1); // before the list has scrolled to e3
     expect(store.current).toBe("e4");

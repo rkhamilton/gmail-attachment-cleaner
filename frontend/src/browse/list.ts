@@ -44,7 +44,9 @@ export class EmailListStore {
 
   order: string[] | null = null; // every email's ID as shown, null until the list arrives
   readonly selected = new Set<string>();
-  current: string | null = null; // the row the keyboard is on
+  current: string | null = null; // the row the keyboard is on, or that was last clicked
+  /** Whether the current row is outlined: only once the keyboard is used, because it's all it's for. */
+  outlined = false;
   tile: number | null = null; // the current row's attachment, once ← or → chose one
   /** An email to keep where it is on screen, because the list moved. A new object each time. */
   shift: { id: string } | null = null;
@@ -363,8 +365,22 @@ export class EmailListStore {
 
   // The current row
 
-  setCurrent(id: string) {
+  /** A row was clicked. The keyboard goes on from it, but it isn't outlined. */
+  clicked(id: string) {
+    const same = this.current === id && !this.outlined;
+    this.outlined = false;
+    if (this.current !== id) this.setCurrent(id);
+    else if (!same) this.changed();
+  }
+
+  /** The focus came to something in a row. If a click brought it, the row is current already. */
+  focused(id: string) {
     if (this.current === id) return;
+    this.outlined = true;
+    this.setCurrent(id);
+  }
+
+  private setCurrent(id: string) {
     this.current = id;
     this.tile = null;
     this.rangeEnd = null;
@@ -373,12 +389,17 @@ export class EmailListStore {
   }
 
   /**
-   * Whether a key may act on the current row. If it has been scrolled out of view, the key only brings
-   * it back: nothing acts on an email the person isn't looking at.
+   * Whether a key may act on the current row. If it isn't outlined, or has been scrolled out of view, the
+   * key only shows it: nothing acts on an email the person can't see that it will act on.
    */
   currentInView(): boolean {
     const id = this.current ?? this.order?.[this.screen.first];
-    return id !== undefined && this.bringIntoView(id) && this.current === id;
+    if (id === undefined) return false;
+    if (this.current === null || !this.outlined) {
+      this.goTo(id);
+      return false;
+    }
+    return this.bringIntoView(id);
   }
 
   /** Whether a row is in view already. If not, it is brought back. */
@@ -430,6 +451,7 @@ export class EmailListStore {
   private goTo(id: string) {
     if (this.current !== id) this.tile = null;
     this.current = id;
+    this.outlined = true;
     const place = this.index.get(id);
     this.arriving = place !== undefined && this.isShown(place) ? null : id;
     this.reveal = { id };

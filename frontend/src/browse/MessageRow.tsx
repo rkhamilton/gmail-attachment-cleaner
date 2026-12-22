@@ -67,7 +67,7 @@ export function MessageRow({
 
   const classes = [
     "row",
-    current && "current",
+    current && store.outlined && "current",
     selected && "selected",
     inside && "inside",
     folded && "folded",
@@ -88,10 +88,10 @@ export function MessageRow({
       aria-setsize={count}
       data-id={row.id}
       onPointerDown={(event) => {
-        store.setCurrent(row.id);
+        store.clicked(row.id);
         if (!event.shiftKey) store.startRange(row.id);
       }}
-      onFocus={() => store.setCurrent(row.id)}
+      onFocus={() => store.focused(row.id)}
     >
       {folded ? (
         <Folded
@@ -236,7 +236,8 @@ function Whole({
   const cover =
     hidden > 0 && ["picture", "video"].includes(files[shown - 1].kind);
   const lastTile = cover ? shown - 1 : shown;
-  const tile = current && store.tile !== null ? store.tile : -1;
+  const tile =
+    current && store.outlined && store.tile !== null ? store.tile : -1;
 
   return (
     <>
