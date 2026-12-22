@@ -37,6 +37,8 @@ KEY_FILE = json.dumps(
 
 
 class FakeGoogle:
+    """Both of an account's tokens are its address, so a test sees whose are used."""
+
     def __init__(self):
         self.address_of_account = ADDRESS
         self.exchange_problem: str | None = None
@@ -51,17 +53,17 @@ class FakeGoogle:
     def exchange_code(self, key: Key, code: str, redirect_uri: str, code_verifier: str) -> PendingSignIn:
         if self.exchange_problem:
             raise SignInProblem(self.exchange_problem)
-        return PendingSignIn(key, "refresh-token", "access-token")
+        return PendingSignIn(key, self.address_of_account, self.address_of_account)
 
     def address(self, access_token: str) -> str:
         if not self.api_enabled:
             raise SignInProblem("api_not_enabled")
-        return self.address_of_account
+        return access_token
 
     def access_token(self, key: Key, refresh_token: str) -> str:
         if self.sign_in_expired:
             raise SignInExpired()
-        return "access-token"
+        return refresh_token
 
 
 def message(
@@ -125,7 +127,8 @@ class FakeGmail:
     """One account's mailbox. open() returns a connection to All Mail, like ImapMailbox, and send()
     answers the Gmail API. What changes through one shows in the other."""
 
-    def __init__(self, messages=(), uidvalidity=1):
+    def __init__(self, messages=(), uidvalidity=1, address=ADDRESS):
+        self.address = address
         self.messages: dict[int, MessageDetails] = {m.uid: m for m in messages}
         self.uidvalidity = uidvalidity
         self.failures: list[Exception] = []  # raised by the next calls, one each
@@ -170,6 +173,8 @@ class FakeGmail:
 
     def send(self, request: Request) -> Response:
         parts = urlparse(request.url).path.partition("/users/me/")[2].split("/")
+        if parts == ["profile"]:
+            return _ok({"emailAddress": self.address})
         params = dict(request.params)
         verb = parts[2] if len(parts) > 2 else {"POST": "insert"}.get(request.method, "get")
         name = parts[0] + "." + ("list" if verb == "get" and len(parts) == 1 else verb)

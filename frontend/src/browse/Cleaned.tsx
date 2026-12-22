@@ -103,8 +103,9 @@ export function Cleaned({
               >
                 empty Trash in Gmail
               </a>
-              . Emptying Trash permanently deletes everything in it, and you
-              can't undo after that. Then click Check Gmail to update this page.
+              . First check that Gmail shows {account}. Emptying Trash
+              permanently deletes everything in it, and you can't undo after
+              that. Then click Check Gmail to update this page.
             </>
           ) : (
             "No originals are in Trash."

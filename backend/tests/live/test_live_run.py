@@ -31,7 +31,6 @@ from gmail_attachment_cleaner.reader import GmailReader, Priority
 from gmail_attachment_cleaner.rebuild import MARKER, sections
 from gmail_attachment_cleaner.runner import Runner
 from gmail_attachment_cleaner.scan import Turns
-from gmail_attachment_cleaner.storage import hold
 
 from . import mailbox
 from .test_live_scan import pause_file, run_scan
@@ -237,17 +236,7 @@ def finish(runner: Runner):
 def test_clean_and_undo(tmp_path):
     if not mailbox.load_manifest():
         pytest.skip("the test account has no test messages yet: run `python -m tests.live.mailbox fill`")
-    tool = mailbox.Gmail()  # stops unless it is signed in to the test account
-    lock = hold(tool.storage.lock_file)
-    if lock is None:
-        pytest.fail("close the app first")
-    try:
-        clean_and_undo(tool, tmp_path)
-    finally:
-        lock.close()
-
-
-def clean_and_undo(tool: mailbox.Gmail, tmp_path) -> None:
+    tool = mailbox.Gmail()  # stops unless it is signed in to the test account, with the app closed
     folder = tool.storage.account_dir(tool.address)
     key = Key.parse(tool.storage.key_file(tool.address).read_bytes())
     token = RealGoogle().access_token(key, tool.storage.refresh_token(tool.address))

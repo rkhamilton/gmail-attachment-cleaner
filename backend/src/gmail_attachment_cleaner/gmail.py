@@ -37,10 +37,11 @@ TIMEOUT = 120
 # What each request costs, in Google's quota units, as published on 2026-12-21:
 # https://developers.google.com/workspace/gmail/api/guides/quotas
 type Method = Literal[
-    "messages.get", "messages.get.raw", "messages.insert", "messages.list", "messages.modify",
+    "getProfile", "messages.get", "messages.get.raw", "messages.insert", "messages.list", "messages.modify",
     "messages.trash", "messages.untrash", "threads.get",
 ]  # fmt: skip
 UNITS: dict[Method, int] = {
+    "getProfile": 1,
     "messages.get": 20,
     "messages.get.raw": 60,
     "messages.insert": 25,
@@ -229,7 +230,10 @@ class Gmail:
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
         records: Records | None = None,
+        address: str | None = None,
     ):
+        self.address = address  # whose mailbox this must be, checked before anything else is asked
+        self._checked = address is None
         self.send = send
         self.access_token = access_token
         self.folder = folder  # the account's
@@ -371,6 +375,8 @@ class Gmail:
         download: int = 0,  # about how many bytes of contents it asks for
     ) -> dict | None:
         """One request, or None if Gmail says there is no such email."""
+        if not self._checked and name != "getProfile":
+            self._check_owner()
         with self._lock:
             for attempt in (1, 2):
                 uploading = len(body or b"") if name == "messages.insert" else 0
@@ -406,6 +412,14 @@ class Gmail:
         if response.status >= 500:
             raise NetworkError()
         raise Refused(f"{name}: {response.status} {reason}")
+
+    def _check_owner(self) -> None:
+        """Requests go to whichever mailbox the sign-in is for, so make sure that it is this account's."""
+        found = self._call("getProfile", "GET", "/profile")
+        if not found or found.get("emailAddress", "").lower() != self.address.lower():
+            log.error("The saved sign-in is for another account")
+            raise SignInExpired()
+        self._checked = True
 
     def wait_for_room(self, units: int) -> None:
         """Wait until requests costing this much can follow each other without waiting."""

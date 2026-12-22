@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from gmail_attachment_cleaner import files as files_module
 from gmail_attachment_cleaner.database import Attachment, Message
-from gmail_attachment_cleaner.files import Files, NotFound
+from gmail_attachment_cleaner.files import Files, NotFound, clear_opened_files
 from gmail_attachment_cleaner.reader import GmailReader, PauseFile
 from gmail_attachment_cleaner.scan import add_messages
 
@@ -151,6 +151,27 @@ def test_opening_in_the_computer_s_app_uses_a_copy_in_the_temporary_folder(setup
     [opened] = setup.opened
     assert opened.parent.parent == tmp_path / "temporary"
     assert (opened.name, opened.read_bytes()) == ("report.pdf", PDF)
+
+
+def test_opening_a_file_never_replaces_one_opened_before(setup):
+    # It may be open with changes, or come from another account, where attachments have the same numbers.
+    setup.files.open_in_app(setup.ids["report.pdf"])
+    setup.opened[0].write_bytes(b"changed")
+    setup.files.open_in_app(setup.ids["report.pdf"])
+    assert setup.opened[0].read_bytes() == b"changed"
+    assert setup.opened[1].read_bytes() == PDF
+
+
+def test_opened_files_are_deleted_after_a_week_unless_the_person_changed_them(setup, tmp_path, monkeypatch):
+    now, day = time.time(), 24 * 3600
+    for days_ago, changed in ((9, False), (9, True), (2, False)):
+        when = now - days_ago * day
+        monkeypatch.setattr(files_module.time, "time", lambda when=when: when)
+        setup.files.open_in_app(setup.ids["report.pdf"])
+        os.utime(setup.opened[-1], (when + (day if changed else 0),) * 2)
+    monkeypatch.setattr(files_module.time, "time", lambda: now)
+    clear_opened_files(tmp_path / "temporary")
+    assert [file.exists() for file in setup.opened] == [False, True, True]
 
 
 def test_whole_message_text_is_fetched_once(setup):

@@ -16,7 +16,9 @@ PROFILE_URL = "https://gmail.googleapis.com/gmail/v1/users/me/profile"
 TIMEOUT = 30
 
 type KeyProblemCode = Literal["not_a_key", "wrong_kind"]
-type SignInProblemCode = Literal["cancelled", "missing_access", "api_not_enabled"]
+type SignInProblemCode = Literal[
+    "already_added", "no_key", "cancelled", "missing_access", "api_not_enabled", "other_account", "not_saved"
+]
 
 
 class KeyProblem(Exception):

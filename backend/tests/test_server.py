@@ -108,23 +108,24 @@ def signed_in(tmp_path):
         state = client.get("/api/sign-in", follow_redirects=False).headers["location"].split("state=")[1]
         client.get(f"/oauth/callback?state={state.split('&')[0]}&code=c", follow_redirects=False)
         wait_for(lambda: client.get("/api/state").json()["view"] == "browse")
-        client.headers["x-account"] = ADDRESS
+        client.headers["x-account-session"] = client.get("/api/state").json()["session"]
         yield client
 
 
 def test_a_page_still_showing_another_account_is_refused(signed_in):
     photo = first_row(signed_in)["attachments"][0]["id"]
-    signed_in.headers["x-account"] = "other@example.com"
+    session = signed_in.headers["x-account-session"]
+    signed_in.headers["x-account-session"] = "another"
     headers = {"origin": ORIGIN}
     mark = {"ids": ["10"], "status": "remove"}
     assert signed_in.post("/api/marks", json=mark, headers=headers).status_code == 409
     assert signed_in.post("/api/runs", headers=headers).status_code == 409
     assert signed_in.post("/api/sign-out", headers=headers).status_code == 409
-    del signed_in.headers["x-account"]
+    del signed_in.headers["x-account-session"]
     assert signed_in.post("/api/marks", json=mark, headers=headers).status_code == 409  # it doesn't say
     # A picture's address says it, because the browser asks for that by itself.
-    assert signed_in.get(f"/api/attachments/{photo}?account=other@example.com").status_code == 409
-    assert signed_in.get(f"/api/attachments/{photo}?account={ADDRESS}").status_code == 200
+    assert signed_in.get(f"/api/attachments/{photo}?session=another").status_code == 409
+    assert signed_in.get(f"/api/attachments/{photo}?session={session}").status_code == 200
     state = signed_in.get("/api/state").json()
     assert (state["account"], state["review"]["reviewed"]) == (ADDRESS, 0)
 

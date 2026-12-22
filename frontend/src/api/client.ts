@@ -69,17 +69,17 @@ export function onPreviews(listener: PreviewListener): () => void {
   return () => previewListeners.delete(listener);
 }
 
-// The account this page shows. Every request says so, and the server refuses those about another one.
-let shownAccount: string | null = null;
+// The opening of an account that this page shows. Every request names it, and the server refuses any other.
+// It never changes once set: what this page asks for must never reach another account.
+let shownSession: string | null = null;
 
 /**
- * Whether the app has moved on to another account. The page then starts again from nothing, so nothing
- * still under way for the old account can show or change anything in the new one.
+ * Whether the app has moved on to another account, or opened this one again. The page then starts again
+ * from nothing, so nothing still under way can show or change anything there.
  */
-function accountChanged(state: AppState): boolean {
-  const before = shownAccount;
-  shownAccount = state.account ?? before;
-  return before !== null && before !== shownAccount;
+function movedOn({ session }: AppState): boolean {
+  shownSession ??= session;
+  return session !== null && session !== shownSession;
 }
 
 /** The app's state, kept current by the server's event stream. */
@@ -92,8 +92,9 @@ export function useAppState(): Connection {
     const events = new EventSource("/api/events");
     events.onmessage = (event) => {
       const state = JSON.parse(event.data as string) as AppState;
-      if (accountChanged(state)) {
+      if (movedOn(state)) {
         events.close();
+        setConnection({ status: "loading" }); // nothing to click until the page has reloaded
         window.location.reload();
       } else setConnection({ status: "ready", state });
     };
@@ -133,7 +134,7 @@ export async function addKey(file: File): Promise<KeyProblem | null> {
 export const signInAddress = "/api/sign-in";
 
 export const retrySignIn = () => post("/api/sign-in/retry");
-export const signOut = () => post("/api/sign-out");
+export const signOut = () => send<void>("POST", "/api/sign-out");
 export const switchAccount = (address: string) =>
   send<void>("PUT", "/api/account", { address });
 /** Start adding another account, which closes the current one until it's added or cancelled. */
@@ -169,7 +170,7 @@ async function send<T>(
     method,
     signal,
     headers: {
-      ...ofAccount(),
+      ...ofSession(),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -189,11 +190,11 @@ async function send<T>(
 }
 
 async function post(path: string): Promise<void> {
-  await fetch(path, { method: "POST", headers: ofAccount() });
+  await fetch(path, { method: "POST", headers: ofSession() });
 }
 
-const ofAccount = (): Record<string, string> =>
-  shownAccount ? { "X-Account": shownAccount } : {};
+const ofSession = (): Record<string, string> =>
+  shownSession ? { "X-Account-Session": shownSession } : {};
 
 // Browsing: answered from the index on this computer.
 
@@ -276,11 +277,9 @@ export const savePlace = (place: Place) =>
 
 // The browser keeps these by address, and each account numbers its attachments from 1.
 export const thumbnailUrl = (attachmentId: number) =>
-  `/api/thumbnails/${attachmentId}?${inAccount()}`;
+  `/api/thumbnails/${attachmentId}?session=${shownSession ?? ""}`;
 export const attachmentUrl = (attachmentId: number) =>
-  `/api/attachments/${attachmentId}?${inAccount()}`;
-const inAccount = () =>
-  new URLSearchParams({ account: shownAccount ?? "" }).toString();
+  `/api/attachments/${attachmentId}?session=${shownSession ?? ""}`;
 
 export const getMessageText = (messageId: string) =>
   send<Schemas["MessageText"]>("GET", `/api/messages/${messageId}/text`).then(

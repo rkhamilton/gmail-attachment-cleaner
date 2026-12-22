@@ -30,8 +30,25 @@ export function AccountMenu({
 }) {
   const [confirming, setConfirming] = useState(false);
   const others = state.accounts.filter((a) => a.address !== account);
-  const signedIn = state.view !== "sign_in";
-  const busy = state.run != null;
+  const signedIn = state.accounts.some(
+    (a) => a.address === account && a.signed_in,
+  );
+  const [refused, setRefused] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const busy = state.run?.phase === "working";
+  const heading = busy
+    ? "You can switch accounts or sign out when the current task finishes."
+    : state.run
+      ? "Switching accounts or signing out stops the current task. An email in progress is finished when you open this account again."
+      : "Other accounts";
+
+  // Closing the account can take a while, so a second click must not ask again.
+  const leave = (close: () => void) => {
+    setLeaving(true);
+    void saveInTurn(signOut)
+      .then(close, () => setRefused(true))
+      .finally(() => setLeaving(false));
+  };
 
   // After any choices still being saved. If it's refused, because cleaning has just started, the menu says so.
   const change = (request: () => Promise<void>) =>
@@ -59,18 +76,20 @@ export function AccountMenu({
               <MenuHeader>
                 {signedIn ? "Signed in as" : "Signed out of"} {account}
               </MenuHeader>
-              {signedIn && (
-                <MenuItem id="sign-out" onAction={() => setConfirming(true)}>
+              {state.session && (
+                <MenuItem
+                  id="sign-out"
+                  onAction={() => {
+                    setRefused(false);
+                    setConfirming(true);
+                  }}
+                >
                   Sign out
                 </MenuItem>
               )}
             </MenuSection>
             <MenuSection>
-              <MenuHeader>
-                {busy
-                  ? "You can switch accounts or sign out when the current task finishes."
-                  : "Other accounts"}
-              </MenuHeader>
+              <MenuHeader>{heading}</MenuHeader>
               {others.map(({ address, signed_in }) => (
                 <MenuItem
                   key={address}
@@ -106,11 +125,18 @@ export function AccountMenu({
                   Your emails are not affected. The app keeps its list of emails
                   and your choices on this computer.
                 </p>
+                {refused && (
+                  <p className="problem" role="alert">
+                    The app couldn't sign out. If it is cleaning or undoing,
+                    wait until that finishes, then try again.
+                  </p>
+                )}
                 <div className="dialog-actions">
                   <Button onPress={close}>Cancel</Button>
                   <Button
                     className="primary"
-                    onPress={() => void saveInTurn(signOut).then(close)}
+                    isDisabled={leaving}
+                    onPress={() => leave(close)}
                   >
                     Sign out
                   </Button>

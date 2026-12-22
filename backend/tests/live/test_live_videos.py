@@ -90,8 +90,7 @@ def compare(original: bytes, copy: bytes, short_side: int) -> list[str]:
 
 
 def test_make_videos_smaller_and_undo(tmp_path):
-    with the_test_account() as tool:
-        make_smaller_and_undo(tool, tmp_path)
+    make_smaller_and_undo(the_test_account(), tmp_path)
 
 
 def make_smaller_and_undo(tool: mailbox.Gmail, tmp_path) -> None:

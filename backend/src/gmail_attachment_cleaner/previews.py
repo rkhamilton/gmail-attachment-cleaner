@@ -186,8 +186,7 @@ class Previews:
     def stop(self) -> None:
         self._stop.set()
         self._changed.set()
-        # From its own thread (signing out when Google withdrew the sign-in), it just finishes.
-        if self._thread.is_alive() and self._thread is not threading.current_thread():
+        if self._thread.is_alive():
             self._thread.join(timeout=30)
 
     def show(self, window: Window) -> None:

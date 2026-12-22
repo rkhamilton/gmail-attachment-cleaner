@@ -128,20 +128,21 @@ class Scanner:
     def start(self) -> None:
         """Start a scan, or wake one that is waiting to try again."""
         with self._lock:
+            if self._cancel.is_set():
+                return  # the account was closed
             if self.running:
                 self._wake.set()
                 return
-            self._cancel.clear()
             self._wake.clear()
             self._set(ScanProgress("counting"))
             self._thread = threading.Thread(target=self._run, name="scan", daemon=True)
             self._thread.start()
 
     def stop(self) -> None:
-        self._cancel.set()
+        with self._lock:
+            self._cancel.set()
         self._wake.set()
-        # From its own thread (signing out when Google withdrew the sign-in), it just finishes.
-        if self._thread is not None and self._thread is not threading.current_thread():
+        if self._thread is not None:
             self._thread.join(timeout=30)
         self.progress = None
 

@@ -17,16 +17,16 @@ Built, and tested with fakes, including switching in the whole app. Remaining: [
 - **Account menu:** the account shown, with Sign out; then the other accounts, marked "(signed out)" if they are, and Add another account.
 - **Add another account:** the setup steps, with Cancel, which goes back to the account shown before.
 - **Signed out:** one screen, whether the person signed out or Google ended the sign-in. It offers Sign in with Google, and the menu still offers the other accounts.
-- **While cleaning or undoing,** switching, adding and signing out are unavailable, and the menu says why.
+- **While cleaning or undoing,** switching, adding and signing out are unavailable, and the menu says why. If the task is only waiting (for Gmail, the network or an allowance), they are available and end it; an email in progress is finished when the account next opens.
 
 ## Decisions
 
 - **One account is open at a time.** Switching closes the other completely: no scans, thumbnails or cleaning in the background. A clean waiting for the next day's allowance asks before it resumes, as it does after the app was closed.
-- **Every request names the account the page shows,** and the server refuses one about another account. Attachments, runs and marks are numbered from 1 in each account, so a late request could otherwise act on the wrong one.
-- **Pictures have the account in their address,** because the browser keeps them for a year by address.
-- **The page reloads when the account changes,** so nothing under way for the old one is left over.
-- **Saved files** go to `Gmail Attachments/<address>` unless the person chose a folder. Files saved before this stage are not moved, and the history still points to them.
-- **Replacing an account's key:** add the account again with the new key. Its data is kept.
+- **How a request can't reach the wrong account** is in the [architecture](../../architecture.md): sessions, sign-ins that belong to a screen, and waiting for the last account to finish.
+- **An account that can't be opened,** because its data is damaged, says so and leaves the others usable.
+- **Saved files** go to `Gmail Attachments/<address>` unless the person chose a folder. Two accounts can use the same chosen folder: a file is never written over. Files saved before this stage are not moved, and the history still points to them.
+- **Replacing an account's key:** sign out of it, then add it again with the new key. Its data is kept. Adding one that is signed in is refused, because opening it could pass for the account the person meant to add.
+- **A renamed Gmail address** counts as a new account. The data under the old address stays on the computer but can't be opened. Not handled until someone needs it.
 - **Not built:** removing an account and its data from the app. Signing out is enough for now.
 
 ## To check with real accounts

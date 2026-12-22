@@ -55,19 +55,14 @@ SECOND_KEY = "second.apps.googleusercontent.com"  # the client ID in the second 
 
 
 class SignInAtOnce(FakeGoogle):
-    """A key signs in to the account it belongs to, and that account's address is its access token."""
+    """A key signs in to the account it belongs to."""
 
     def authorization_url(self, key, redirect_uri, state, code_challenge, account):
         return f"{redirect_uri}?state={state}&code=fake-code"
 
     def exchange_code(self, key, code, redirect_uri, code_verifier):
-        return PendingSignIn(key, "refresh-token", self.access_token(key, "refresh-token"))
-
-    def address(self, access_token):
-        return access_token
-
-    def access_token(self, key, refresh_token):
-        return SECOND if key.client_id == SECOND_KEY else ADDRESS
+        address = SECOND if key.client_id == SECOND_KEY else ADDRESS
+        return PendingSignIn(key, address, address)
 
 
 def stored(data: bytes) -> bytes:
@@ -136,7 +131,7 @@ def signed_in(storage: Storage) -> None:
     """Leave the app as if the person had already signed in."""
     storage.key_file(ADDRESS).parent.mkdir(parents=True, exist_ok=True)
     storage.key_file(ADDRESS).write_bytes(KEY_FILE)
-    storage.save_refresh_token(ADDRESS, "refresh-token")
+    storage.save_refresh_token(ADDRESS, ADDRESS)
     storage.save_settings(Settings(current_account=ADDRESS))
 
 
@@ -156,6 +151,7 @@ def main() -> None:
         gmail = FakeGmail([message(uid, attachments=1 + uid % 3, size=1_000_000) for uid in range(1, 1501)])
         gmail.on_fetch = lambda: time.sleep(0.3)  # slow enough to see progress
     accounts = {ADDRESS: gmail, SECOND: mailbox(20)}
+    accounts[SECOND].address = SECOND
     broadcaster = Broadcaster()
     core = Core(
         storage,

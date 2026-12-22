@@ -32,6 +32,7 @@ const browsing: AppState = {
   view: "browse",
   key_added: true,
   account: "pat@example.com",
+  session: "s1",
   accounts: [{ address: "pat@example.com", signed_in: true }],
   sign_in_problem: null,
   scan: null,
@@ -163,7 +164,7 @@ class FakeServer {
 
   constructor() {
     fetchMock.mockImplementation(async (input, init) => {
-      const path = String(input).replace("?account=pat%40example.com", "");
+      const path = String(input).replace("?session=s1", "");
       const method = init?.method ?? "GET";
       const body = init?.body
         ? (JSON.parse(String(init.body)) as unknown)
@@ -420,7 +421,7 @@ describe("message list", () => {
       within(first)
         .getByRole("button", { name: /photo10.jpg/ })
         .querySelector("img"),
-    ).toHaveAttribute("src", "/api/thumbnails/10?account=pat%40example.com");
+    ).toHaveAttribute("src", "/api/thumbnails/10?session=s1");
   });
 
   it("shows the whole message as plain text on request, with the way to Gmail", async () => {

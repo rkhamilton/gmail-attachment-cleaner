@@ -6,7 +6,8 @@
     uv run python -m tests.live.mailbox clear     # delete every message the tool added
     uv run python -m tests.live.mailbox throttled # is Gmail throttling IMAP for the account? (one NOOP)
 
-Run from backend/. It uses the app's own sign-in, so first sign in to the app with the test account. The
+Run from backend/. It uses the app's own sign-in, so first sign in to the app with the test account, and
+close the app. The
 test account's address goes in scratch/test-mailbox/config.json as {"address": "..."}, and the tool stops
 unless that is the account it is signed in to. What it added is written to scratch/test-mailbox/manifest.json.
 Both files are git-ignored.
@@ -28,6 +29,7 @@ from email import policy
 from email.message import EmailMessage
 from email.utils import format_datetime, make_msgid
 from pathlib import Path
+from typing import IO
 
 import requests
 from sqlalchemy import select
@@ -37,7 +39,7 @@ from gmail_attachment_cleaner.database import Message, open_database
 from gmail_attachment_cleaner.gmail import UPLOADS_PER_DAY
 from gmail_attachment_cleaner.google import Key, RealGoogle
 from gmail_attachment_cleaner.imap import HOST, TIMEOUT, ImapMailbox, Throttled, _Imap
-from gmail_attachment_cleaner.storage import Storage, default_data_dir
+from gmail_attachment_cleaner.storage import Storage, default_data_dir, hold
 
 from ..pictures import exif_with_preview
 
@@ -49,6 +51,7 @@ UPLOAD = "https://gmail.googleapis.com/upload/gmail/v1/users/me"
 MARK_LABEL = "Test data"
 MARK_HEADER = "X-Test-Mailbox"
 SEED = 2026
+MOST_IN_A_SPARE = 500  # messages, before the tool has added any
 
 # Gmail API system labels, as IMAP names them. Categories and UNREAD don't appear over IMAP.
 IMAP_SYSTEM_LABELS = {
@@ -108,21 +111,43 @@ def test_address() -> str:
     return json.loads(CONFIG.read_text())["address"]
 
 
+_lock: IO | None = None  # held until the tool ends
+
+
+def close_app_first(storage: Storage) -> None:
+    """Make sure that the app isn't using the account too: each would miss what the other used of Gmail."""
+    global _lock
+    _lock = _lock or hold(storage.lock_file)
+    if _lock is None:
+        stop("close the app first.")
+
+
 class Gmail:
-    """The Gmail API for the test account, after checking that it is the test account."""
+    """The Gmail API for the test account, after checking that it is the test account.
+
+    The address in the config file could be wrong, so what is in the mailbox must fit a test account too.
+    """
 
     def __init__(self):
         address = test_address()
         storage = Storage(default_data_dir())
+        close_app_first(storage)
         refresh_token = storage.refresh_token(address)
         if not refresh_token or not storage.key_file(address).exists():
             stop(f"the app isn't signed in to {address}. Start the app and sign in with the test account.")
         key = Key.parse(storage.key_file(address).read_bytes())
         self.http = requests.Session()
         self.http.headers["Authorization"] = f"Bearer {RealGoogle().access_token(key, refresh_token)}"
-        actual = self.call("GET", "/profile")["emailAddress"]
+        profile = self.call("GET", "/profile")
+        actual = profile["emailAddress"]
         if actual.lower() != address.lower():
             stop(f"signed in as {actual}, but the test account is {address}.")
+        if load_manifest():
+            params = {"q": f'label:"{MARK_LABEL}"', "maxResults": 1}
+            if not self.call("GET", "/messages", params=params).get("messages"):
+                stop("the mailbox doesn't have the tool's messages, so it may not be the test account.")
+        elif profile["messagesTotal"] > MOST_IN_A_SPARE:
+            stop(f"{profile['messagesTotal']} messages are in it, so it doesn't look like a spare account.")
         self.address = actual
         self.storage = storage
 
@@ -687,6 +712,7 @@ def throttled() -> None:
     """Whether Gmail is throttling IMAP for the test account, using as little IMAP as possible: one NOOP."""
     address = test_address()
     storage = Storage(default_data_dir())
+    close_app_first(storage)
     key = Key.parse(storage.key_file(address).read_bytes())
     token = RealGoogle().access_token(key, storage.refresh_token(address))
     imap = _Imap(HOST, timeout=TIMEOUT)

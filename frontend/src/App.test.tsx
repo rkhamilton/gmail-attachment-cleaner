@@ -9,6 +9,7 @@ const firstRun: AppState = {
   view: "setup",
   key_added: false,
   account: null,
+  session: null,
   accounts: [],
   sign_in_problem: null,
   scan: null,
@@ -212,8 +213,8 @@ describe("scanning", () => {
 });
 
 describe("account", () => {
-  it("asks before signing out", async () => {
-    show({ view: "scanning", account: "pat@example.com", key_added: true });
+  it("asks before signing out, and says if it couldn't", async () => {
+    show({ view: "scanning", account: "pat@example.com", session: "s1" });
     await userEvent.click(
       screen.getByRole("button", { name: "Account: pat@example.com" }),
     );
@@ -222,6 +223,11 @@ describe("account", () => {
     );
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
       "Sign out of pat@example.com?",
+    );
+    reply(409, { detail: "busy" });
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The app couldn't sign out.",
     );
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -267,6 +273,7 @@ describe("account", () => {
         done: 0,
         failed: 0,
         total: 5,
+        phase: "working",
         seconds_left: 60,
       } as AppState["run"],
     });
@@ -276,6 +283,51 @@ describe("account", () => {
     ).toBeVisible();
     for (const item of screen.getAllByRole("menuitem"))
       expect(item).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("can be changed while cleaning only waits, and says what that stops", async () => {
+    show({
+      ...two,
+      accounts: [...two.accounts],
+      run: {
+        kind: "clean",
+        done: 0,
+        failed: 0,
+        total: 5,
+        phase: "offline",
+      } as AppState["run"],
+    });
+    await openMenu();
+    expect(await screen.findByText(/stops the current task/)).toBeVisible();
+    expect(
+      screen.getByRole("menuitem", { name: "Add another account" }),
+    ).not.toHaveAttribute("aria-disabled");
+  });
+});
+
+describe("an account that can't be used", () => {
+  it("can be tried again when its data can't be read", async () => {
+    show({ view: "cant_open", account: "pat@example.com" });
+    expect(
+      screen.getByRole("heading", { name: "This account couldn't be opened" }),
+    ).toBeVisible();
+    reply(204);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/account",
+      expect.objectContaining({ method: "PUT" }),
+    );
+  });
+
+  it("explains signing in with a different one", () => {
+    show({
+      view: "sign_in",
+      account: "pat@example.com",
+      sign_in_problem: "other_account",
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "You signed in with a different account, so nothing was changed.",
+    );
   });
 });
 

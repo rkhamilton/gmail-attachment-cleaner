@@ -68,7 +68,7 @@ class _Info:
 
 
 def temporary_folder() -> Path:
-    """Where files opened in the computer's apps go. Emptied when the app starts."""
+    """Where files opened in the computer's apps go, for a week or, if changed there, for good."""
     return Path(tempfile.gettempdir()) / APP_NAME
 
 
@@ -138,8 +138,9 @@ class Files:
     def open_in_app(self, attachment_id: int) -> None:
         """Download a file and open it in the computer's app for it."""
         info = self._info(attachment_id)
-        target = self.temporary / str(attachment_id) / safe_name(info.name)
-        target.parent.mkdir(parents=True, exist_ok=True)
+        # A folder of its own, so it never replaces one that is open, maybe with changes, in another app.
+        target = self.temporary / f"{time.time():.0f}-{uuid.uuid4().hex}" / safe_name(info.name)
+        target.parent.mkdir(parents=True)
         shutil.copyfile(self._original(attachment_id, info), target)
         mark_as_downloaded(target)
         self.opener(target)
@@ -279,8 +280,14 @@ class Files:
             log.info("Removed %d thumbnails", removed_thumbnails)
 
 
-def clear_temporary_folder() -> None:
-    shutil.rmtree(temporary_folder(), ignore_errors=True)
+def clear_opened_files(folder: Path | None = None) -> None:
+    """Delete the files opened in the computer's apps over a week ago, except those the person changed."""
+    for opened in (folder or temporary_folder()).glob("*-*"):
+        with contextlib.suppress(OSError, ValueError):
+            when = int(opened.name.partition("-")[0])
+            changed = any(path.stat().st_mtime > when + 60 for path in opened.rglob("*"))
+            if time.time() - when > FILES_KEPT and not changed:
+                shutil.rmtree(opened, ignore_errors=True)
 
 
 def _remove(folder: Path, useful: Callable[[Path], bool], max_age: float | None, limit: int) -> int:

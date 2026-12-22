@@ -6,7 +6,6 @@ own page (its Origin).
 """
 
 import asyncio
-import contextlib
 import imaplib
 import os
 import secrets
@@ -227,18 +226,20 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
         return await call_next(request)
 
     def opened(
-        x_account: Annotated[str | None, Header(include_in_schema=False)] = None,
-        account: Annotated[str | None, Query(include_in_schema=False)] = None,
+        request: Request,
+        x_account_session: Annotated[str | None, Header(include_in_schema=False)] = None,
+        session: Annotated[str | None, Query(include_in_schema=False)] = None,
     ) -> Account:
-        """The open account, if it is the one the page is showing.
+        """The open account, if this is its session.
 
-        Every request says which that is, so one from a page that hasn't caught up with a switch can't read or
-        change the other account. In a picture's address, it also keeps the browser from showing one
-        account's saved picture in the other: attachments are numbered from 1 in each.
+        Every request has the session its page shows, so one from a page that hasn't caught up with a switch
+        can't read or change the other account. In a picture's address, it also keeps the browser from
+        showing one account's saved picture in the other: attachments are numbered from 1 in each.
         """
-        if not (address := account or x_account):
+        if not (named := session or x_account_session):
             raise NotSignedIn()
-        return core.account(address)
+        request.state.account = core.account(named)
+        return request.state.account
 
     Open = Annotated[Account, Depends(opened)]
 
@@ -288,7 +289,8 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
 
     @app.get("/api/sign-in", include_in_schema=False)
     def sign_in() -> RedirectResponse:
-        return RedirectResponse(core.begin_sign_in(config.redirect_uri), status_code=303)
+        google = core.begin_sign_in(config.redirect_uri)
+        return RedirectResponse(google or config.app_url, status_code=303)
 
     @app.get("/oauth/callback", include_in_schema=False)
     def oauth_callback(state: str | None = None, code: str | None = None, error: str | None = None):
@@ -303,7 +305,7 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
 
     @app.post("/api/sign-out", status_code=204)
     def sign_out(account: Open) -> None:
-        core.sign_out(account.address)
+        core.sign_out(account.session)
 
     # Changing accounts
 
@@ -524,10 +526,8 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
         )
 
     @app.exception_handler(Throttled)
-    def throttled(_request, _error) -> JSONResponse:
-        until = None
-        with contextlib.suppress(NotSignedIn):
-            until = core.account().reader.paused_until
+    def throttled(request: Request, _error) -> JSONResponse:
+        until = request.state.account.reader.paused_until
         return JSONResponse(Problem(detail="Paused", retry_at=until).model_dump(mode="json"), status_code=503)
 
     @app.exception_handler(SignInExpired)

@@ -65,6 +65,19 @@ def busiest_minute(google: Google, units: int) -> int:
     return max(sum(units for t in times if start <= t < start + 60) for start in times)
 
 
+def test_nothing_is_changed_with_a_sign_in_for_another_account(google):
+    gmail = Gmail(google.send, google.token, google.folder, address="pat@example.com")
+    google.answers = [ok({"emailAddress": "other@example.com"})] * 2
+    for _ in range(2):
+        with pytest.raises(SignInExpired):
+            gmail.trash("a")
+    assert all(request.url.endswith("/profile") for _, request in google.sent)
+
+    google.answers = [ok({"emailAddress": "Pat@example.com"})]
+    assert gmail.trash("a") and gmail.trash("b")
+    assert len(google.sent) == 5  # whose it is, asked only once more
+
+
 def test_no_sixty_seconds_go_over_the_limit(google):
     gmail = google.open()
     for _ in range(300):

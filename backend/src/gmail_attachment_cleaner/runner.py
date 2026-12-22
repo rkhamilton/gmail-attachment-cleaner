@@ -238,7 +238,7 @@ class Runner:
 
     def _start_run(self, options: Options, confirmed_at: datetime) -> None:
         with self._condition:
-            if self.progress:
+            if self.progress or self._cancel.is_set():
                 raise CantRun()
             work = self.marks.start_run(options, confirmed_at)
             try:
@@ -296,7 +296,7 @@ class Runner:
         first, or its original would come back beside its newest copy."""
         which = Cleaned.run_id == run_id if run_id is not None else Cleaned.id == cleaned_id
         with self._condition:
-            if self.progress:
+            if self.progress or self._cancel.is_set():
                 raise CantRun()
             with Session(self.engine) as session:
                 found = session.execute(
@@ -334,13 +334,23 @@ class Runner:
         if waiting:
             self._add_job(self._look_in_trash)
 
+    def release(self) -> bool:
+        """Before closing: False if a run or an undo is working. Otherwise, none can start any more.
+
+        One that is only waiting, maybe for hours, ends here. Its email is finished at the next opening.
+        """
+        with self._condition:
+            if self.progress and self.progress.phase == "working":
+                return False
+            self._cancel.set()
+            return True
+
     def close(self) -> None:
         self._cancel.set()
         self._wake.set()
         with self._condition:
             self._condition.notify_all()
-        # From its own thread (signing out when Google withdrew the sign-in), it just finishes.
-        if self._thread and self._thread is not threading.current_thread():
+        if self._thread:
             self._thread.join(timeout=150)
 
     # The background thread
@@ -374,7 +384,12 @@ class Runner:
                 self.on_sign_in_expired()
                 return
             except Exception:
-                log.exception("Unexpected problem outside a run")
+                log.exception("Unexpected problem outside a run, or while ending one")
+                if progress := self.progress:  # or nothing else could ever start, nor the account be left
+                    self.marks.end_run()
+                    done, failed = progress.done, progress.failed
+                    left = progress.total - done - failed
+                    self._finish(RunEnded(progress.kind, "problem", done, failed, left, 0))
 
     def _until_rest(self) -> float | None:
         """Seconds until the rest of an earlier run carry on, at most CLOCK_CHECK, or None if none do."""
@@ -386,7 +401,8 @@ class Runner:
         try:
             self.carry_on_now()
         except CantRun:
-            if self.progress is None:  # the person took them all out of the queue
+            # The person took them all out of the queue, unless the account is closing.
+            if self.progress is None and not self._cancel.is_set():
                 self.dont_carry_on()
         except DiskProblem as problem:
             left = self.carry_on.emails if self.carry_on else 0

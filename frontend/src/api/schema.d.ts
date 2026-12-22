@@ -648,6 +648,8 @@ export interface components {
       key_added: boolean;
       /** Account */
       account: string | null;
+      /** Session */
+      session: string | null;
       /** Accounts */
       accounts: components["schemas"]["KnownAccount"][];
       sign_in_problem: components["schemas"]["SignInProblemCode"] | null;
@@ -1348,7 +1350,14 @@ export interface components {
       retry_at?: string | null;
     };
     /** @enum {string} */
-    SignInProblemCode: "cancelled" | "missing_access" | "api_not_enabled";
+    SignInProblemCode:
+      | "already_added"
+      | "no_key"
+      | "cancelled"
+      | "missing_access"
+      | "api_not_enabled"
+      | "other_account"
+      | "not_saved";
     /** @enum {string} */
     SizeRange: "over_25" | "10_25" | "5_10" | "1_5" | "under_1";
     /** @enum {string} */
@@ -1421,7 +1430,14 @@ export interface components {
     /** @enum {string} */
     VideoSize: "same" | "1080p" | "720p";
     /** @enum {string} */
-    View: "setup" | "sign_in" | "opening" | "scanning" | "browse";
+    View:
+      | "setup"
+      | "sign_in"
+      | "closing"
+      | "opening"
+      | "cant_open"
+      | "scanning"
+      | "browse";
     /** ViewName */
     ViewName: {
       /** Name */

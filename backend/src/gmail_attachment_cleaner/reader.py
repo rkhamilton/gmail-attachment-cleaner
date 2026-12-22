@@ -230,6 +230,11 @@ class GmailReader:
             if not self._busy:
                 self._drop_connection()
 
+    @property
+    def busy(self) -> bool:
+        """Whether a request is under way. Even once closed, it may bring a pause that must be saved."""
+        return self._busy
+
     # Taking turns
 
     def _acquire(self, priority: Priority) -> None:
@@ -251,13 +256,13 @@ class GmailReader:
     def _release(self) -> None:
         with self._condition:
             self._busy = False
+            self._condition.notify_all()  # they go on once this is done
             if self._closed:
                 self._drop_connection()
             elif self._mailbox is not None:
                 self._idle_timer = threading.Timer(self.idle_close, self._close_if_idle)
                 self._idle_timer.daemon = True
                 self._idle_timer.start()
-            self._condition.notify_all()
 
     def _close_if_idle(self) -> None:
         with self._condition:

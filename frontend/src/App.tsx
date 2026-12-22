@@ -1,6 +1,7 @@
 import { useAppState } from "./api/client";
 import { Browse } from "./browse/Browse";
 import { Header } from "./components/Header";
+import { CantOpen } from "./screens/CantOpen";
 import { Message } from "./screens/Message";
 import { Scanning } from "./screens/Scanning";
 import { Setup } from "./screens/Setup";
@@ -39,6 +40,10 @@ export function App() {
         {state.view === "opening" && (
           <p role="status">Opening {state.account}…</p>
         )}
+        {state.view === "closing" && (
+          <p role="status">Signing out of {state.account}…</p>
+        )}
+        {state.view === "cant_open" && <CantOpen account={state.account!} />}
         {state.view === "scanning" && <Scanning progress={state.scan} />}
       </main>
     </>

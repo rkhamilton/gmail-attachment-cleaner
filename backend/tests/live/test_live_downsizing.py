@@ -11,7 +11,6 @@ What isn't undone is left cleaned, to look at in Gmail. `python -m tests.live.ma
 """
 
 import base64
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from email import message_from_bytes, policy
 from email.message import EmailMessage, Message
@@ -32,7 +31,6 @@ from gmail_attachment_cleaner.reader import GmailReader
 from gmail_attachment_cleaner.runner import Runner
 from gmail_attachment_cleaner.scan import Turns
 from gmail_attachment_cleaner.shrink import LeftAlone, shrink
-from gmail_attachment_cleaner.storage import hold
 
 from ..pictures import jpeg
 from . import mailbox
@@ -204,18 +202,10 @@ def problems_with(original: bytes, copy: bytes, action: str, become=smaller) -> 
     return problems
 
 
-@contextmanager
-def the_test_account():
+def the_test_account() -> mailbox.Gmail:
     if not mailbox.load_manifest():
         pytest.skip("the test account has no test messages yet: run `python -m tests.live.mailbox fill`")
-    tool = mailbox.Gmail()  # stops unless it is signed in to the test account
-    lock = hold(tool.storage.lock_file)
-    if lock is None:
-        pytest.fail("close the app first")
-    try:
-        yield tool
-    finally:
-        lock.close()
+    return mailbox.Gmail()  # stops unless it is signed in to the test account, with the app closed
 
 
 def connect(tool: mailbox.Gmail, down: int, up: int) -> tuple[Gmail, GmailReader]:
@@ -235,8 +225,7 @@ def connect(tool: mailbox.Gmail, down: int, up: int) -> tuple[Gmail, GmailReader
 
 
 def test_downsize_save_and_undo(tmp_path):
-    with the_test_account() as tool:
-        downsize_save_and_undo(tool, tmp_path)
+    downsize_save_and_undo(the_test_account(), tmp_path)
 
 
 def add(tool: mailbox.Gmail, gmail: Gmail, sent: Sent) -> dict[str, dict]:

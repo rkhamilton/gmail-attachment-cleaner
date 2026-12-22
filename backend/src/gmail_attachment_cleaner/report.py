@@ -11,12 +11,14 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import PurePath
+from pathlib import Path, PurePath
+from urllib.parse import quote
 
-from sqlalchemy import select
+from sqlalchemy import Engine, create_engine, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from .database import Attachment, Cleaned, FileFacts, Message, PushBack, Run, Transfer, open_database
+from .database import Attachment, Cleaned, FileFacts, Message, PushBack, Run, Transfer
 from .options import DownsizeSettings
 from .storage import Storage, default_data_dir
 
@@ -34,11 +36,19 @@ def main() -> None:
     if not accounts:
         print("No account has signed in yet.")
     for number, path in enumerate(accounts, 1):
-        engine = open_database(path)
         print(f"Account {number}\n")
-        with Session(engine) as session:
-            print(report(session))
+        engine = _read_only(path)
+        try:
+            with Session(engine) as session:
+                print(report(session))
+        except OperationalError:
+            print("Its data is from an older version, or damaged. Open this account in the app first.\n")
         engine.dispose()
+
+
+def _read_only(path: Path) -> Engine:
+    """The database as it is: the app may be using it, and changing its structure is up to the app."""
+    return create_engine(f"sqlite:///file:{quote(path.as_posix())}?mode=ro&uri=true")
 
 
 @dataclass(frozen=True)

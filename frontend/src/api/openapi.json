@@ -1405,6 +1405,17 @@
             ],
             "title": "Account"
           },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session"
+          },
           "accounts": {
             "items": {
               "$ref": "#/components/schemas/KnownAccount"
@@ -1553,6 +1564,7 @@
           "view",
           "key_added",
           "account",
+          "session",
           "accounts",
           "sign_in_problem",
           "scan",
@@ -3073,7 +3085,15 @@
       },
       "SignInProblemCode": {
         "type": "string",
-        "enum": ["cancelled", "missing_access", "api_not_enabled"]
+        "enum": [
+          "already_added",
+          "no_key",
+          "cancelled",
+          "missing_access",
+          "api_not_enabled",
+          "other_account",
+          "not_saved"
+        ]
       },
       "SizeRange": {
         "type": "string",
@@ -3251,7 +3271,15 @@
       },
       "View": {
         "type": "string",
-        "enum": ["setup", "sign_in", "opening", "scanning", "browse"]
+        "enum": [
+          "setup",
+          "sign_in",
+          "closing",
+          "opening",
+          "cant_open",
+          "scanning",
+          "browse"
+        ]
       },
       "ViewName": {
         "properties": {
