@@ -63,6 +63,42 @@ If Google signs the app out later, the app shows a **Sign in again** button. Not
 
 Google limits how much email any app can download or upload in a day, and slows down or briefly locks an account that goes over. The published numbers are on Google's [Gmail bandwidth limits](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits) page, which is written for paid Workspace accounts; we haven't found any for personal ones. The app stays well below them, and waits if Google asks it to. Removing attachments doesn't download them, so it uses very little. Making photos smaller, or saving files to your computer first, does download them. The app downloads up to 1.5 GB a day for this, and carries on the next day if there is more. If you want a copy of all your email, [Google Takeout](https://takeout.google.com/) is a better way.
 
+## Making photos and videos smaller
+
+You choose the size and quality. The app never enlarges anything, and leaves a file as it is unless the new one is at least 20% smaller. Making a file smaller always loses some detail, so save the originals to your computer first if you may want them later.
+
+**Photos** (JPEG and HEIC) become JPEGs of 1, **2** or 4 megapixels, at 60, 70, **80** or 90% quality. The date, place, camera and other information about the photo is kept. HDR, and the video inside a motion photo, are not.
+
+**Videos** (planned, not in the app yet) will have these choices:
+
+- **Size:** same size, **1080p** or 720p.
+- **Quality:** best quality, **balanced** or smaller file.
+
+The rest is chosen for you:
+
+| Setting | What the app will use |
+|---|---|
+| Video format | H.265 stays H.265, with its HDR. Everything else is H.264. |
+| Encoder | x265 or x264, at the medium preset |
+| Frame rate and colors | Same as the original |
+| Sound | AAC, 128 kbps in stereo or 80 kbps in mono. Copied if it's AAC at about that rate or lower already. |
+| Date, place and camera | Kept |
+
+The quality number (CRF) depends on the size of the new video, because each pixel of a larger one matters less. Lower means better quality and a larger file.
+
+| New video | Best quality | Balanced | Smaller file |
+|---|---|---|---|
+| H.265, 4K | 26 | 29 | 32 |
+| H.265, 1080p | 24 | 27 | 30 |
+| H.265, 720p | 23 | 26 | 29 |
+| H.265, below 720p | 22 | 25 | 28 |
+| H.264, 4K | 25 | 28 | 31 |
+| H.264, 1080p | 22 | 25 | 28 |
+| H.264, 720p | 21 | 24 | 27 |
+| H.264, below 720p | 20 | 23 | 26 |
+
+For example, a 5-second 4K HDR video from an iPhone 17 Pro Max went from 23.5 MB to 6.3 MB at the same size and balanced quality, and to 3.2 MB at 1080p.
+
 ## What the app keeps on your computer
 
 The app keeps a list of your emails with attachments, small pictures of your photos, and a record of what it cleaned and how much it downloaded. The record helps to improve the app. All of it stays on your computer, and nobody else gets it unless you choose to share it.
