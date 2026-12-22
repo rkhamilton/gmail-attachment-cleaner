@@ -432,7 +432,7 @@ class Index:
             status=[
                 _count(value, label, statuses)
                 for value, label in (
-                    ("unreviewed", "Not decided yet"),
+                    ("unreviewed", "Undecided"),
                     ("keep", "Keeping"),
                     ("failed", "Couldn't be cleaned"),
                     ("all", "All"),

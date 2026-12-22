@@ -132,7 +132,7 @@
 }
 
 .list-ready .row-main {
-  --marks: 254px; /* the Downsize settings, and Take out */
+  --marks: 210px; /* the Downsize settings, and the X that removes it from the list */
 }
 
 .beside .row-main {

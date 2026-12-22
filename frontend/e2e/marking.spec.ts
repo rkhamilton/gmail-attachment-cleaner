@@ -64,7 +64,7 @@ test("decide with the keyboard only", async ({ page }) => {
   await page.screenshot({ path: "test-results/marking.png" });
   await page.keyboard.press("k");
   await decided(page, 6);
-  await expect(page.getByText("Keeping the files in 3 emails.")).toBeVisible();
+  await expect(page.getByText("3 emails will keep their files.")).toBeVisible();
 
   // Moving on keeps the current row in view.
   for (let i = 0; i < 12; i++) await page.keyboard.press("ArrowDown");
@@ -153,7 +153,7 @@ test("decide on everything from one sender with the mouse, undo it, then scroll 
   ).toBeVisible();
   await page.getByRole("button", { name: "Keep files" }).click();
   await expect(
-    page.getByRole("heading", { name: /^Keeping the files in .* from Mom$/ }),
+    page.getByRole("heading", { name: / from Mom will keep their files$/ }),
   ).toBeVisible();
   await page.screenshot({ path: "test-results/done.png" });
   await page.getByRole("button", { name: "Undo" }).click();
@@ -201,13 +201,15 @@ test("Ready to clean holds exactly what was chosen, and decisions survive reopen
   await openApp(page);
   await remove(page, 0).click();
   await remove(page, 1).click();
-  await expect(page.getByText(/Ready to clean, now 3 emails, /)).toBeVisible();
+  await expect(
+    page.getByText(/Ready to clean\. Total: 3 emails, /),
+  ).toBeVisible();
   await page.getByRole("button", { name: "View", exact: true }).click();
   await expect(page.locator("article")).toHaveCount(3);
   await expect(page.getByRole("searchbox")).toHaveCount(0);
   await page.screenshot({ path: "test-results/ready.png" });
   await page
-    .getByRole("button", { name: /^Take out/ })
+    .getByRole("button", { name: /^Remove “.*” from the list$/ })
     .first()
     .click();
   await expect(page.locator("article")).toHaveCount(2);
@@ -224,7 +226,9 @@ test("clean, see it in Cleaned, and undo it", async ({ page }) => {
   await goTo(page, /Ready to clean/);
   await expect(page.locator("article")).toHaveCount(3);
   const first = page.locator("article").first();
-  await first.getByRole("button", { name: /as it will be$/ }).click();
+  await first
+    .getByRole("button", { name: /as it will be after cleaning$/ })
+    .click();
   await expect(first.getByText(/Attachments removed:/)).toBeVisible();
   await page.screenshot({ path: "test-results/result.png" });
 
@@ -238,11 +242,13 @@ test("clean, see it in Cleaned, and undo it", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "3 emails cleaned" }),
   ).toBeVisible();
-  await expect(page.getByRole("heading", { name: "All done" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Cleaning complete" }),
+  ).toBeVisible();
   await expect(page.locator("body")).not.toBeFocused(); // though the dialog and Clean have gone
   await decided(page, 8); // cleaned emails still count
 
-  await page.getByRole("button", { name: "See what was cleaned" }).click();
+  await page.getByRole("button", { name: "View cleaned emails" }).click();
   await page.getByRole("button", { name: /^Emails cleaned/ }).click();
   await expect(page.locator(".run-emails li")).toHaveCount(3);
   await page.screenshot({ path: "test-results/cleaned.png" });
@@ -251,15 +257,15 @@ test("clean, see it in Cleaned, and undo it", async ({ page }) => {
     .first()
     .click();
   await expect(
-    page.getByRole("heading", { name: "1 email put back" }),
+    page.getByRole("heading", { name: "1 email restored" }),
   ).toBeVisible();
-  await expect(page.locator(".run-email-state")).toHaveText("Put back");
+  await expect(page.locator(".run-email-state")).toHaveText("Restored");
   await page.locator(".run-undo").click();
-  await page.getByRole("button", { name: "Put back 2 emails" }).click();
+  await page.getByRole("button", { name: "Restore 2 emails" }).click();
   await expect(
-    page.getByRole("heading", { name: "2 emails put back" }),
+    page.getByRole("heading", { name: "2 emails restored" }),
   ).toBeVisible();
-  await expect(page.locator(".run-state")).toHaveText("Put back");
+  await expect(page.locator(".run-state")).toHaveText("Restored");
 
   // A scan follows by itself, and the emails can be chosen again.
   await goTo(page, /Choose emails/);
@@ -274,12 +280,12 @@ test("make pictures smaller, saving the full-size ones first", async ({
   await goTo(page, /Choose emails/);
   await page.getByRole("checkbox", { name: /^1 to 5 MB/ }).check(); // too small to hold a video
   await page
-    .getByRole("button", { name: /^Make the pictures smaller/ })
+    .getByRole("button", { name: /^Downsize the pictures/ })
     .first()
     .click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("radio", { name: "1 MP" }).click();
-  await expect(dialog.getByText(/frees about/)).toBeVisible();
+  await expect(dialog.getByText(/will free about/)).toBeVisible();
   await page.screenshot({ path: "test-results/downsize.png" });
   await dialog.getByRole("button", { name: "Downsize" }).click();
   await goTo(page, /Ready to clean/);
@@ -295,13 +301,13 @@ test("make pictures smaller, saving the full-size ones first", async ({
   await expect(
     page.getByRole("heading", { name: "1 email cleaned" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "See what was cleaned" }).click();
+  await page.getByRole("button", { name: "View cleaned emails" }).click();
   await page
     .getByRole("button", { name: /^Emails cleaned/ })
     .first()
     .click();
   await expect(
-    page.getByText(/Made smaller: .* to .*Saved to this computer$/),
+    page.getByText(/Downsized: .* to .*Saved to this computer$/),
   ).toBeVisible();
   await page.screenshot({ path: "test-results/downsized.png" });
   await page
@@ -309,7 +315,7 @@ test("make pictures smaller, saving the full-size ones first", async ({
     .first()
     .click();
   await expect(
-    page.getByRole("heading", { name: "1 email put back" }),
+    page.getByRole("heading", { name: "1 email restored" }),
   ).toBeVisible();
 });
 
@@ -319,12 +325,12 @@ test("make a video smaller", async ({ page }) => {
   await page.getByRole("checkbox", { name: /^5 to 10 MB/ }).check(); // mostly a video by itself
   await page.getByRole("checkbox", { name: /^Videos/ }).check();
   await page
-    .getByRole("button", { name: /^Make the videos smaller/ })
+    .getByRole("button", { name: /^Downsize the videos/ })
     .first()
     .click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("radio", { name: "720p" }).click();
-  await expect(dialog.getByText(/frees about/)).toBeVisible();
+  await expect(dialog.getByText(/will free about/)).toBeVisible();
   await page.screenshot({ path: "test-results/downsize-video.png" });
   await dialog.getByRole("button", { name: "Downsize" }).click();
   await goTo(page, /Ready to clean/);
@@ -337,18 +343,18 @@ test("make a video smaller", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "1 email cleaned" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "See what was cleaned" }).click();
+  await page.getByRole("button", { name: "View cleaned emails" }).click();
   await page
     .getByRole("button", { name: /^Emails cleaned/ })
     .first()
     .click();
-  await expect(page.getByText(/Made smaller: clip_/)).toBeVisible();
+  await expect(page.getByText(/Downsized: clip_/)).toBeVisible();
   await page
     .getByRole("button", { name: /^Undo “/ })
     .first()
     .click();
   await expect(
-    page.getByRole("heading", { name: "1 email put back" }),
+    page.getByRole("heading", { name: "1 email restored" }),
   ).toBeVisible();
 });
 
@@ -362,7 +368,7 @@ test("downsize one email after another with D and Enter", async ({ page }) => {
   for (let i = 0; i < 12 && done < 2; i++) {
     const row = rowAt(page, i);
     await expect(row).toBeFocused(); // the dialog gave the keyboard on to the next email
-    if (await row.getByRole("button", { name: /^Make the/ }).count()) {
+    if (await row.getByRole("button", { name: /^Downsize the/ }).count()) {
       await page.keyboard.press("d");
       await expect(page.getByRole("dialog")).toBeVisible();
       await page.keyboard.press("Enter");

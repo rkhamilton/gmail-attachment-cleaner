@@ -14,7 +14,7 @@ import {
   runQueue,
 } from "../api/client";
 import { Icon } from "../components/Icon";
-import { count, day, size } from "../format";
+import { day, size } from "../format";
 import { CleaningOptions, Folder } from "./CleaningOptions";
 import { emails, queued } from "./marks";
 import { RunBar, StopButton } from "./RunCard";
@@ -55,13 +55,14 @@ export function ReadySummary({
           </div>
           <RunBar run={run} />
           <p className="small">
-            You can close this tab, but leave the app running.
-            {n === 0 && " Emails you choose now wait for the next clean."}
+            You can close this tab, but keep the app running.
+            {n === 0 &&
+              " Emails you add now will be included in the next cleaning."}
           </p>
         </section>
         {n > 0 && (
           <div className="title">
-            <h2>Marked for next time</h2>
+            <h2>Next cleaning</h2>
             <span className="title-count">
               {emails(n)}, {size(queue.frees)}
             </span>
@@ -83,7 +84,7 @@ export function ReadySummary({
             className="small-button"
             onClick={() => void dontCarryOn().catch(() => {})}
           >
-            Don't carry on
+            Don't resume
           </button>
         </p>
       )}
@@ -95,8 +96,8 @@ export function ReadySummary({
           </p>
           <p>
             {undoing
-              ? "You can clean these when the undo in progress finishes."
-              : `Nothing has changed in Gmail yet. Cleaning takes ${takes(queue)}.`}
+              ? "You can clean these emails after the current undo finishes."
+              : `No changes have been made in Gmail yet. Cleaning takes ${takes(queue)}.`}
           </p>
         </div>
         <button
@@ -161,15 +162,17 @@ function Confirm({
           <ul className="points">
             <li>
               <Icon name="undo" size={20} />
-              <span>You can undo this for 30 days, from the Cleaned page.</span>
+              <span>You can undo this for 30 days on the Cleaned page.</span>
             </li>
             <li>
               {state.options?.save ? (
                 <>
                   <Icon name="check" size={20} />
                   <span>
-                    <strong>The files are saved to this computer first</strong>,
-                    in{" "}
+                    <strong>
+                      The files will be saved to this computer first
+                    </strong>
+                    , in{" "}
                     <Folder
                       options={state.options}
                       folder={state.save_folder ?? ""}
@@ -183,10 +186,10 @@ function Confirm({
                   <span>
                     <strong>
                       {queue.remove
-                        ? "The files aren't saved to this computer."
-                        : "The full-size pictures aren't saved to this computer."}
+                        ? "The files will not be saved to this computer."
+                        : "The original photos and videos will not be saved to this computer."}
                     </strong>{" "}
-                    After 30 days they're gone for good.
+                    They will be permanently deleted after 30 days.
                   </span>
                 </>
               )}
@@ -194,22 +197,21 @@ function Confirm({
             <li>
               <Icon name="clock" size={20} />
               <span>
-                It takes {takes(queue)}.{" "}
+                Cleaning takes {takes(queue)}.{" "}
                 {queue.days > 1 &&
-                  "Each day it carries on by itself, if the app is open and the computer is awake. "}
-                You can stop at any time: emails already cleaned stay cleaned,
-                and the rest stay in Ready to clean.
+                  "It resumes automatically each day if the app is open and the computer is awake. "}
+                You can stop at any time. The remaining emails will not be
+                changed.
               </span>
             </li>
             <li>
               <Icon name="trash" size={20} />
               <span>
-                When {n === 1 ? "it's" : `all ${count(n)} emails are`} cleaned,{" "}
-                {queue.downsize > 0 && "about "}
-                {size(queue.frees)} is on its way back.{" "}
+                This will free {queue.downsize > 0 && "about "}
+                {size(queue.frees)}
                 {queue.days > 1
-                  ? "You get the space 30 days after each email is cleaned, when Gmail deletes the original from Trash."
-                  : `You get the space by ${day(back)}, when Gmail deletes the originals from Trash.`}
+                  ? ". The space is freed 30 days after each email is cleaned."
+                  : ` by ${day(back)}.`}
               </span>
             </li>
           </ul>

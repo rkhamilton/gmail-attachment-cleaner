@@ -167,7 +167,7 @@ function Save({ tile }: { tile: Tile }) {
             diskProblem(error) ??
               (error instanceof RequestFailed && error.status === 503
                 ? pausedText(error.retryAt)
-                : "It couldn't be saved. Try again later."),
+                : "The file couldn't be saved. Try again later."),
           ),
       )
       .finally(() => setSaving(false));
@@ -217,16 +217,14 @@ function Decide({
           (status === "remove"
             ? "The files in this email will be removed when you clean."
             : status === "downsize"
-              ? `The ${shrinkText(row)} in this email will be made smaller when you clean.`
+              ? `The ${shrinkText(row)} in this email will be downsized when you clean.`
               : status === "keep"
-                ? "You're keeping the files in this email."
-                : "Your choice applies to the whole email.")}
+                ? "The files in this email will be kept."
+                : "Your choice applies to all files in this email.")}
       </p>
       {chosen ? (
         <Button onPress={() => onMark("unreviewed")}>
-          {status === "remove"
-            ? "Don't remove them"
-            : "Don't make them smaller"}
+          {status === "remove" ? "Don't remove" : "Don't downsize"}
         </Button>
       ) : (
         <>
@@ -235,7 +233,7 @@ function Decide({
           )}
           {whyNot(row, "downsize") === null && (
             <Button onPress={() => onMark("downsize")}>
-              Make the {shrinkText(row)} smaller
+              Downsize the {shrinkText(row)}
             </Button>
           )}
           {!cannot && (
@@ -389,12 +387,12 @@ function File({ tile, note }: { tile: Tile; note?: string }) {
       <span className="pill">{extension(tile) || "FILE"}</span>
       {note && <p>{note}</p>}
       <Button onPress={open} isDisabled={state === "opening"}>
-        {state === "opening" ? "Downloading…" : "Open in my computer's app"}
+        {state === "opening" ? "Downloading…" : "Open in default app"}
       </Button>
-      {state === "opened" && <p>It opened in your computer's app.</p>}
+      {state === "opened" && <p>Opened in this computer's default app.</p>}
       {state === "paused" && <p>{pausedText(retryAt)}</p>}
       {state === "failed" && (
-        <p>It couldn't be downloaded from Gmail. Try again later.</p>
+        <p>The file couldn't be downloaded from Gmail. Try again later.</p>
       )}
     </div>
   );
@@ -425,7 +423,7 @@ function Waiting({
 
 function pausedText(retryAt: string | null): string {
   const when = retryAt ? ` at ${clockTime(retryAt)}` : " later";
-  return `Gmail asked the app to slow down, so it's waiting before downloading anything. It will try again${when}.`;
+  return `Gmail asked the app to slow down. Downloads are paused and will resume${when}.`;
 }
 
 function capitalize(text: string): string {

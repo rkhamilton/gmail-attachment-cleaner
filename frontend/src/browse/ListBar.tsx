@@ -82,7 +82,7 @@ export function ListBar({
               className="small-button"
               onClick={() => onMark("unreviewed")}
             >
-              Take out {emails(selected)}
+              Remove {emails(selected)} from list
             </button>
           ) : (
             choices(store.filters.status).map((status) => (
@@ -156,7 +156,7 @@ export function ListBar({
 }
 
 const ACTIONS: Record<Choice, string> = {
-  unreviewed: "Not decided yet",
+  unreviewed: "Mark as undecided",
   keep: "Keep files",
   downsize: "Downsize",
   remove: "Remove files",

@@ -62,10 +62,9 @@ export function Cleaned({
       <>
         <h1>Cleaned</h1>
         <div className="empty">
-          <h2>{busy ? "Still cleaning" : "Nothing cleaned yet"}</h2>
+          <h2>{busy ? "Cleaning in progress" : "No cleaned emails"}</h2>
           <p>
-            Everything you clean is listed here, and you can undo it for 30
-            days.
+            Cleaned emails are listed here. You can undo a cleaning for 30 days.
           </p>
           <div className="empty-actions">
             <button type="button" className="primary" onClick={onChoose}>
@@ -83,14 +82,14 @@ export function Cleaned({
       <section className="card storage" aria-label="Storage">
         <p className="figure">
           {savings.in_trash > 0
-            ? `${size(savings.in_trash)} on its way back`
+            ? `${size(savings.in_trash)} will be freed`
             : savings.freed > 0
               ? `${size(savings.freed)} freed`
-              : "Nothing freed yet"}
+              : "No space freed yet"}
         </p>
         <p className="muted">
           {returning
-            ? `${returning} Or you can empty your Gmail Trash when you're ready. After that, you can't undo.`
+            ? `${returning} To free the space sooner, empty your Gmail Trash. You can't undo after that.`
             : "No originals are in Trash."}
         </p>
         <StorageBar
@@ -103,13 +102,12 @@ export function Cleaned({
       )}
       <WhereItGoes />
       <details className="trash-help">
-        <summary>
-          Seeing a deleted message in Gmail, or need the space sooner?
-        </summary>
+        <summary>Deleted messages in Gmail, and freeing space sooner</summary>
         <p>
-          Gmail may say a conversation has a deleted message. That's the
-          original in Trash. To get it back, use Undo here. Moving it out of
-          Trash yourself leaves you with both.
+          Gmail may show that a conversation has a deleted message. This is the
+          original email in Trash. To restore it, use Undo on this page. If you
+          move it out of Trash in Gmail instead, you will have both the original
+          and the cleaned copy.
         </p>
         <p>
           To free the space now,{" "}
@@ -121,16 +119,15 @@ export function Cleaned({
           >
             empty Trash in Gmail
           </a>
-          . That deletes everything in Trash for good, and you can't undo after
-          that.
+          . This permanently deletes everything in Trash, and you will no longer
+          be able to undo.
         </p>
       </details>
 
-      <h2>What you've cleaned</h2>
+      <h2>History</h2>
       {failed && (
         <p className="problem" role="alert">
-          The undo couldn't be started. The originals may have left Trash
-          already.
+          Undo couldn't be started. The originals may no longer be in Trash.
         </p>
       )}
       <ul className="card runs">
@@ -151,7 +148,7 @@ export function Cleaned({
                 <p className="small">
                   {emails(run.cleaned)}
                   {run.seconds != null && `, took ${took(run.seconds)}`}
-                  {run.kept > 0 && `. ${count(run.kept)} left as they were`}
+                  {run.kept > 0 && `. ${count(run.kept)} not changed`}
                   {run.failed > 0 && (
                     <>
                       .{" "}
@@ -201,14 +198,14 @@ export function Cleaned({
         <Modal>
           <Dialog role="alertdialog">
             <Heading slot="title">
-              Put back {emails(undoing?.can_undo ?? 0)}?
+              Restore {emails(undoing?.can_undo ?? 0)}?
             </Heading>
             <p>
-              The originals come out of Trash with their files, and the cleaned
-              copies go to Trash instead.{" "}
+              The original emails will be moved out of Trash with their files,
+              and the cleaned copies will be moved to Trash.{" "}
               {undoing && undoing.can_undo < undoing.in_trash
-                ? `The other ${count(undoing.in_trash - undoing.can_undo)} were cleaned again later. Undo the later clean first to put those back.`
-                : `The ${size(undoing?.waiting ?? 0)} stays in use.`}
+                ? `The other ${count(undoing.in_trash - undoing.can_undo)} were cleaned again later. To restore those, undo the later cleaning first.`
+                : `The ${size(undoing?.waiting ?? 0)} will not be freed.`}
             </p>
             <div className="dialog-actions">
               <Button onPress={() => setUndoing(null)}>Cancel</Button>
@@ -219,7 +216,7 @@ export function Cleaned({
                   setUndoing(null);
                 }}
               >
-                Put back {emails(undoing?.can_undo ?? 0)}
+                Restore {emails(undoing?.can_undo ?? 0)}
               </Button>
             </div>
           </Dialog>
@@ -247,7 +244,7 @@ function StorageBar({
     },
     {
       key: "email",
-      name: "Files still in your email",
+      name: "Attachments in your email",
       bytes: stillInEmail,
       none: "None",
     },
@@ -344,10 +341,9 @@ function RunEmails({
               </p>
               {email.reason === "check" && email.state !== "failed" && (
                 <p className="problem">
-                  The original was deleted in Gmail before the app had checked
-                  this copy, so the copy may be incomplete.
-                  {email.state === "cleaned" &&
-                    " Undo brings the original back."}
+                  The original was deleted in Gmail before the app checked the
+                  cleaned copy, so the copy may be incomplete.
+                  {email.state === "cleaned" && " Undo restores the original."}
                 </p>
               )}
             </div>
@@ -378,7 +374,7 @@ function RunEmails({
             ) : (
               <span className="run-email-state small">
                 {email.state === "cleaned"
-                  ? "Cleaned again later. Undo that first"
+                  ? "Cleaned again later. Undo that cleaning first."
                   : EMAIL_STATES[email.state]}
               </span>
             )}
@@ -400,19 +396,19 @@ function RunEmails({
 
 const EMAIL_STATES: Partial<Record<PastEmail["state"], string>> = {
   failed: "Couldn't be cleaned",
-  kept: "Left as it was",
+  kept: "Not changed",
   freed: "Freed",
-  undone: "Put back",
-  restored: "Put back in Gmail",
+  undone: "Restored",
+  restored: "Restored in Gmail",
 };
 
-/** "Removed trip.pdf (2 MB)" or "Made smaller: dog.jpg (2.4 MB to 310 KB)" */
+/** "Removed: trip.pdf (2 MB)" or "Downsized: dog.jpg (2.4 MB to 310 KB)" */
 function whatChanged(email: PastEmail): string {
   const files = email.files.map(
     (f) =>
       `${f.name || "unnamed file"} (${size(f.size)}${f.new_size == null ? "" : ` to ${size(f.new_size)}`})`,
   );
-  return `${email.action === "downsize" ? "Made smaller:" : "Removed"} ${files.join(", ")}`;
+  return `${email.action === "downsize" ? "Downsized:" : "Removed:"} ${files.join(", ")}`;
 }
 
 function SavedFiles({ options, folder }: { options: Options; folder: string }) {
@@ -457,9 +453,9 @@ function RunState({ run }: { run: PastRun }) {
     );
   const [name, look] =
     run.cleaned === 0
-      ? ["Nothing changed", ""]
+      ? ["No changes", ""]
       : run.undone === run.cleaned
-        ? ["Put back", ""]
+        ? ["Restored", ""]
         : ["Freed", "pill-good"];
   return (
     <span className="run-state">

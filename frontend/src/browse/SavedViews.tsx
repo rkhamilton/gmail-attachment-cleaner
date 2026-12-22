@@ -71,7 +71,7 @@ export function SavedViews({
       </ul>
       {views.length === 0 && !canSave && (
         <p className="panel-hint">
-          Choose some filters, then save them here to come back to.
+          Choose filters, then save them here to use again.
         </p>
       )}
       {canSave && (
@@ -109,7 +109,7 @@ export function SavedViews({
             {({ close }) => (
               <>
                 <Heading slot="title">Delete “{deleting?.name}”?</Heading>
-                <p>Only the saved filters are deleted. No emails change.</p>
+                <p>This deletes the saved filters. Emails are not affected.</p>
                 <div className="dialog-actions">
                   <Button onPress={close}>Cancel</Button>
                   <Button

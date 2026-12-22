@@ -17,18 +17,18 @@ export function Banner({ state }: { state: AppState }) {
   if (state.paused_until) {
     return (
       <Limit>
-        Gmail has asked the app to pause for a while. To keep your account safe,
-        pictures and message text fill in again {when(state.paused_until)}.
-        Everything already shown stays, and you can keep choosing emails.
+        Gmail asked the app to slow down. To protect your account, new pictures
+        and message text will not load until {when(state.paused_until)}. You can
+        continue choosing emails.
       </Limit>
     );
   }
   if (state.thumbnails_resume) {
     return (
       <Limit>
-        The app has downloaded a lot of pictures today. To keep your account
-        safe, new pictures show without a thumbnail until{" "}
-        {when(state.thumbnails_resume)}. You can still open them.
+        The app has reached its daily limit for thumbnails, which protects your
+        account. New thumbnails will not load until{" "}
+        {when(state.thumbnails_resume)}. You can still open the pictures.
       </Limit>
     );
   }

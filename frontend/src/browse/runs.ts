@@ -21,41 +21,40 @@ export function takes(queue: Queue): string {
 /** "86 of 206. About 3 minutes left." */
 export function progressText(run: RunProgress): string {
   const said = [`${count(run.done)} of ${count(run.total)}.`];
-  if (run.failed) said.push(`${count(run.failed)} couldn't be done.`);
-  if (run.stopping)
-    said.push("Finishing the email in progress, then stopping.");
+  if (run.failed) said.push(`${count(run.failed)} failed.`);
+  if (run.stopping) said.push("Finishing the current email, then stopping.");
   else if (run.phase === "paused" && run.retry_at)
     said.push(
-      `Google has asked the app to slow down. To keep your account safe, it carries on by itself ${when(run.retry_at)}.`,
+      `Google asked the app to slow down. To protect your account, the app will resume automatically ${when(run.retry_at)}.`,
     );
   else if (
     (run.phase === "daily_limit" || run.phase === "hour_limit") &&
     run.retry_at
   )
     said.push(
-      `The app has moved as much to and from Gmail as it allows itself in ${run.phase === "daily_limit" ? "a day" : "an hour"}, to keep your account safe. It carries on by itself ${when(run.retry_at)}.`,
+      `The app has reached its ${run.phase === "daily_limit" ? "daily" : "hourly"} transfer limit, which protects your account. It will resume automatically ${when(run.retry_at)}.`,
     );
   else if (run.phase === "offline")
-    said.push("Gmail can't be reached. The app keeps trying.");
+    said.push("Can't connect to Gmail. Retrying automatically.");
   else {
     if (run.making_video)
-      said.push("Making a video smaller, which can take a few minutes.");
+      said.push("Downsizing a video. This can take a few minutes.");
     if (run.seconds_left != null) said.push(timeLeft(run.seconds_left));
   }
   return said.join(" ");
 }
 
-/** "Cleaning emails", or what it is waiting for. */
+/** "Cleaning emails", or that it has paused. */
 export function progressTitle(run: RunProgress): string {
   if (run.stopping) return "Stopping…";
   if (run.phase !== "working")
-    return run.kind === "clean" ? "Cleaning is waiting" : "Undo is waiting";
-  return run.kind === "clean" ? "Cleaning emails" : "Putting emails back";
+    return run.kind === "clean" ? "Cleaning paused" : "Undo paused";
+  return run.kind === "clean" ? "Cleaning emails" : "Restoring emails";
 }
 
-/** "600 emails carry on tomorrow at 9:14 am, if the app is open." */
+/** "Cleaning will resume tomorrow at 9:14 am if the app is open. 600 emails remaining." */
 export function carryOnText({ at, emails: n }: CarryOn): string {
-  return `${emails(n)} ${n === 1 ? "carries" : "carry"} on ${when(at)}, if the app is open.`;
+  return `Cleaning will resume ${when(at)} if the app is open. ${emails(n)} remaining.`;
 }
 
 export interface Ending {
@@ -64,20 +63,21 @@ export interface Ending {
   warn: boolean; // something needs looking at
 }
 
-/** How the latest run or undo ended, and what carries on from it. */
+/** How the latest run or undo ended, and what resumes later. */
 export function ending(run: RunEnded, carryOn: CarryOn | null): Ending {
   return run.kind === "undo" ? undoEnding(run) : cleanEnding(run, carryOn);
 }
 
+const NO_FOLDER =
+  "The folder for saved files can't be found. If it's on an external drive, connect the drive, or choose another folder.";
 const EARLY: Partial<Record<RunEnded["ended"], string>> = {
-  problem: "Cleaning stopped early because of a problem.",
-  interrupted: "Cleaning stopped early because the app was closed.",
+  problem: "Cleaning stopped because of an unexpected error.",
+  interrupted: "Cleaning stopped because the app was closed.",
   disk_full:
-    "Cleaning stopped because this computer has no space left for the files. Free some up, or choose another folder.",
+    "Cleaning stopped because this computer doesn't have enough space for the files. Free up space, or choose another folder.",
   no_room:
-    "Cleaning stopped because this computer has no space left for the emails it has to download. Free some up, then clean again.",
-  folder_gone:
-    "Cleaning stopped because the folder for saved files isn't there. If it's on another drive, connect it, or choose another folder.",
+    "Cleaning stopped because this computer doesn't have enough space to download the emails. Free up space, then clean again.",
+  folder_gone: `Cleaning stopped. ${NO_FOLDER}`,
 };
 
 function cleanEnding(
@@ -88,7 +88,9 @@ function cleanEnding(
   const said: string[] = early ? [early] : [];
   if (failed) {
     said.push(
-      `${failed === 1 ? "It's" : "They're"} unchanged in Gmail.`,
+      failed === 1
+        ? "The email was not changed in Gmail."
+        : "These emails were not changed in Gmail.",
       ...(done
         ? [`The other ${count(done)} ${done === 1 ? "was" : "were"} cleaned.`]
         : []),
@@ -96,23 +98,23 @@ function cleanEnding(
   }
   if (run.small)
     said.push(
-      `${emails(run.small)} stayed as ${run.small === 1 ? "it was" : "they were"}, because downsizing would hardly make ${run.small === 1 ? "it" : "them"} smaller.`,
+      `${emails(run.small)} ${run.small === 1 ? "was" : "were"} not changed because downsizing would save too little space.`,
     );
   if (run.unshrinkable)
     said.push(
-      `${emails(run.unshrinkable)} stayed as ${run.unshrinkable === 1 ? "it was, because its" : "they were, because their"} pictures or videos couldn't be made smaller.`,
+      `${emails(run.unshrinkable)} ${run.unshrinkable === 1 ? "was not changed because its" : "were not changed because their"} pictures or videos can't be downsized.`,
     );
   if (ended === "daily_limit" && carryOn) said.push(carryOnText(carryOn));
   else if (left)
     said.push(
-      `${emails(left)} ${left === 1 ? "is" : "are"} still in Ready to clean.`,
+      `${emails(left)} ${left === 1 ? "remains" : "remain"} in Ready to clean.`,
     );
-  if (done) said.push(comesBack(run.size, run.freed_by ?? null));
+  if (done) said.push(willBeFreed(run.size, run.freed_by ?? null));
   const title = failed
     ? `${emails(failed)} couldn't be cleaned`
     : done
       ? `${emails(done)} cleaned`
-      : "Nothing was cleaned";
+      : "No emails were cleaned";
   return {
     title,
     text: said.join(" "),
@@ -123,27 +125,34 @@ function cleanEnding(
 function undoEnding({ ended, done, failed, left, skipped }: RunEnded): Ending {
   const said: string[] = [];
   if (ended === "problem")
-    said.push("Undo stopped early because of a problem.");
+    said.push("Undo stopped because of an unexpected error.");
   if (failed) {
     if (done)
       said.push(
-        `The other ${count(done)} ${done === 1 ? "has" : "have"} files again.`,
+        `The other ${count(done)} ${done === 1 ? "was" : "were"} restored.`,
       );
     said.push(
-      `Cleaned shows where ${failed === 1 ? "it is" : "they are"} now. An email that is snoozed or muted in Gmail can be put back once it no longer is.`,
+      "See the Cleaned page for details. If an email is snoozed or muted in Gmail, unsnooze or unmute it, then try again.",
     );
   } else if (done)
-    said.push(`${done === 1 ? "It has its" : "They have their"} files again.`);
+    said.push(
+      done === 1
+        ? "The original email is back in Gmail with its files."
+        : "The original emails are back in Gmail with their files.",
+    );
   if (skipped)
     said.push(
-      `${emails(skipped)} ${skipped === 1 ? "was" : "were"} cleaned again later. Undo the later clean first.`,
+      `${emails(skipped)} ${skipped === 1 ? "was" : "were"} cleaned again later. Undo the later cleaning first.`,
     );
-  if (left) said.push(`${emails(left)} ${left === 1 ? "was" : "were"} left.`);
+  if (left)
+    said.push(
+      `${emails(left)} ${left === 1 ? "was" : "were"} not restored because the undo was stopped.`,
+    );
   const title = failed
-    ? `${emails(failed)} couldn't be put back`
+    ? `${emails(failed)} couldn't be restored`
     : done
-      ? `${emails(done)} put back`
-      : "Nothing was put back";
+      ? `${emails(done)} restored`
+      : "No emails were restored";
   return {
     title,
     text: said.join(" "),
@@ -151,16 +160,16 @@ function undoEnding({ ended, done, failed, left, skipped }: RunEnded): Ending {
   };
 }
 
-function comesBack(bytes: number, by: string | null): string {
-  return `${size(bytes)} comes back${by ? ` by ${day(by)},` : ""} when Gmail deletes the originals from Trash.`;
+function willBeFreed(bytes: number, by: string | null): string {
+  return `${size(bytes)} will be freed${by ? ` by ${day(by)},` : ""} when Gmail permanently deletes the originals from Trash.`;
 }
 
 /** Why files can't be saved, if that's what a request failed on. */
 export function diskProblem(error: unknown): string | null {
   if (!(error instanceof RequestFailed) || error.status !== 507) return null;
   return error.detail === "disk_full"
-    ? "This computer doesn't have enough space for the files. Free some up, or choose another folder."
-    : "The folder for saved files isn't there. If it's on another drive, connect it, or choose another folder.";
+    ? "This computer doesn't have enough space for the files. Free up space, or choose another folder."
+    : NO_FOLDER;
 }
 
 /** "Took 5 minutes", if that's known. */
@@ -168,9 +177,9 @@ export function tookText(seconds: number | null | undefined): string | null {
   return seconds == null ? null : `Took ${took(seconds)}`;
 }
 
-/** "3.1 GB by Jan 8, and 5.5 GB by Jan 20, when Gmail deletes the originals." */
+/** "3.1 GB by Jan 8 and 5.5 GB by Jan 20, when Gmail permanently deletes the originals." */
 export function returnText(runs: PastRun[]): string | null {
-  const days = new Map<string, number>(); // the space that comes back on each, soonest first
+  const days = new Map<string, number>(); // the space freed on each, soonest first
   for (const run of runs
     .filter((run) => run.freed_by)
     .sort((a, b) => a.freed_by!.localeCompare(b.freed_by!))) {
@@ -181,6 +190,6 @@ export function returnText(runs: PastRun[]): string | null {
   if (all.length === 0) return null;
   const last = [...days.keys()].at(-1);
   const text =
-    all.length > 2 ? `${all[0]}, and the rest by ${last}` : all.join(", and ");
-  return `${text}, when Gmail deletes the originals.`;
+    all.length > 2 ? `${all[0]} and the rest by ${last}` : all.join(" and ");
+  return `${text}, when Gmail permanently deletes the originals.`;
 }

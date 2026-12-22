@@ -25,16 +25,17 @@ export function Setup({ state }: { state: AppState }) {
     <>
       <h1>Set up Gmail Attachment Cleaner</h1>
       <p>
-        Free up Google storage by removing the files from emails you choose. The
-        emails stay. The app runs only on this computer, and nothing in your
-        Gmail changes until you choose to.
+        Free up Google storage by removing or downsizing the attachments in
+        emails you choose. The emails are kept. The app runs only on this
+        computer, and nothing in Gmail changes until you clean the emails you
+        chose.
       </p>
       <ol className="setup-steps">
         <KeyStep done={state.key_added} />
         <SignInStep active={state.key_added} problem={state.sign_in_problem} />
         <li className="setup-step upcoming">
           <h2>Find your emails with attachments</h2>
-          <p>This starts on its own after you sign in.</p>
+          <p>This starts automatically after you sign in.</p>
         </li>
       </ol>
     </>

@@ -11,7 +11,7 @@ import {
   type Estimate,
   estimateDownsize,
 } from "../api/client";
-import { count, size } from "../format";
+import { size } from "../format";
 import { emails, VIDEO_QUALITIES, VIDEO_SIZES } from "./marks";
 
 const MEGAPIXELS = [1, 2, 4] as const;
@@ -61,8 +61,7 @@ export function DownsizeDialog({
             <>
               <Heading slot="title">Nothing to downsize</Heading>
               <p>
-                These emails have no large photos or videos that can be made
-                smaller.
+                These emails have no photos or videos that can be downsized.
               </p>
               <div className="dialog-actions">
                 <Button className="primary" onPress={onClose} autoFocus>
@@ -104,20 +103,21 @@ export function DownsizeDialog({
               )}
               {known?.untouched.map((kind) => (
                 <p key={kind}>
-                  {kind === "picture" ? "Pictures" : "Videos"} stay as they are:
-                  they're small already, or a kind the app can't make smaller.
+                  {kind === "picture" ? "Pictures" : "Videos"} will not be
+                  changed. They are already small, or in a format that can't be
+                  downsized.
                 </p>
               ))}
               <p aria-live="polite">{known && <Result estimate={known} />}</p>
               <p className="small">
                 {photos &&
-                  "Photos look the same on a phone or laptop, with less detail if you zoom in or print. Ones with a short video inside become still photos. "}
+                  "Downsized photos look the same on a phone or laptop, but have less detail when zoomed in or printed. Motion photos become still photos. "}
                 {videos &&
-                  "Each video can take a few minutes, and how much smaller it gets varies a lot. "}
+                  "Each video can take a few minutes, and the space saved varies. "}
                 {estimate !== null &&
-                  "Files that wouldn't get much smaller stay as they are."}
+                  "Files that would not be at least 20% smaller will not be changed."}
                 {others > 0 &&
-                  ` The other ${others === 1 ? "email" : emails(others)} you selected can't be made smaller, and ${others === 1 ? "stays as it is" : "stay as they are"}.`}
+                  ` The other ${others === 1 ? "email" : emails(others)} you selected can't be downsized and will not be changed.`}
               </p>
               <div className="dialog-actions">
                 <Button onPress={onClose}>Cancel</Button>
@@ -135,14 +135,17 @@ export function DownsizeDialog({
 
 function Result({ estimate }: { estimate: Estimate }) {
   if (estimate.frees === 0)
-    return <>These photos are about this small already, so nothing is freed.</>;
+    return (
+      <>
+        These photos are already about this size. Downsizing will not free
+        space.
+      </>
+    );
   return (
     <>
       {estimate.photos > 0 &&
-        `Each photo becomes about ${size(estimate.photo_size)}. `}
-      Cleaning{" "}
-      {estimate.emails === 1 ? "this email" : `these ${count(estimate.emails)}`}{" "}
-      frees <strong>about {size(estimate.frees)}</strong>.
+        `Each photo will be about ${size(estimate.photo_size)}. `}
+      Downsizing will free <strong>about {size(estimate.frees)}</strong>.
     </>
   );
 }

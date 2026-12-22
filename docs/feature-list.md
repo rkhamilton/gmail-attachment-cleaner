@@ -17,6 +17,7 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
 - Each user signs in with their own Google OAuth client, created in Google's Personal mode. A Personal mode client works only for the Google account that created it, so each connected account needs its own client. Clients and tokens are stored locally.
 - Nothing is permanently deleted without an explicit, plainly worded confirmation.
 - **Plain-language UI:** large readable text, no jargon, and safe defaults throughout (originals go to Trash).
+- **Precise, neutral wording:** standard web app text, never conversational. It says exactly what happens to what, and uses one term for each thing: a **cleaned copy** replaces the **original**, space is **freed**, a paused clean **resumes**, and an undo **restores** emails.
 
 ## Features
 
@@ -60,7 +61,7 @@ Each panel lists its values together with a message count and total size. The co
 - **Year:** a small bar chart of storage by year. Clicking a year narrows the list to that year and breaks the chart down by month. A range can be chosen by dragging across bars, or from two menus.
 - **Size of email:** over 25 MB, 10 to 25 MB, 5 to 10 MB, 1 to 5 MB, under 1 MB.
 - **Sent or received.**
-- **Your decision:** not decided yet (the default), keeping, or all.
+- **Your decision:** undecided (the default), keeping, or all.
 - **Gmail labels.**
 - **Saved views:** named filter combinations, such as "Videos over 20 MB before 2020". The current filters can be saved as a new view.
 
@@ -74,20 +75,20 @@ Each panel lists its values together with a message count and total size. The co
 
 ### 7. Decisions and Ready to clean
 - Each message has a status:
-  - **Not decided yet**
+  - **Undecided**
   - **Keep files:** leave as is and hide from the default view
   - **Remove files**
   - **Downsize**
   - **Couldn't be cleaned.** The row says why, and it can be tried again.
 - Marking a message only records a decision. Nothing changes in Gmail until the person presses Clean.
 - Statuses persist across sessions. The app also remembers the last filters, sort order and scroll position, so returning later picks up where the user left off.
-- **Ready to clean:** the message list showing only messages marked Remove files or Downsize. Above it are how many there are, the space they will free, about how long cleaning takes, whether to save the files to the computer first, and the **Clean** button. **Take out** removes a message, which leaves the list at once. A message marked Downsize shows its settings, which can be changed there.
+- **Ready to clean:** the message list showing only messages marked Remove files or Downsize. Above it are how many there are, the space they will free, about how long cleaning takes, whether to save the files to the computer first, and the **Clean** button. The **X** button removes a message from the list, so it isn't cleaned. A message marked Downsize shows its settings, which can be changed there.
 - **Downsize asks for its settings,** offering those used last, and says about how much space it frees. Each message keeps its own.
 - After each mark, a brief message says what happened and offers **Undo**. For Remove or Downsize it gives the new total in Ready to clean.
 - In Choose emails, a marked message folds to one line in its place, with its own Undo, until the filters or view change.
 - **When a whole list is marked at once,** it is replaced by what was done and what to do next: go to Ready to clean, or show all emails. Coming back to a person with nothing left to decide says what became of their emails.
 - A mark that can't apply, such as Downsize on a message with no large photos, or Remove attachments on a draft or a signed or encrypted message, leaves the message's status as it was, and the app says so.
-- Any status can be changed back to Not decided yet at any time before cleaning.
+- Any status can be changed back to Undecided at any time before cleaning.
 
 ### 8. Selection and marking
 - A checkbox on each row, shift-click to select a range, select all in the current filter, and clear selection.
@@ -108,9 +109,9 @@ For each message in Ready to clean:
    - all labels, including Inbox, Sent, Starred, Important, categories, read/unread, and user labels
 4. Check that the copy exists with the same date, thread and labels, then move the original to Trash.
 
-Before running, show a confirmation with the number of messages, the space freed, and a plain-words summary of what will happen. During the run, show progress. Stop finishes the message in progress and leaves the rest in Ready to clean, so cleaning again carries on. Messages that couldn't be cleaned are listed with the reason and can be tried again.
+Before running, show a confirmation with the number of messages, the space freed, and a plain-words summary of what will happen. During the run, show progress. Stop finishes the message in progress and leaves the rest in Ready to clean, so they can be cleaned later. Messages that couldn't be cleaned are listed with the reason and can be tried again.
 
-Removing attachments without saving them never downloads them, so it is quick and light on Google's limits. Downsizing and saving do download them, up to 1.5 GB a day. A larger clean carries on by itself the next day while the app is open.
+Removing attachments without saving them never downloads them, so it is quick and light on Google's limits. Downsizing and saving do download them, up to 1.5 GB a day. A larger clean resumes automatically the next day while the app is open.
 
 ### 10. Safety and history
 - **See the result first:** pressing the text of a message in Ready to clean shows it as it will be, with the note, without changing anything.
@@ -131,7 +132,7 @@ Removing attachments without saving them never downloads them, so it is quick an
 | K | Keep files |
 | R | Remove files |
 | D | Downsize |
-| U | Not decided yet |
+| U | Mark as undecided |
 | G | Open in Gmail |
 | / | Focus search |
 | ? | Show shortcut help |
@@ -149,8 +150,8 @@ Removing attachments without saving them never downloads them, so it is quick an
   - saved attachments, when saving is on (each account in its own `<account email>` folder)
 - **Account switcher** in the header: shows the current account and can switch to another account or add one. Adding an account includes the steps for creating that account's own OAuth client. Data for one account is never shown while another is selected.
 - **Cleaned page** for the current account:
-  - **Where the storage is:** freed (counting only originals that have been permanently deleted), waiting in Trash, and still in the email. It leads with what is on its way back, and when.
-  - **Each time emails were cleaned:** date, number of messages, how long it took, space, and until when it can be undone, or that it is freed or put back. Each opens to its emails, with what was removed or why it failed, and where the attachments were saved, if they were.
+  - **Where the storage is:** freed (counting only originals that have been permanently deleted), waiting in Trash, and still in the email. It leads with how much will be freed, and when.
+  - **Each time emails were cleaned:** date, number of messages, how long it took, space, and until when it can be undone, or that it is freed or restored. Each opens to its emails, with what was removed or why it failed, and where the attachments were saved, if they were.
   - **Permanently delete originals now:** requires its own confirmation, saying that this can't be undone.
 - When Gmail empties Trash on its own after 30 days, the app detects this on the next scan and marks those runs as Freed.
 - Totals are calculated from the per-message log, so they stay correct across sessions and app updates.

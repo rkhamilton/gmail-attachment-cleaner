@@ -28,7 +28,7 @@ export function CleaningOptions({
     request.catch((error: unknown) =>
       setFailed(
         diskProblem(error) ??
-          "That couldn't be done. Check that the app is still running, then try again.",
+          "The setting couldn't be changed. Check that the app is still running, then try again.",
       ),
     );
   };
@@ -43,12 +43,12 @@ export function CleaningOptions({
       {queue.days > 1 ? (
         <p className="small">
           {downloads && `${size(queue.download)} to download. `}
-          This takes about {count(queue.days)} days, because the app downloads
-          up to {PER_DAY} a day, so that Google doesn't limit your account.
+          Cleaning takes about {count(queue.days)} days, because the app
+          downloads up to {PER_DAY} a day to stay within Google's limits.
           {options.save && (
             <>
               {" "}
-              If you only want a backup,{" "}
+              To back up all your email instead, use{" "}
               <a
                 className="link"
                 href="https://takeout.google.com/"
@@ -56,9 +56,8 @@ export function CleaningOptions({
                 rel="noopener noreferrer"
               >
                 Google Takeout
-              </a>{" "}
-              can give you all your email, in one big file that needs a mail
-              program to open.
+              </a>
+              . It creates one large file that you need a mail program to open.
             </>
           )}
         </p>
@@ -99,9 +98,9 @@ function SaveFirst({
       {options.save ? (
         <>
           <p className="small">
-            They go in <Folder options={options} folder={folder} />, in a folder
-            for each sender. Each file's name starts with its email's date, for
-            example: Mom › 2019-03-14 dog.jpg
+            Files are saved to <Folder options={options} folder={folder} />, in
+            a folder for each sender. File names start with the email's date.
+            Example: Mom › 2019-03-14 dog.jpg
           </p>
           <div className="option-actions">
             <button
@@ -130,7 +129,7 @@ function SaveFirst({
           </div>
         </>
       ) : (
-        <p>Without this, they're gone for good once Gmail empties the Trash.</p>
+        <p>Files that are not saved are permanently deleted after 30 days.</p>
       )}
     </div>
   );

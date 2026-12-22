@@ -33,7 +33,7 @@ export function rowLayout(
   view: View,
 ): RowLayout {
   // The columns other than the files: the checkbox, words, size and buttons, with their gaps.
-  const others = view === "queue" ? 752 : 780;
+  const others = view === "queue" ? 708 : 780;
   const beside = size === "small" && width - others >= 280;
   return { size, beside, room: beside ? width - others : width - 78 };
 }

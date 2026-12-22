@@ -15,8 +15,7 @@ export function Scanning({ progress }: { progress: ScanProgress | null }) {
         )}
       </div>
       <p className="muted">
-        If the app is closed, it carries on from where it stopped the next time
-        you open it.
+        If you close the app, the check resumes the next time you open it.
       </p>
     </>
   );

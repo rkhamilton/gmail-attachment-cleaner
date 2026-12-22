@@ -55,13 +55,13 @@ The app's setup page walks you through this:
 
 1. **Add your Google key:** click **Choose file** and pick the file you downloaded in part 1. Its name starts with `client_secret`.
 2. **Sign in to Google:** click **Sign in with Google** and sign in with the Gmail account you want to clean up. Google asks to let the app read, change and delete your email. Allow all of it: the app needs this to clean up attachments, and it changes nothing until you choose to.
-3. The app then finds your emails with attachments. This takes a few minutes for a large mailbox. If the app is closed partway, it carries on next time.
+3. The app then finds your emails with attachments. This takes a few minutes for a large mailbox. If you close the app before it finishes, it resumes the next time you open it.
 
 If Google signs the app out later, the app shows a **Sign in again** button. Nothing is lost.
 
 ## Google's limits
 
-Google limits how much email any app can download or upload in a day, and slows down or briefly locks an account that goes over. The published numbers are on Google's [Gmail bandwidth limits](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits) page, which is written for paid Workspace accounts; we haven't found any for personal ones. The app stays well below them, and waits if Google asks it to. Removing attachments doesn't download them, so it uses very little. Making photos and videos smaller, or saving files to your computer first, does download them. The app downloads up to 1.5 GB a day for this, and carries on the next day if there is more. If you want a copy of all your email, [Google Takeout](https://takeout.google.com/) is a better way.
+Google limits how much email any app can download or upload in a day, and slows down or briefly locks an account that goes over. The published numbers are on Google's [Gmail bandwidth limits](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits) page, which is written for paid Workspace accounts; we haven't found any for personal ones. The app stays well below them, and waits if Google asks it to. Removing attachments doesn't download them, so it uses very little. Making photos and videos smaller, or saving files to your computer first, does download them. The app downloads up to 1.5 GB a day for this, and resumes the next day if there is more. If you want a copy of all your email, [Google Takeout](https://takeout.google.com/) is a better way.
 
 ## Making photos and videos smaller
 

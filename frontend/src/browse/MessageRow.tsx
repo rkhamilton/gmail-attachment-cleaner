@@ -16,7 +16,7 @@ import {
 } from "./display";
 import type { EmailListStore } from "./list";
 import { MarkButtons } from "./MarkButtons";
-import { PROBLEMS, STATUS_NAMES, shrinkText } from "./marks";
+import { PROBLEMS, STATUS_NAMES } from "./marks";
 import { MoreTile, Tile } from "./Tile";
 import { isTyping } from "./useShortcuts";
 
@@ -135,18 +135,15 @@ function Folded({
   onMark: (status: Choice) => void;
 }) {
   const running = row.cannot === "running";
+  const next = cleaning ? "in the next cleaning" : "when you clean";
   const said = running
     ? "Being cleaned now."
     : {
-        remove: cleaning
-          ? "Files will be removed next time you clean."
-          : "Files will be removed when you clean.",
-        downsize: cleaning
-          ? `Its ${shrinkText(row)} will be made smaller next time you clean.`
-          : `Its ${shrinkText(row)} will be made smaller when you clean.`,
-        keep: "Keeping the files.",
+        remove: `Files will be removed ${next}.`,
+        downsize: `Files will be downsized ${next}.`,
+        keep: "Files will be kept.",
         failed: "Couldn't be cleaned.",
-        unreviewed: "Not decided yet.",
+        unreviewed: "Undecided.",
       }[row.status];
   return (
     <>
@@ -210,7 +207,7 @@ function Whole({
             problem
               ? {
                   state: "failed",
-                  why: `This email can't be cleaned. ${PROBLEMS[problem]}`,
+                  why: `Can't be cleaned. ${PROBLEMS[problem]}`,
                 }
               : { state: "shown", text: text ?? "" },
           ),
@@ -263,7 +260,7 @@ function Whole({
             aria-expanded={open}
             aria-label={
               asResult
-                ? `See “${subject}” as it will be`
+                ? `View “${subject}” as it will be after cleaning`
                 : `Read “${subject}” from ${who}`
             }
             onClick={toggle}
@@ -348,17 +345,15 @@ function Whole({
       {open && (
         <div className="row-whole" aria-live="polite">
           {asResult && whole.state !== "failed" && (
-            <p className="small">
-              What the email will look like after it's cleaned
-            </p>
+            <p className="small">The email after cleaning</p>
           )}
           {whole.state === "loading" && (
-            <p className="muted">Getting the message from Gmail…</p>
+            <p className="muted">Loading the message from Gmail…</p>
           )}
           {whole.state === "failed" && (
             <p className="problem">
               {whole.why ??
-                "The message couldn't be fetched from Gmail. Try again later."}
+                "The message couldn't be loaded from Gmail. Try again later."}
             </p>
           )}
           {whole.state === "shown" && (

@@ -1,6 +1,6 @@
 import { Icon } from "../components/Icon";
 
-/** Where a cleaned email and its original are, said the same way everywhere it matters. */
+/** What cleaning does with an email: the copy and the original, said the same way everywhere it matters. */
 export function WhereItGoes() {
   return (
     <div className="where">
@@ -9,10 +9,11 @@ export function WhereItGoes() {
           <Icon name="email" size={20} />
         </span>
         <div>
-          <strong>The email stays in its conversation</strong>
+          <strong>A cleaned copy replaces the original email</strong>
           <p>
-            Same text, date and people. A short note lists the files that were
-            removed or made smaller.
+            The copy has the same text, date, people and labels, and is in the
+            same conversation. A short note in it lists the files that were
+            removed or downsized.
           </p>
         </div>
       </div>
@@ -21,10 +22,10 @@ export function WhereItGoes() {
           <Icon name="trash" size={20} />
         </span>
         <div>
-          <strong>The original goes to Gmail's Trash</strong>
+          <strong>The original email moves to Gmail's Trash</strong>
           <p>
-            It still has its files, in case you undo. Gmail deletes it after 30
-            days, and the space comes back.
+            The original still has its files. Gmail permanently deletes it after
+            30 days, freeing the space in your account.
           </p>
         </div>
       </div>

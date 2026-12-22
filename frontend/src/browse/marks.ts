@@ -10,36 +10,37 @@ import type {
 import { count, size } from "../format";
 
 export const STATUS_NAMES: Record<Status, string> = {
-  unreviewed: "Not decided yet",
+  unreviewed: "Undecided",
   keep: "Keep files",
   remove: "Remove files",
   downsize: "Downsize",
   failed: "Couldn't be cleaned",
 };
 
-/** Why the app couldn't clean an email, or left it as it was. */
+/** Why the app couldn't clean an email, or didn't change it. */
 export const PROBLEMS: Record<Reason, string> = {
-  signed: "It's signed or encrypted, and changing it would break that.",
-  draft: "It's a draft. Finish or delete it in Gmail.",
+  signed:
+    "This email is signed or encrypted. Changing it would make it invalid.",
+  draft: "This email is a draft. Finish or delete it in Gmail.",
   snoozed:
-    "It's snoozed or muted in Gmail, and cleaning it would undo that. Unsnooze or unmute it there first.",
-  nothing: "It has no attachments to remove.",
-  changed: "It isn't as it was when the app last checked your email.",
-  date: "Its date doesn't match when Gmail says it arrived, so the cleaned copy would end up in the wrong place.",
-  unreadable: "Gmail didn't return its text.",
-  refused: "Gmail wouldn't accept the change.",
-  check: "The cleaned copy didn't match the original, so it was thrown away.",
+    "This email is snoozed or muted in Gmail. Unsnooze or unmute it, then try again.",
+  nothing: "This email has no attachments to remove.",
+  changed: "This email has changed in Gmail since the app last checked it.",
+  date: "This email's date doesn't match the date Gmail received it, so the cleaned copy would appear in the wrong place.",
+  unreadable: "Gmail didn't return the text of this email.",
+  refused: "Gmail didn't accept the change.",
+  check:
+    "The cleaned copy didn't match the original, so the copy was discarded.",
   deleted:
-    "It, or its cleaned copy, was deleted in Gmail before the app had finished.",
-  unexpected: "Something went wrong in the app.",
-  small: "Downsizing would hardly make it smaller.",
-  unshrinkable: "Its pictures or videos couldn't be made smaller.",
+    "The original or the cleaned copy was deleted in Gmail before cleaning finished.",
+  unexpected: "An unexpected error occurred.",
+  small: "Downsizing would save too little space.",
+  unshrinkable: "The pictures or videos can't be downsized.",
 };
 
 const CANNOT = {
-  draft: "A draft's files can't be changed. Finish or delete it in Gmail.",
-  signed:
-    "This email is signed or encrypted, and changing its files would break that.",
+  draft: PROBLEMS.draft,
+  signed: PROBLEMS.signed,
   running: "This email is being cleaned now.",
 };
 
@@ -52,7 +53,7 @@ export function whyNot(row: Row, status: Status): string | null {
     return null;
   return row.cannot
     ? CANNOT[row.cannot]
-    : "This email has no large photos or videos that can be made smaller.";
+    : "This email has no photos or videos that can be downsized.";
 }
 
 export function emails(n: number): string {
@@ -98,45 +99,34 @@ export function markedText(
 ): string {
   const { marked, queue } = result;
   const said: string[] = [];
+  const total = `Total: ${emails(queued(queue))}, ${size(queue.frees)}.`;
   if (marked === 0 || (where.ready && result.undo == null))
-    said.push("Nothing changed.");
+    said.push("No changes were made.");
   else if (where.ready && status === "unreviewed")
     said.push(
-      marked === 1
-        ? "Taken out. The files stay."
-        : `${emails(marked)} taken out. The files stay.`,
+      `${emails(marked)} removed from the list. ${marked === 1 ? "It" : "They"} will not be cleaned.`,
     );
   else if (where.ready && (status === "remove" || status === "downsize"))
-    said.push(
-      `${emails(marked)} changed. Ready to clean now has ${emails(queued(queue))}, ${size(queue.frees)}.`,
-    );
+    said.push(`${emails(marked)} changed. ${total}`);
   else if (where.cleaning && (status === "remove" || status === "downsize"))
-    said.push(
-      `${emails(marked)} marked for next time${marked === queued(queue) ? "" : `, now ${emails(queued(queue))}`}, ${size(queue.frees)}.`,
-    );
+    said.push(`${emails(marked)} added to the next cleaning. ${total}`);
   else if (status === "remove" || status === "downsize")
-    said.push(
-      `${emails(marked)} added to Ready to clean, now ${emails(queued(queue))}, ${size(queue.frees)}.`,
-    );
+    said.push(`${emails(marked)} added to Ready to clean. ${total}`);
   else if (status === "keep")
     said.push(
-      marked === 1
-        ? "Keeping the files."
-        : `Keeping the files in ${emails(marked)}.`,
+      `${emails(marked)} will keep ${marked === 1 ? "its" : "their"} files.`,
     );
-  else
-    said.push(
-      marked === 1
-        ? "Not decided yet. The files stay."
-        : `${emails(marked)} not decided yet. The files stay.`,
-    );
+  else said.push(`${emails(marked)} marked as undecided.`);
   const skipped = (n: number, why: string) => {
     if (n)
       said.push(
-        `${count(n)} ${n === 1 ? why.replace("have", "has").replace("are", "is") : why} and ${n === 1 ? "was" : "were"} left as ${n === 1 ? "it was" : "they were"}.`,
+        `${count(n)} ${n === 1 ? why.replace("have", "has").replace("are", "is") : why} and ${n === 1 ? "was" : "were"} not changed.`,
       );
   };
-  skipped(result.nothing_to_downsize, "have no large photos or videos");
+  skipped(
+    result.nothing_to_downsize,
+    "have no photos or videos that can be downsized",
+  );
   skipped(result.drafts, "are in Drafts");
   skipped(result.signed, "are signed or encrypted");
   skipped(result.running, "are being cleaned now");

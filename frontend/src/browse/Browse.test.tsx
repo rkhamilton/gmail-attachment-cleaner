@@ -679,10 +679,10 @@ describe("preview", () => {
     await open();
     await user.click(screen.getByRole("button", { name: /report.pdf/ }));
     await user.click(
-      await screen.findByRole("button", { name: "Open in my computer's app" }),
+      await screen.findByRole("button", { name: "Open in default app" }),
     );
     expect(
-      await screen.findByText("It opened in your computer's app."),
+      await screen.findByText("Opened in this computer's default app."),
     ).toBeVisible();
     expect(
       server.asked.some(
@@ -739,7 +739,9 @@ describe("checking for new emails", () => {
     retry.setHours(23, 15, 0, 0);
     await open({ paused_until: retry.toISOString() });
     expect(
-      screen.getByText(/pause.*fill in again/).closest("[role=status]"),
+      screen
+        .getByText(/^Gmail asked the app to slow down/)
+        .closest("[role=status]"),
     ).toHaveTextContent(/today at 11:15/);
     expect(screen.queryByRole("button", { name: /Check|Try/ })).toBeNull();
   });
@@ -764,7 +766,8 @@ const check = (n: number) =>
 const button = (name: string) => screen.getByRole("button", { name });
 const keep = (n: number) => button(`Keep the files in “Subject ${n}”`);
 const remove = (n: number) => button(`Remove the files from “Subject ${n}”`);
-const takeOut = (n: number) => button(`Take out “Subject ${n}”`);
+const removeFromList = (n: number) =>
+  button(`Remove “Subject ${n}” from the list`);
 const goTo = (page: RegExp) =>
   user.click(
     within(screen.getByRole("navigation")).getByRole("button", { name: page }),
@@ -782,7 +785,9 @@ describe("marking", () => {
     await open();
     await user.click(keep(2));
     expect(
-      await screen.findByText("Keeping the files.", { selector: ".notice" }),
+      await screen.findByText("1 email will keep its files.", {
+        selector: ".notice",
+      }),
     ).toBeVisible();
     expect(server.marks()).toEqual([{ ids: ["m2"], status: "keep" }]);
     await waitFor(() => expect(article(2)).toHaveClass("folded"));
@@ -808,7 +813,7 @@ describe("marking", () => {
     await user.click(remove(1));
     expect(
       await screen.findByText(
-        "1 email added to Ready to clean, now 1 email, 1 MB.",
+        "1 email added to Ready to clean. Total: 1 email, 1 MB.",
       ),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "View" })).toBeVisible();
@@ -833,7 +838,7 @@ describe("marking", () => {
     await user.click(button("Remove files from 3 emails"));
     expect(
       await screen.findByText(
-        /^2 emails added to Ready to clean.*1 is signed or encrypted and was left as it was\./,
+        /^2 emails added to Ready to clean.*1 is signed or encrypted and was not changed\./,
       ),
     ).toBeVisible();
     expect(article(1)).toBeVisible(); // still here to be decided on
@@ -913,7 +918,9 @@ describe("deciding on a whole list", () => {
     await user.click(selectAll());
     await user.click(button("Remove files from 2 emails"));
     expect(
-      await screen.findByRole("heading", { name: "2 emails ready to clean" }),
+      await screen.findByRole("heading", {
+        name: "2 emails added to Ready to clean",
+      }),
     ).toBeVisible();
     expect(screen.queryByRole("article")).toBeNull();
     send({});
@@ -927,7 +934,7 @@ describe("deciding on a whole list", () => {
     await user.click(selectAll());
     await user.click(button("Keep files"));
     await screen.findByRole("heading", {
-      name: "Keeping the files in 3 emails",
+      name: "3 emails will keep their files",
     });
     await user.click(button("Undo"));
     expect(await screen.findByText("Subject 1")).toBeVisible();
@@ -946,11 +953,11 @@ describe("deciding on a whole list", () => {
     await goTo(/Choose emails/);
     expect(
       await screen.findByRole("heading", {
-        name: "You've gone through everything from Sender 2",
+        name: "No more emails from Sender 2 to review",
       }),
     ).toBeVisible();
     expect(
-      await screen.findByText("4 emails cleaned, 1 keeping their files."),
+      await screen.findByText("4 emails cleaned, 1 with files kept."),
     ).toBeVisible();
     await user.click(button("Show all 2 emails"));
     expect(await screen.findByText("Subject 1")).toBeVisible();
@@ -960,12 +967,12 @@ describe("deciding on a whole list", () => {
 describe("the first tip", () => {
   it("stays hidden once it's dismissed", async () => {
     await open();
-    expect(screen.getByText(/^Your emails stay/)).toBeVisible();
+    expect(screen.getByText(/^Your emails are kept/)).toBeVisible();
     await user.click(button("Hide this tip"));
-    expect(screen.queryByText(/^Your emails stay/)).toBeNull();
+    expect(screen.queryByText(/^Your emails are kept/)).toBeNull();
     cleanup();
     await open();
-    expect(screen.queryByText(/^Your emails stay/)).toBeNull();
+    expect(screen.queryByText(/^Your emails are kept/)).toBeNull();
   });
 });
 
@@ -975,7 +982,9 @@ describe("messages after a mark", () => {
     server.rows[1].cannot = "draft";
     await open();
     await user.click(keep(1));
-    await screen.findByText("Keeping the files.", { selector: ".notice" });
+    await screen.findByText("1 email will keep its files.", {
+      selector: ".notice",
+    });
     await user.click(remove(2));
     await user.click(
       screen.getByRole("button", { name: "Undo the last choice" }),
@@ -989,7 +998,7 @@ describe("messages after a mark", () => {
     const dialog = await screen.findByRole("dialog");
     await user.keyboard("k");
     expect(
-      await within(dialog).findByText("Keeping the files.", {
+      await within(dialog).findByText("1 email will keep its files.", {
         selector: ".notice",
       }),
     ).toBeVisible();
@@ -999,11 +1008,13 @@ describe("messages after a mark", () => {
   it("say when a mark can no longer be undone", async () => {
     await open();
     await user.click(keep(1));
-    await screen.findByText("Keeping the files.", { selector: ".notice" });
+    await screen.findByText("1 email will keep its files.", {
+      selector: ".notice",
+    });
     fetchMock.mockResolvedValue(new Response("{}", { status: 410 }));
     await user.click(screen.getByRole("button", { name: "Undo" }));
     expect(
-      await screen.findByText("That can't be undone any more."),
+      await screen.findByText("This choice can no longer be undone."),
     ).toBeVisible();
   });
 });
@@ -1034,7 +1045,7 @@ describe("conversations", () => {
 });
 
 describe("Ready to clean", () => {
-  it("shows only what is ready, without filters, and drops one taken out at once", async () => {
+  it("shows only what is ready, without filters, and drops one removed from it at once", async () => {
     server.rows = plainRows(3);
     server.rows[0].status = "remove";
     server.rows[1].status = "remove";
@@ -1050,20 +1061,20 @@ describe("Ready to clean", () => {
     expect(screen.queryByRole("complementary", { name: "Filters" })).toBeNull();
     expect(server.lists().at(-1)!.view).toBe("queue");
 
-    await user.click(takeOut(1));
+    await user.click(removeFromList(1));
     await waitFor(() => expect(screen.queryByText("Subject 1")).toBeNull());
     expect(server.marks()).toEqual([{ ids: ["m1"], status: "unreviewed" }]);
     expect(screen.getByText("Subject 2")).toBeVisible();
-    expect(screen.getByText("Taken out. The files stay.")).toBeVisible();
+    expect(screen.getByText(/^1 email removed from the list/)).toBeVisible();
 
     await goTo(/Choose emails/); // the message was about the other page
-    expect(screen.queryByText("Taken out. The files stay.")).toBeNull();
+    expect(screen.queryByText(/^1 email removed from the list/)).toBeNull();
   });
 
   it("says what to do when it's empty", async () => {
     await open(server.state());
     await goTo(/Ready to clean/);
-    expect(await screen.findByText("Nothing here yet")).toBeVisible();
+    expect(await screen.findByText("No emails to clean")).toBeVisible();
   });
 
   it("counts what is ready in the header, and what is left to decide", async () => {
@@ -1149,9 +1160,7 @@ describe("keyboard", () => {
       expect(server.marks()).toEqual([{ ids: ["m1"], status: "keep" }]),
     );
     expect(
-      await within(dialog).findByText(
-        "You're keeping the files in this email.",
-      ),
+      await within(dialog).findByText("The files in this email will be kept."),
     ).toBeVisible();
     await user.click(
       within(dialog).getByRole("button", { name: "Remove both files" }),
@@ -1246,7 +1255,7 @@ describe("Downsize", () => {
     await user.keyboard("{ArrowDown}d");
     expect(await screen.findByRole("group", { name: "Videos" })).toBeVisible();
     expect(screen.queryByRole("group", { name: "Photos" })).toBeNull();
-    expect(screen.getByText(/^Pictures stay as they are/)).toBeVisible();
+    expect(screen.getByText(/^Pictures will not be changed/)).toBeVisible();
     await user.click(screen.getByRole("radio", { name: "720p" }));
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Quality" }),
@@ -1265,8 +1274,8 @@ describe("Downsize", () => {
     server.rows[0].shrinks = ["video"];
     await open();
     await user.click(screen.getByRole("checkbox", { name: /Select all/ }));
-    const bar = screen.getByText(/emails selected/).closest("div")!;
-    await user.click(within(bar).getByRole("button", { name: /^Downsize/ }));
+    const bar = screen.getByRole("region", { name: "Selection" });
+    await user.click(within(bar).getByRole("button", { name: "Downsize" }));
     expect(await screen.findByRole("group", { name: "Videos" })).toBeVisible();
     expect(screen.getByRole("group", { name: "Photos" })).toBeVisible();
   });
@@ -1275,8 +1284,8 @@ describe("Downsize", () => {
     canDownsize(server.rows[0], server.rows[1]);
     await open();
     await user.click(screen.getByRole("checkbox", { name: /Select all/ }));
-    const bar = screen.getByText(/3 emails selected/).closest("div")!;
-    await user.click(within(bar).getByRole("button", { name: /^Downsize/ }));
+    const bar = screen.getByRole("region", { name: "Selection" });
+    await user.click(within(bar).getByRole("button", { name: "Downsize" }));
     expect(
       await screen.findByRole("heading", { name: "Downsize 2 emails" }),
     ).toBeVisible();
@@ -1344,12 +1353,12 @@ describe("Downsize", () => {
   it("is offered only for emails with something to make smaller, and D says why not", async () => {
     canDownsize(server.rows[1]);
     await open();
-    expect(screen.getAllByRole("button", { name: /^Make the/ })).toHaveLength(
-      1,
-    );
+    expect(
+      screen.getAllByRole("button", { name: /^Downsize the/ }),
+    ).toHaveLength(1);
     await user.keyboard("{ArrowDown}d");
     expect(
-      screen.getByText(/no large photos or videos that can be made smaller/),
+      screen.getByText(/no photos or videos that can be downsized/),
     ).toBeVisible();
     expect(screen.queryByRole("dialog")).toBeNull();
     await user.keyboard("{ArrowDown}d");
@@ -1418,13 +1427,17 @@ describe("cleaning", () => {
 
   it("offers to save the files, then says where they go", async () => {
     await openReady({ ...notSaving, ...reviewed({ remove: 2 }) });
-    expect(screen.getByText(/they're gone for good/)).toBeVisible();
+    expect(
+      screen.getByText(/are permanently deleted after 30 days/),
+    ).toBeVisible();
     await user.click(
       screen.getByRole("checkbox", { name: /Save the files to this/ }),
     );
     expect(changes()).toEqual([{ save: true }]);
     send({ ...saving, ...reviewed({ remove: 2 }) });
-    expect(screen.queryByText(/they're gone for good/)).toBeNull();
+    expect(
+      screen.queryByText(/are permanently deleted after 30 days/),
+    ).toBeNull();
     expect(screen.getByText("Gmail Attachments")).toBeVisible();
     await user.click(button("Clean 2 emails"));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
@@ -1457,29 +1470,29 @@ describe("cleaning", () => {
     expect(await screen.findByText(/doesn't have enough space/)).toBeVisible();
   });
 
-  it("says when the rest carry on, and can call that off", async () => {
+  it("says when cleaning will resume, and can call that off", async () => {
     await open(server.state());
     const carry_on = { at: nowAnd(1), emails: 600, ask: false };
     send({
       run_ended: { ...ended, ended: "daily_limit", left: 600 },
       carry_on,
     });
-    expect(screen.getByText(/^600 emails carry on /)).toHaveTextContent(
-      "if the app is open",
+    expect(screen.getByText(/^Cleaning will resume /)).toHaveTextContent(
+      "if the app is open. 600 emails remaining.",
     );
-    await user.click(button("Don't carry on"));
+    await user.click(button("Don't resume"));
     expect(server.asked).toContainEqual(
       expect.objectContaining({ method: "DELETE", path: "/api/runs/carry-on" }),
     );
   });
 
-  it("asks before carrying on if the time passed while the app was closed", async () => {
+  it("asks before resuming if the time passed while the app was closed", async () => {
     await open(server.state());
     send({ carry_on: { at: nowAnd(-1), emails: 3, ask: true } });
     expect(
-      screen.getByRole("heading", { name: "Carry on cleaning?" }),
+      screen.getByRole("heading", { name: "Resume cleaning?" }),
     ).toBeVisible();
-    await user.click(button("Carry on"));
+    await user.click(button("Resume"));
     expect(server.actions()).toEqual(["/api/runs/carry-on"]);
   });
 
@@ -1489,17 +1502,17 @@ describe("cleaning", () => {
     expect(
       screen.getByRole("heading", { name: "2 emails cleaned" }),
     ).toBeVisible();
-    expect(screen.getByText(/hardly make them smaller/)).toHaveTextContent(
-      "3 emails stayed as they were, because downsizing would hardly make them smaller. 1 email stayed as it was, because its pictures or videos couldn't be made smaller.",
+    expect(screen.getByText(/save too little space/)).toHaveTextContent(
+      "3 emails were not changed because downsizing would save too little space. 1 email was not changed because its pictures or videos can't be downsized.",
     );
   });
 
   it("says when it is making a video smaller, because one email then takes minutes", async () => {
     await open(server.state());
     send({ run: { ...running, making_video: true } });
-    expect(screen.getByText(/Making a video smaller/)).toBeVisible();
+    expect(screen.getByText(/Downsizing a video/)).toBeVisible();
     send({ run: running });
-    expect(screen.queryByText(/Making a video smaller/)).toBeNull();
+    expect(screen.queryByText(/Downsizing a video/)).toBeNull();
   });
 
   async function openReady(state: Partial<AppState> = {}) {
@@ -1516,7 +1529,7 @@ describe("cleaning", () => {
     await openReady();
     await user.click(
       within(article(1)).getByRole("button", {
-        name: "See “Subject 1” as it will be",
+        name: "View “Subject 1” as it will be after cleaning",
       }),
     );
     expect(await screen.findByText(/Attachments removed:/)).toBeVisible();
@@ -1528,12 +1541,12 @@ describe("cleaning", () => {
     await openReady();
     await user.click(
       within(article(1)).getByRole("button", {
-        name: "See “Subject 1” as it will be",
+        name: "View “Subject 1” as it will be after cleaning",
       }),
     );
     expect(
       await screen.findByText(
-        "This email can't be cleaned. It has no attachments to remove.",
+        "Can't be cleaned. This email has no attachments to remove.",
       ),
     ).toBeVisible();
   });
@@ -1543,7 +1556,7 @@ describe("cleaning", () => {
     await user.click(button("Clean 2 emails"));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Remove the files from 2 emails?");
-    expect(dialog).toHaveTextContent("aren't saved to this computer");
+    expect(dialog).toHaveTextContent("will not be saved to this computer");
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(server.actions()).toEqual([]);
 
@@ -1578,10 +1591,10 @@ describe("cleaning", () => {
     expect(button("Stopping…")).toHaveFocus();
     await user.click(button("Stopping…"));
     expect(server.actions()).toEqual(["/api/runs/stop"]);
-    expect(screen.getByText(/Finishing the email in progress/)).toBeVisible();
+    expect(screen.getByText(/Finishing the current email/)).toBeVisible();
   });
 
-  it("lists only what is marked for next time under its progress", async () => {
+  it("lists only what is in the next cleaning under its progress", async () => {
     await openReady();
     send({
       run: running,
@@ -1592,7 +1605,7 @@ describe("cleaning", () => {
       },
     });
     expect(
-      screen.getByRole("heading", { name: "Marked for next time" }),
+      screen.getByRole("heading", { name: "Next cleaning" }),
     ).toBeVisible();
     expect(screen.getByText("2 emails, 2 MB")).toBeVisible();
     send({
@@ -1603,7 +1616,7 @@ describe("cleaning", () => {
         queue: queue({}),
       },
     });
-    expect(screen.queryByText("Marked for next time")).toBeNull();
+    expect(screen.queryByText("Next cleaning")).toBeNull();
   });
 
   it("fetches the rows again when it starts, as its emails can't be marked now", async () => {
@@ -1613,9 +1626,9 @@ describe("cleaning", () => {
     send({ run: running });
     expect(screen.getAllByText(/^38 of 212/)).toHaveLength(1);
     await waitFor(() =>
-      expect(takeOut(1)).toHaveAttribute("aria-disabled", "true"),
+      expect(removeFromList(1)).toHaveAttribute("aria-disabled", "true"),
     );
-    await user.click(takeOut(1));
+    await user.click(removeFromList(1));
     expect(screen.getByText("This email is being cleaned now.")).toBeVisible();
     expect(server.marks()).toEqual([]);
   });
@@ -1640,8 +1653,8 @@ describe("cleaning", () => {
     await open(server.state());
     const retry_at = new Date(Date.now() + 1000).toISOString();
     send({ run: { ...running, phase: "daily_limit", retry_at } });
-    expect(screen.getByText(/as it allows itself in a day/)).toBeVisible();
-    expect(screen.queryByText(/Google has asked/)).toBeNull();
+    expect(screen.getByText(/reached its daily transfer limit/)).toBeVisible();
+    expect(screen.queryByText(/Google asked/)).toBeNull();
   });
 
   it("explains a wait asked for by Google", async () => {
@@ -1649,7 +1662,9 @@ describe("cleaning", () => {
     const retry_at = new Date(Date.now() + 1000).toISOString();
     send({ run: { ...running, phase: "paused", retry_at } });
     expect(
-      screen.getByText(/To keep your account safe, it carries on by itself/),
+      screen.getByText(
+        /Google asked the app to slow down.*will resume automatically/,
+      ),
     ).toBeVisible();
   });
 
@@ -1661,11 +1676,13 @@ describe("cleaning", () => {
     expect(
       screen.getByRole("heading", { name: "1 email couldn't be cleaned" }),
     ).toBeVisible();
-    expect(screen.getByText(/^It's unchanged in Gmail/)).toBeVisible();
+    expect(
+      screen.getByText(/^The email was not changed in Gmail/),
+    ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(server.actions()).toEqual(["/api/runs/seen"]);
 
-    await user.click(button("See the email"));
+    await user.click(button("View failed email"));
     await waitFor(() => expect(server.lastFilters().status).toBe("failed"));
     expect(
       await screen.findByText(/^The cleaned copy didn't match/),
@@ -1735,11 +1752,11 @@ describe("Cleaned", () => {
     await screen.findByText(/^3 emails, took/);
   }
 
-  it("says when the space comes back, and how each run went", async () => {
+  it("says when the space will be freed, and how each run went", async () => {
     await openCleaned();
-    expect(screen.getByText("5 MB on its way back")).toBeVisible();
+    expect(screen.getByText("5 MB will be freed")).toBeVisible();
     expect(screen.getByText(/^5 MB by Apr/)).toHaveTextContent(
-      "when Gmail deletes the originals",
+      "when Gmail permanently deletes the originals",
     );
     expect(screen.getByText(/^3 emails, took/)).toHaveTextContent(
       "3 emails, took 13 minutes. 1 couldn't be cleaned",
@@ -1752,8 +1769,8 @@ describe("Cleaned", () => {
     await user.click(
       screen.getByRole("button", { expanded: false, name: /2019/ }),
     );
-    expect(await screen.findByText(/Removed old2.jpg \(2 MB\)/)).toBeVisible();
-    expect(screen.getByText(/Its date doesn't match/)).toBeVisible();
+    expect(await screen.findByText(/Removed: old2.jpg \(2 MB\)/)).toBeVisible();
+    expect(screen.getByText(/date doesn't match/)).toBeVisible();
     expect(screen.queryByText(/Past 3/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Show more" }));
     expect(await screen.findByText(/Past 3/)).toBeVisible();
@@ -1778,10 +1795,10 @@ describe("Cleaned", () => {
     );
     expect(
       await screen.findByText(
-        /Made smaller: dog.jpg \(2.4 MB to 310 KB\). Saved to this computer/,
+        /Downsized: dog.jpg \(2.4 MB to 310 KB\). Saved to this computer/,
       ),
     ).toBeVisible();
-    expect(screen.getByText(/would hardly make it smaller/)).toBeVisible();
+    expect(screen.getByText(/would save too little space/)).toBeVisible();
   });
 
   it("doesn't offer to undo an email that was cleaned again later", async () => {
@@ -1791,7 +1808,7 @@ describe("Cleaned", () => {
       screen.getByRole("button", { expanded: false, name: /2019/ }),
     );
     expect(
-      await screen.findByText(/Cleaned again later. Undo that first/),
+      await screen.findByText(/Cleaned again later. Undo that cleaning first/),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Undo “/ })).toBeNull();
   });
@@ -1803,7 +1820,7 @@ describe("Cleaned", () => {
       screen.getByRole("button", { expanded: false, name: /2019/ }),
     );
     expect(
-      await screen.findByText(/may be incomplete\. Undo brings/),
+      await screen.findByText(/may be incomplete\. Undo restores/),
     ).toBeVisible();
   });
 
@@ -1813,10 +1830,10 @@ describe("Cleaned", () => {
       screen.getByRole("button", { name: /^Undo (on )?March 15/ }),
     );
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
-      "Put back 2 emails?",
+      "Restore 2 emails?",
     );
     expect(server.actions()).toEqual([]);
-    await confirm("Put back 2 emails");
+    await confirm("Restore 2 emails");
     expect(server.actions()).toEqual(["/api/runs/4/undo"]);
   });
 

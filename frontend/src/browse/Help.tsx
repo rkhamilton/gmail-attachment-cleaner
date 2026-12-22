@@ -13,11 +13,11 @@ const SHORTCUTS: [string, string][] = [
   ["← →", "Move between files"],
   ["Space", "Select or deselect"],
   ["Enter", "Open the file"],
-  ["Esc", "Close what's open, or clear the selection"],
+  ["Esc", "Close the preview, or clear the selection"],
   ["K", "Keep files"],
   ["R", "Remove files"],
-  ["D", "Downsize: make pictures and videos smaller"],
-  ["U", "Not decided yet"],
+  ["D", "Downsize pictures and videos"],
+  ["U", "Mark as undecided"],
   ["G", "Open in Gmail"],
   ["/", "Search"],
   ["?", "Show this help"],
@@ -40,8 +40,8 @@ export function Help({
           <Dialog>
             <Heading slot="title">How it works</Heading>
             <p>
-              Choose emails, clean them, and get the space back. When an email
-              is cleaned:
+              Choose emails, then clean them to free space in your account. When
+              an email is cleaned:
             </p>
             <WhereItGoes />
             <h3>Keyboard shortcuts</h3>

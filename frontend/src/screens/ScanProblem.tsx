@@ -9,10 +9,9 @@ export function ScanProblem({ progress }: { progress: ScanProgress | null }) {
       // No "Try now": asking Gmail again before the pause ends could keep the account limited longer.
       return (
         <p role="status">
-          Gmail has asked the app to pause for a while. To keep your account
-          safe, it will try again{" "}
-          {progress.retry_at ? when(progress.retry_at) : "later"}, even if you
-          close it and open it again. Nothing is lost.
+          Gmail asked the app to slow down. To protect your account, the app
+          will try again {progress.retry_at ? when(progress.retry_at) : "later"}
+          . Restarting the app does not change this.
         </p>
       );
     case "offline":
@@ -33,7 +32,7 @@ export function ScanProblem({ progress }: { progress: ScanProgress | null }) {
     case "failed":
       return (
         <Problem action="Try again">
-          Something went wrong while checking your emails.
+          An unexpected error occurred while checking your emails.
         </Problem>
       );
     default:

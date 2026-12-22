@@ -347,7 +347,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
       }
     } catch {
       say(
-        "That couldn't be saved. Check that the app is still running, then try again.",
+        "Your choice couldn't be saved. Check that the app is still running, then try again.",
       );
     }
     keepFocus();
@@ -387,12 +387,12 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     } catch (error) {
       if (error instanceof RequestFailed && error.status === 410)
         setNotice({
-          text: "That can't be undone any more.",
+          text: "This choice can no longer be undone.",
           undo: null,
           earlier: false,
           queued: false,
         });
-      else say("That couldn't be undone. Check that the app is still running.");
+      else say("Undo failed. Check that the app is still running.");
     }
     keepFocus();
   };
@@ -493,11 +493,11 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
         {total === 0 && cleaning ? null : total === 0 ? (
           <Empty
             done={justCleaned}
-            title={justCleaned ? "All done" : "Nothing here yet"}
+            title={justCleaned ? "Cleaning complete" : "No emails to clean"}
             text={
               justCleaned
-                ? "Nothing is waiting to be cleaned."
-                : "Choose emails, then press Remove files or Downsize. They wait here until you clean them."
+                ? "There are no more emails to clean."
+                : "To add emails to this list, choose Remove files or Downsize on the Choose emails page."
             }
           >
             <button
@@ -543,12 +543,12 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
             <Icon name="shield" size={26} />
             <p>
               <strong>
-                Your emails stay. Only the files inside them are removed or made
-                smaller.
+                Your emails are kept. Only their attachments are removed or
+                downsized.
               </strong>
               <br />
-              Choose emails here first. Nothing changes in Gmail until you press
-              Clean, and you can undo it for 30 days.
+              Choose emails to add them to Ready to clean. Nothing changes in
+              Gmail until you click Clean, and you can undo for 30 days.
             </p>
             <button
               type="button"
@@ -605,13 +605,13 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
             done
             title={
               done.status === "keep"
-                ? `Keeping the files in ${emails(done.emails)}${from ? ` from ${from}` : ""}`
-                : `${emails(done.emails)}${from ? ` from ${from}` : ""} ready to clean`
+                ? `${emails(done.emails)}${from ? ` from ${from}` : ""} will keep ${done.emails === 1 ? "its" : "their"} files`
+                : `${emails(done.emails)}${from ? ` from ${from}` : ""} added to Ready to clean`
             }
             text={
               done.status === "keep"
-                ? "Nothing changes in Gmail. They just leave this list."
-                : `${done.status === "remove" ? `That's ${size(done.size)}. ` : ""}Nothing changes in Gmail until you clean them.`
+                ? "Nothing changes in Gmail."
+                : `${done.status === "remove" ? `Total: ${size(done.size)}. ` : ""}Nothing changes in Gmail until you clean them.`
             }
           >
             {done.status !== "keep" && (
@@ -804,7 +804,7 @@ function NothingLeft({
     [facets?.cleaning ?? 0, "being cleaned now"],
     [facets?.queued ?? 0, "in Ready to clean"],
     [cleaned, "cleaned"],
-    [kept, "keeping their files"],
+    [kept, "with files kept"],
   ] as const;
   const said = became
     .filter(([n]) => n > 0)
@@ -812,11 +812,11 @@ function NothingLeft({
   return (
     <Empty
       done
-      title={`You've gone through everything${from ? ` from ${from}` : ""}`}
+      title={`No more emails${from ? ` from ${from}` : ""} to review`}
       text={
         said.length
           ? `${said.join(", ")}.`
-          : "New emails with attachments will show up here."
+          : "New emails with attachments will appear here."
       }
     >
       {children}
@@ -827,7 +827,7 @@ function NothingLeft({
       )}
       {cleaned > 0 && (
         <button type="button" onClick={onCleaned}>
-          See what was cleaned
+          View cleaned emails
         </button>
       )}
     </Empty>

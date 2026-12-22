@@ -71,8 +71,8 @@ export function Header({
               <>
                 <Heading slot="title">Sign out of {account}?</Heading>
                 <p>
-                  Your email stays as it is, and the app keeps what it has found
-                  so far.
+                  Your emails are not affected. The app keeps its list of emails
+                  and your choices on this computer.
                 </p>
                 <div className="dialog-actions">
                   <Button onPress={close}>Cancel</Button>

@@ -154,7 +154,7 @@ describe("scanning", () => {
       },
     });
     expect(screen.getByRole("status")).toHaveTextContent(
-      /Gmail has asked the app to pause.*try again today at 11:15/,
+      /Gmail asked the app to slow down.*try again today at 11:15/,
     );
     expect(screen.queryByRole("button", { name: /Check|Try/ })).toBeNull();
   });
@@ -221,7 +221,7 @@ describe("connection", () => {
       key_added: true,
     });
     expect(
-      screen.getByRole("heading", { name: "Please sign in again" }),
+      screen.getByRole("heading", { name: "Sign in again" }),
     ).toBeVisible();
     expect(
       screen.getByText(/signed the app out of pat@example.com/),

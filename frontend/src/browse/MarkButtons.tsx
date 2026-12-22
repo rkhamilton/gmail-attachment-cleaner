@@ -1,4 +1,5 @@
 import type { Choice, Mark, Row } from "../api/client";
+import { Icon } from "../components/Icon";
 import { downsizeText, shrinkText, whyNot } from "./marks";
 
 const MARKS: {
@@ -12,7 +13,7 @@ const MARKS: {
     mark: "downsize",
     label: "Downsize",
     key: "D",
-    does: (row) => `Make the ${shrinkText(row)} smaller in`,
+    does: (row) => `Downsize the ${shrinkText(row)} in`,
   },
   { mark: "keep", label: "Keep", key: "K", does: () => "Keep the files in" },
   {
@@ -32,7 +33,7 @@ export function MarkButtons({
 }: {
   row: Row;
   subject: string;
-  ready: boolean; // it's ready to clean, so here it's taken out, or its Downsize settings changed
+  ready: boolean; // it's ready to clean, so here it's removed from the list, or its Downsize settings changed
   onMark: (status: Choice) => void;
 }) {
   if (ready) {
@@ -43,8 +44,8 @@ export function MarkButtons({
           <button
             type="button"
             className="small-button"
-            aria-label={`Change how small the ${shrinkText(row)} become in “${subject}”: ${downsizeText(row.downsize, row.shrinks)}`}
-            title={`Change how small its ${shrinkText(row)} become (D)`}
+            aria-label={`${downsizeText(row.downsize, row.shrinks)}. Change the Downsize settings for “${subject}”`}
+            title="Change the Downsize settings (D)"
             onClick={() => onMark("downsize")}
           >
             {downsizeText(row.downsize, row.shrinks)}
@@ -52,13 +53,13 @@ export function MarkButtons({
         )}
         <button
           type="button"
-          className="small-button"
+          className="icon-button"
           aria-disabled={reason !== null}
-          title={reason ?? "Its files stay, and it goes back to Choose emails"}
-          aria-label={`Take out “${subject}”`}
+          title={reason ?? "Remove from list. This email will not be cleaned."}
+          aria-label={`Remove “${subject}” from the list`}
           onClick={() => onMark("unreviewed")}
         >
-          Take out
+          <Icon name="close" />
         </button>
       </span>
     );

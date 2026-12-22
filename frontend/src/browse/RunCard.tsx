@@ -55,10 +55,10 @@ export function RunCard({
             <>
               <p>{progressText(run)}</p>
               <p className="small">
-                You can close this tab, but leave the app running.
+                You can close this tab, but keep the app running.
                 {run.kind === "clean" &&
                   next > 0 &&
-                  ` ${emails(next)} ${next === 1 ? "is" : "are"} marked for next time.`}
+                  ` Next cleaning: ${emails(next)}.`}
               </p>
               <StopButton run={run} />
             </>
@@ -97,8 +97,7 @@ export function RunCard({
                   {waiting && <DontCarryOn />}
                   {ended.failed > 0 && (
                     <button type="button" onClick={onFailed}>
-                      See the{" "}
-                      {ended.failed === 1 ? "email" : emails(ended.failed)}
+                      View failed {ended.failed === 1 ? "email" : "emails"}
                     </button>
                   )}
                   {ended.done > 0 && onCleaned && (
@@ -107,9 +106,7 @@ export function RunCard({
                       className={ended.failed > 0 ? "quiet" : ""}
                       onClick={onCleaned}
                     >
-                      {ended.failed > 0
-                        ? "See the rest"
-                        : "See what was cleaned"}
+                      View cleaned emails
                     </button>
                   )}
                 </div>
@@ -129,11 +126,12 @@ function AskToCarryOn({ rest }: { rest: CarryOn }) {
     <div className="run-card">
       <div className="run-card-head">
         <Icon name="clock" size={20} />
-        <h2>Carry on cleaning?</h2>
+        <h2>Resume cleaning?</h2>
       </div>
       <p>
-        {emails(rest.emails)} {rest.emails === 1 ? "is" : "are"} left from your
-        last clean. The app was closed when it was time to carry on.
+        {emails(rest.emails)} {rest.emails === 1 ? "remains" : "remain"} from
+        the last cleaning. It couldn't resume automatically because the app was
+        closed.
       </p>
       {failed && (
         <p className="problem" role="alert">
@@ -154,7 +152,7 @@ function AskToCarryOn({ rest }: { rest: CarryOn }) {
             );
           }}
         >
-          Carry on
+          Resume
         </button>
         <DontCarryOn />
       </div>
@@ -165,7 +163,7 @@ function AskToCarryOn({ rest }: { rest: CarryOn }) {
 function DontCarryOn() {
   return (
     <button type="button" onClick={() => void dontCarryOn().catch(() => {})}>
-      Don't carry on
+      Don't resume
     </button>
   );
 }

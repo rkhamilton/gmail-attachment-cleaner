@@ -255,9 +255,7 @@ function PeoplePanel({
           onPick(chosen.find((c) => c.toLowerCase() === value) ?? value)
         }
       />
-      {facets?.people.length === 0 && (
-        <p className="panel-hint">No one matches.</p>
-      )}
+      {facets?.people.length === 0 && <p className="panel-hint">No matches.</p>}
       <div className="panel-links">
         {facets?.more_people && (
           <button
