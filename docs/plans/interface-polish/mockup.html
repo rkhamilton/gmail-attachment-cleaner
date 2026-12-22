@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gmail Attachment Cleaner: design mockup</title>
+<style>
+:root{
+  --ink:#1B2430; --ink2:#5A6472; --line:#E3E7EC; --line2:#C9D0D9; --page:#F7F8FA; --card:#fff;
+  --blue:#1A56C4; --blue-d:#14459F; --blue-p:#EAF1FD; --blue-l:#BBD0F5;
+  --green:#1F7A4D; --green-p:#E6F4EC; --amber:#8A5300; --amber-p:#FFF4DF; --amber-l:#F0CF93; --amber-s:#E0A03A;
+  --strip:36px; --head:64px; --side:280px;
+  --float:0 10px 32px rgba(27,36,48,.18),0 2px 6px rgba(27,36,48,.10);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:15px/22px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--page);-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+h1,h2,h3,p,ul{margin:0;padding:0}
+ul{list-style:none}
+.num{font-variant-numeric:tabular-nums}
+.sm{font-size:13px;line-height:18px}
+.mut{color:var(--ink2)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+svg{display:block;flex:none}
+
+/* mockup strip, not part of the design */
+#strip{height:var(--strip);background:#22262b;color:#cfd4da;display:flex;align-items:center;gap:4px;padding:0 12px;font:12px/16px ui-monospace,Menlo,Consolas,monospace;overflow-x:auto;white-space:nowrap}
+#strip b{color:#fff;margin-right:8px;font-weight:600}
+#strip button{border:0;background:none;color:#cfd4da;padding:5px 8px;border-radius:4px;font:inherit}
+#strip button:hover{background:#3a4047}
+#strip button[aria-current=true]{background:#f2c14e;color:#22262b}
+#strip :focus-visible{outline-color:#f2c14e;outline-offset:-1px}
+
+/* buttons */
+.b{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:8px;border:1px solid var(--line2);background:#fff;font-weight:600;white-space:nowrap;text-decoration:none;color:var(--ink)}
+.b:hover{background:#F2F4F7;border-color:#AEB7C2}
+.b.p{background:var(--blue);border-color:var(--blue);color:#fff}
+.b.p:hover{background:var(--blue-d)}
+.b.q{border-color:transparent;background:none}
+.b.q:hover{background:#EDF0F4}
+.b.o{border-color:var(--blue);color:var(--blue)}
+.b.o:hover{background:var(--blue-p)}
+.b.s{min-height:36px;padding:0 12px;font-size:14px}
+.b:disabled{background:#EDF0F4;border-color:#EDF0F4;color:#6A7380;cursor:default}
+.lk{border:0;background:none;padding:2px 0;color:var(--blue);font-weight:600;text-decoration:none;border-radius:4px}
+.lk:hover{text-decoration:underline}
+.ic{width:36px;height:36px;display:inline-grid;place-items:center;border:0;background:none;border-radius:8px;color:var(--ink2)}
+.ic:hover{background:#EDF0F4;color:var(--ink)}
+
+/* header */
+#skip{position:fixed;left:12px;top:-60px;z-index:50}
+#skip:focus{top:44px}
+#app{height:calc(100% - var(--strip));display:flex;flex-direction:column}
+header.top{height:var(--head);flex:none;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:32px;padding:0 24px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;white-space:nowrap}
+.brand i{width:30px;height:30px;border-radius:8px;background:var(--blue);color:#fff;display:grid;place-items:center}
+.steps{display:flex;align-items:center;gap:4px;height:100%}
+.steps .sep{color:#AEB7C2}
+.step{height:100%;border:0;background:none;display:flex;align-items:center;gap:10px;padding:0 12px;font-weight:600;color:var(--ink2);position:relative;white-space:nowrap}
+.step:hover{color:var(--ink)}
+.step:focus-visible{outline-offset:-6px;border-radius:14px}
+.step .n{width:24px;height:24px;border-radius:50%;border:1.5px solid #AEB7C2;display:grid;place-items:center;font-size:13px;line-height:1}
+.step[aria-current]{color:var(--ink)}
+.step[aria-current] .n{background:var(--ink);border-color:var(--ink);color:#fff}
+.step[aria-current]::after{content:"";position:absolute;left:12px;right:12px;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--ink)}
+.pill{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:12px;font-size:13px;font-weight:600;background:#EDF0F4;color:var(--ink2);white-space:nowrap}
+.pill.on{background:var(--blue);color:#fff}
+.pill.g{background:var(--green-p);color:var(--green)}
+.pill.a{background:var(--amber-p);color:var(--amber)}
+.right{margin-left:auto;display:flex;align-items:center;gap:8px;position:relative}
+.acct{border:0;background:none;display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:8px}
+.acct:hover{background:#EDF0F4}
+.av{width:32px;height:32px;border-radius:50%;background:#DCE5F3;color:#24427A;display:grid;place-items:center;font-weight:700;font-size:14px}
+.menu{position:absolute;right:0;top:48px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:var(--float);padding:8px;width:260px;z-index:30}
+.menu p{padding:8px 12px}
+.menu .b{width:100%;justify-content:flex-start}
+
+.banner{flex:none;background:var(--amber-p);border-bottom:1px solid var(--amber-l);padding:10px 24px;display:flex;align-items:center;gap:12px}
+.banner svg{color:var(--amber)}
+.banner .ic{margin-left:auto;color:var(--amber)}
+
+/* layout */
+.cols{flex:1;min-height:0;display:flex}
+aside{width:var(--side);flex:none;overflow-y:auto;border-right:1px solid var(--line);background:#fff;padding:12px 12px 32px}
+main{flex:1;min-width:0;overflow-y:auto;scroll-padding:80px 0 120px;padding:24px 32px 140px}
+.wrap{max-width:1280px;margin:0 auto}
+.wrap.nar{max-width:1040px}
+aside+main .wrap{margin-left:0}
+h1{font-size:24px;line-height:32px;font-weight:700;letter-spacing:-.01em}
+h2{font-size:18px;line-height:26px;font-weight:600}
+
+/* side */
+.grp{border-bottom:1px solid var(--line);padding:8px 0 12px}
+.grp:last-child{border:0}
+.grp>h3,.grp summary{font-size:14px;line-height:20px;font-weight:600;padding:8px}
+.grp h4{margin:12px 8px 4px;font-size:13px;line-height:18px;color:var(--ink2);font-weight:600}
+summary{cursor:pointer;border-radius:8px}
+.f{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 8px;border-radius:8px;cursor:pointer}
+.f:hover{background:#F2F4F7}
+.f.on{background:var(--blue-p);font-weight:600}
+.f .l{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.f .z{font-size:13px;color:var(--ink2);font-weight:400}
+.f.zero .l{color:var(--ink2)}
+input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:var(--blue);flex:none;cursor:pointer}
+.inp{width:100%;height:36px;border:1px solid var(--line2);border-radius:8px;background:#fff;padding:0 12px;font-size:14px}
+.inp::placeholder{color:#667080}
+.bars{display:flex;align-items:flex-end;gap:3px;height:52px;margin:4px 8px 8px}
+.bars i{flex:1;background:#A9C1EC;border-radius:2px 2px 0 0;cursor:pointer}
+.bars i.off{background:#E3E7EC}
+.yrs{display:flex;align-items:center;gap:8px;padding:0 8px;font-size:13px;color:var(--ink2)}
+.yrs select{flex:1}
+.slc{height:36px;border:1px solid var(--line2);border-radius:8px;background:#fff;padding:0 8px;font-size:14px}
+/* alternative sidebar navigation */
+.nav{padding:4px 0 12px;border-bottom:1px solid var(--line);margin-bottom:4px;display:grid;gap:2px}
+.nav button{border:0;background:none;text-align:left;min-height:44px;padding:0 8px;border-radius:8px;display:flex;align-items:center;gap:10px;font-weight:600;white-space:nowrap}
+.nav button svg{color:var(--ink2)}
+.nav button:hover{background:#F2F4F7}
+.nav button[aria-current]{background:var(--blue-p)}
+.nav button[aria-current] svg{color:var(--blue)}
+.nav button span:last-child:not(:only-of-type){margin-left:auto}
+
+/* toolbar */
+.tb{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.tb .search{position:relative;flex:1 1 220px;max-width:420px}
+.tb .search svg{position:absolute;left:12px;top:11px;color:var(--ink2)}
+.tb .search input{height:40px;padding-left:38px;font-size:15px}
+.tb .end{margin-left:auto;display:flex;align-items:center;gap:12px}
+.ttl{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.ttl .chk{margin-left:auto;align-self:center;display:flex;align-items:center;gap:4px}
+.seg{display:flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden;background:#fff}
+.seg button{border:0;background:none;width:40px;height:38px;display:grid;place-items:center;color:var(--ink2)}
+.seg button+button{border-left:1px solid var(--line2)}
+.seg button[aria-pressed=true]{background:var(--blue-p);color:var(--blue)}
+.seg button:focus-visible{outline-offset:-3px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 6px 0 12px;border-radius:16px;background:var(--blue-p);border:1px solid var(--blue-l);font-weight:600;font-size:14px}
+.chip:hover{background:#DCE8FC}
+.hint{display:flex;gap:14px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 12px 14px 18px;margin-bottom:16px}
+.hint>svg{color:var(--green)}
+.hint .ic{margin-left:auto}
+
+.bar{position:sticky;top:-24px;z-index:5;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 12px 10px 16px;min-height:60px;background:#fff;border:1px solid var(--line);border-radius:12px 12px 0 0}
+.bar.sel-on{background:var(--blue-p);border-color:var(--blue-l)}
+.bar .end{margin-left:auto;display:flex;gap:8px;align-items:center}
+.bar label{display:flex;align-items:center;gap:14px;min-height:36px;cursor:pointer}
+
+/* rows */
+.list{background:#fff;border:1px solid var(--line);border-top:0;border-radius:0 0 12px 12px;overflow:clip}
+.list.solo{border-top:1px solid var(--line);border-radius:12px}
+.r{display:grid;grid-template-columns:40px minmax(220px,300px) minmax(0,1fr) 72px auto;column-gap:16px;align-items:center;padding:14px 16px 14px 6px;border-bottom:1px solid var(--line);min-height:96px}
+.list>:last-child{border-bottom:0}
+.r:hover{background:#FBFCFD}
+.r.sel{background:#F4F8FF}
+.r:focus-visible,.line:focus-visible{outline-offset:-3px;border-radius:10px}
+.r.nocb{grid-template-columns:minmax(220px,300px) minmax(0,1fr) 72px auto;padding-left:22px}
+.t.m{width:48px;display:grid;place-items:center;background:#F2F4F7;border:1px solid var(--line);font-weight:700}
+.r .cb{width:40px;height:40px;display:grid;place-items:center;cursor:pointer}
+.tx{border:0;background:none;text-align:left;padding:4px 6px;margin-left:-6px;border-radius:8px;min-width:0;display:block;width:100%}
+.tx span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tx .w{font-weight:600}
+.tx:hover .su{text-decoration:underline;text-underline-offset:2px}
+.th{display:flex;gap:8px;min-width:0}
+.t{position:relative;width:88px;height:66px;border-radius:8px;border:0;padding:0;overflow:hidden;background:#E8ECF2;flex:none;color:#4A5667}
+.t img{width:100%;height:100%;object-fit:cover;display:block}
+.t:hover{box-shadow:0 0 0 2px #fff,0 0 0 4px #AEB7C2}
+.t.v{display:grid;place-items:center;background:linear-gradient(160deg,#E6EBF3,#D3DBE7)}
+.t.v small{position:absolute;bottom:4px;left:0;right:0;font-size:12px;line-height:14px;text-align:center;font-weight:600}
+.t.v svg{margin-top:-12px}
+.t.d{width:148px;display:flex;align-items:center;gap:8px;padding:8px 10px;text-align:left;font-size:13px;line-height:17px;background:#F2F4F7;border:1px solid var(--line)}
+.t.d span:not(.more){display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.t .more{position:absolute;inset:0;display:grid;place-items:center;background:rgba(20,28,38,.66);color:#fff;font-weight:700;font-size:16px}
+.sz{font-weight:600;text-align:right;white-space:nowrap}
+.ac{display:flex;gap:8px;justify-content:flex-end}
+.big .r{grid-template-columns:40px minmax(0,1fr) 72px auto}
+.big .r .th{grid-column:2/-1;grid-row:2;margin-top:10px;flex-wrap:wrap}
+.big .t{width:200px;height:150px}
+.big .t.d{height:72px}
+.line{display:flex;align-items:center;gap:12px;padding:8px 16px 8px 18px;border-bottom:1px solid var(--line);min-height:52px;background:#FAFBFC}
+.line svg{color:var(--green)}
+.line .d{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x{padding:4px 24px 20px 62px;border-bottom:1px solid var(--line);margin-top:-1px;background:#fff}
+.x .msg{max-width:680px;padding:14px 16px;background:#F7F8FA;border-radius:10px;white-space:pre-line;margin-bottom:10px}
+.x .msg em{font-style:normal;display:block;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line2);color:var(--ink2)}
+.foot{padding:16px;text-align:center}
+.why{color:var(--amber)}
+
+/* cards */
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px 24px}
+.sum{display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.fig{font-size:32px;line-height:40px;font-weight:700;letter-spacing:-.02em}
+.note{display:flex;gap:12px;align-items:flex-start;padding:12px 16px;border-radius:10px;background:var(--amber-p);color:#5F3A00}
+.note svg{margin-top:1px;color:var(--amber)}
+.pg{height:8px;border-radius:4px;background:#E3E7EC;overflow:hidden}
+.pg i{display:block;height:100%;background:var(--blue);border-radius:4px;transition:width .4s}
+
+.where{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.where>div{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fff;display:flex;gap:14px}
+.where .p{border-color:#B9DFCA;background:#F6FBF8}
+.where .ico{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;flex:none;background:#EDF0F4;color:var(--ink2)}
+.where .p .ico{background:var(--green-p);color:var(--green)}
+
+.sb{display:flex;gap:3px;height:16px;margin:16px 0 14px}
+.sb i{border-radius:4px;min-width:14px}
+.lg{margin:0;display:grid;grid-template-columns:repeat(3,auto);justify-content:start;gap:8px 48px}
+.lg dt{display:flex;align-items:center;gap:8px;color:var(--ink2);font-size:13px}
+.lg dt i{width:10px;height:10px;border-radius:3px}
+.lg dd{margin:2px 0 0 18px;font-weight:600}
+.c1{background:#2F9463}.c2{background:var(--amber-s)}.c3{background:#C4CEDB}
+
+.run{border-bottom:1px solid var(--line)}
+.run:last-child{border:0}
+.run .hd{display:grid;grid-template-columns:28px minmax(190px,1fr) 72px 160px 72px;gap:16px;align-items:center;padding:12px 16px;min-height:68px}
+.run .hd .ic{width:32px;height:32px}
+.run .in{padding:0 16px 12px 60px}
+.run .in li{display:flex;gap:16px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.run .in .d{flex:1;min-width:0}
+.run .in .d *{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.empty{background:#fff;border:1px solid var(--line);border-radius:12px;padding:56px 24px;text-align:center}
+.empty h2{margin:20px 0 6px;font-size:20px;line-height:28px}
+.empty .bs{display:flex;gap:12px;justify-content:center;margin-top:20px;flex-wrap:wrap}
+.stack{display:inline-flex;position:relative;height:88px;width:190px}
+.stack img{position:absolute;width:104px;height:76px;object-fit:cover;border-radius:8px;border:3px solid #fff;box-shadow:0 2px 8px rgba(27,36,48,.2)}
+.stack img:nth-child(1){left:0;top:10px;transform:rotate(-7deg)}
+.stack img:nth-child(2){right:0;top:10px;transform:rotate(7deg)}
+.stack img:nth-child(3){left:43px;top:0}
+.stack b{position:absolute;left:79px;bottom:-12px;width:34px;height:34px;border-radius:50%;background:#2F9463;color:#fff;border:3px solid #fff;display:grid;place-items:center}
+
+/* floating */
+#dock{position:fixed;right:24px;bottom:24px;width:348px;z-index:20}
+.job{background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:var(--float);padding:16px 16px 16px 20px}
+.job.warn{border-color:var(--amber-l);border-top:4px solid var(--amber-s)}
+.job .hd{display:flex;align-items:center;gap:10px;min-height:32px}
+.job .hd h2{font-size:16px;line-height:22px;flex:1}
+.job .pg{margin:10px 4px 10px 0}
+.job .ft{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+.job.min{display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px}
+.job.min .pg{flex:1;margin:0}
+#toast{position:fixed;left:24px;bottom:24px;z-index:21}
+#toast>div{background:var(--ink);color:#fff;border-radius:10px;box-shadow:var(--float);padding:8px 8px 8px 16px;display:flex;align-items:center;gap:8px;max-width:min(440px,calc(100vw - 420px))}
+#toast .b{color:#A9C8FF;min-height:36px;padding:0 10px}
+#toast .b:hover{background:#2F3B4B}
+#toast :focus-visible{outline-color:#fff}
+
+dialog{border:0;border-radius:16px;padding:0;color:inherit;box-shadow:0 24px 64px rgba(27,36,48,.3);max-width:calc(100vw - 48px);max-height:calc(100vh - 48px)}
+dialog::backdrop{background:rgba(27,36,48,.45)}
+.dl{width:600px;max-width:100%;padding:28px}
+.dl h2{font-size:22px;line-height:30px;margin-bottom:16px}
+.dl .pts{display:grid;gap:10px;margin:18px 0}
+.dl .pts li{display:flex;gap:12px}
+.dl .pts svg{margin-top:1px;color:var(--ink2)}
+.dl .ft{display:flex;justify-content:flex-end;gap:12px;margin-top:24px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;margin-top:16px}
+kbd{font:600 13px/20px inherit;font-family:inherit;border:1px solid var(--line2);border-radius:6px;padding:1px 8px;background:#F7F8FA}
+.pv{width:min(980px,calc(100vw - 48px));background:#fff}
+.pv .hd,.pv .ft{display:flex;align-items:center;gap:12px;padding:14px 16px 14px 24px}
+.pv .hd div{min-width:0;flex:1}
+.pv .st{position:relative;height:min(520px,calc(100vh - 260px));background:#EDF0F4;display:grid;place-items:center}
+.pv .st img{max-width:100%;max-height:100%;height:100%;object-fit:contain;display:block}
+.pv .st .go{position:absolute;top:calc(50% - 22px);width:44px;height:44px;border-radius:50%;background:#fff;border:1px solid var(--line2);display:grid;place-items:center}
+.pv .ft{justify-content:flex-end}
+
+@media (max-width:1359px){
+  .acct .em{display:none}
+  .r{grid-template-columns:40px minmax(0,1fr) 72px auto}
+  .r .th{grid-column:2/-1;grid-row:2;margin-top:10px}
+  .r.nocb{grid-template-columns:minmax(0,1fr) 72px auto}
+  .r.nocb .th{grid-column:1/-1}
+}
+@media (max-width:1180px){
+  :root{--side:248px}
+  header.top{gap:16px;padding:0 16px}
+  .step{padding:0 8px;gap:8px}
+  .step[aria-current]::after{left:8px;right:8px}
+  main{padding:20px 20px 140px}
+  .bar{top:-20px}
+  .run .hd{grid-template-columns:28px minmax(150px,1fr) 72px 150px 72px;gap:12px}
+  #dock{right:16px;bottom:16px;width:330px}
+  #toast{left:16px;bottom:16px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<nav id="strip" aria-label="Mockup screens"></nav>
+<button class="b p" id="skip" data-a="skip">Skip to emails</button>
+<div id="app"></div>
+<div id="dock" role="region" aria-label="Cleaning progress"></div>
+<div id="toast" role="status"></div>
+<dialog id="dlg" aria-labelledby="dt"></dialog>
+
+<script>
+const IMG=["data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMzAwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBzbGljZSI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiNmNmIyNmIiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IndoaXRlIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjQwMCIgaGVpZ2h0PSIzMDAiIGZpbGw9InVybCgjZykiLz48Y2lyY2xlIGN4PSI4MCIgY3k9IjcwIiByPSIyNiIgZmlsbD0id2hpdGUiIG9wYWNpdHk9Ii44Ii8+PHBhdGggZD0iTTAgMjEwTDkwIDEyMEwyMTAgMjIwTDMwMCAxNTBMNDAwIDIyMFYzMDBIMFoiIGZpbGw9IiM3YTQ5ODgiLz48L3N2Zz4=", "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMzAwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBzbGljZSI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiM5YWQwZWMiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IndoaXRlIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjQwMCIgaGVpZ2h0PSIzMDAiIGZpbGw9InVybCgjZykiLz48Y2lyY2xlIGN4PSIxMDYiIGN5PSI4NSIgcj0iMjYiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuOCIvPjxwYXRoIGQ9Ik0wIDIwMEwxMDIgMTIwTDIxNSAyMjBMMzAwIDE2Mkw0MDAgMjIwVjMwMEgwWiIgZmlsbD0iIzJmNjY5MCIvPjwvc3ZnPg==", "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMzAwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBzbGljZSI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiNmOWQ1YTciLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IndoaXRlIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjQwMCIgaGVpZ2h0PSIzMDAiIGZpbGw9InVybCgjZykiLz48Y2lyY2xlIGN4PSIxMzIiIGN5PSIxMDAiIHI9IjI2IiBmaWxsPSJ3aGl0ZSIgb3BhY2l0eT0iLjgiLz48cGF0aCBkPSJNMCAxOTBMMTE0IDEyMEwyMjAgMjIwTDMwMCAxNzRMNDAwIDIyMFYzMDBIMFoiIGZpbGw9IiNjODU1M2QiLz48L3N2Zz4=", "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMzAwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBzbGljZSI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiNhOGQ1YmEiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IndoaXRlIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjQwMCIgaGVpZ2h0PSIzMDAiIGZpbGw9InVybCgjZykiLz48Y2lyY2xlIGN4PSIxNTgiIGN5PSI3MCIgcj0iMjYiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuOCIvPjxwYXRoIGQ9Ik0wIDE4MEwxMjYgMTIwTDIyNSAyMjBMMzAwIDE1MEw0MDAgMjIwVjMwMEgwWiIgZmlsbD0iIzJkNmE0ZiIvPjwvc3ZnPg==", "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMzAwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBzbGljZSI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiNmZmQ2ZTAiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IndoaXRlIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjQwMCIgaGVpZ2h0PSIzMDAiIGZpbGw9InVybCgjZykiLz48Y2lyY2xlIGN4PSIxODQiIGN5PSI4NSIgcj0iMjYiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuOCIvPjxwYXRoIGQ9Ik0wIDIxMEwxMzggMTIwTDIzMCAyMjBMMzAwIDE2Mkw0MDAgMjIwVjMwMEgwWiIgZmlsbD0iIzhlNTU3MiIvPjwvc3ZnPg==", "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMzAwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBzbGljZSI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiNjZGI0ZGIiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IndoaXRlIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjQwMCIgaGVpZ2h0PSIzMDAiIGZpbGw9InVybCgjZykiLz48Y2lyY2xlIGN4PSIyMTAiIGN5PSIxMDAiIHI9IjI2IiBmaWxsPSJ3aGl0ZSIgb3BhY2l0eT0iLjgiLz48cGF0aCBkPSJNMCAyMDBMMTUwIDEyMEwyMzUgMjIwTDMwMCAxNzRMNDAwIDIyMFYzMDBIMFoiIGZpbGw9IiMzZDVhODAiLz48L3N2Zz4=", "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMzAwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBzbGljZSI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiNmZmU4YTMiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IndoaXRlIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjQwMCIgaGVpZ2h0PSIzMDAiIGZpbGw9InVybCgjZykiLz48Y2lyY2xlIGN4PSIyMzYiIGN5PSI3MCIgcj0iMjYiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuOCIvPjxwYXRoIGQ9Ik0wIDE5MEwxNjIgMTIwTDI0MCAyMjBMMzAwIDE1MEw0MDAgMjIwVjMwMEgwWiIgZmlsbD0iI2UwN2E1ZiIvPjwvc3ZnPg==", "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMzAwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBzbGljZSI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiNiZGUwZmUiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IndoaXRlIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjQwMCIgaGVpZ2h0PSIzMDAiIGZpbGw9InVybCgjZykiLz48Y2lyY2xlIGN4PSIyNjIiIGN5PSI4NSIgcj0iMjYiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuOCIvPjxwYXRoIGQ9Ik0wIDE4MEwxNzQgMTIwTDI0NSAyMjBMMzAwIDE2Mkw0MDAgMjIwVjMwMEgwWiIgZmlsbD0iIzQ1N2I5ZCIvPjwvc3ZnPg==", "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMzAwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBzbGljZSI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiNkOGYzZGMiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IndoaXRlIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjQwMCIgaGVpZ2h0PSIzMDAiIGZpbGw9InVybCgjZykiLz48Y2lyY2xlIGN4PSIyODgiIGN5PSIxMDAiIHI9IjI2IiBmaWxsPSJ3aGl0ZSIgb3BhY2l0eT0iLjgiLz48cGF0aCBkPSJNMCAyMTBMMTg2IDEyMEwyNTAgMjIwTDMwMCAxNzRMNDAwIDIyMFYzMDBIMFoiIGZpbGw9IiM0MDkxNmMiLz48L3N2Zz4=", "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MDAgMzAwIiBwcmVzZXJ2ZUFzcGVjdFJhdGlvPSJ4TWlkWU1pZCBzbGljZSI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJnIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiNlMGMzZmMiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IndoaXRlIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHJlY3Qgd2lkdGg9IjQwMCIgaGVpZ2h0PSIzMDAiIGZpbGw9InVybCgjZykiLz48Y2lyY2xlIGN4PSIzMTQiIGN5PSI3MCIgcj0iMjYiIGZpbGw9IndoaXRlIiBvcGFjaXR5PSIuOCIvPjxwYXRoIGQ9Ik0wIDIwMEwxOTggMTIwTDI1NSAyMjBMMzAwIDE1MEw0MDAgMjIwVjMwMEgwWiIgZmlsbD0iIzVlNTQ4ZSIvPjwvc3ZnPg=="];
+/* ---------- icons ---------- */
+const I=(p,s=18,w=1.8)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const ic={
+ clip:'<path d="M20 11.5 12 19.4a5.2 5.2 0 0 1-7.4-7.3l8.2-8.2a3.5 3.5 0 0 1 5 4.9l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4"/>',
+ check:'<path d="m5 12.5 4.5 4.5L19 7.5"/>', x:'<path d="M6 6l12 12M18 6 6 18"/>', chev:'<path d="m9 6 6 6-6 6"/>', chl:'<path d="m15 6-6 6 6 6"/>', down:'<path d="m6 9 6 6 6-6"/>',
+ min:'<path d="M6 12h12"/>', up:'<path d="m6 15 6-6 6 6"/>', find:'<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>', ref:'<path d="M20 11a8 8 0 1 0-2.3 6.6M20 4.5V11h-6.5"/>',
+ warn:'<path d="M12 4 2.8 20h18.4L12 4zM12 10v4.5M12 17.3v.2"/>', trash:'<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/>', mail:'<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.5 7 8.500 6.500L20.500 7"/>',
+ undo:'<path d="M9 7 4.500 11.500 9 16M5 11.500h9a5.500 5.500 0 0 1 0 8h-2"/>', file:'<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>', clock:'<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>', list:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+ rows:'<rect x="4" y="5" width="5" height="5" rx="1"/><rect x="4" y="14" width="5" height="5" rx="1"/><path d="M13 7.500h7M13 16.500h7"/>', grid:'<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
+ play:'<path d="M8 5.500v13l11-6.500z" fill="currentColor"/>', shield:'<path d="M12 3 5 6v5.500c0 4.500 3 7.700 7 9.500 4-1.800 7-5 7-9.500V6z"/><path d="m9 12 2.200 2.200L15.300 10"/>'
+};
+/* ---------- made-up mailbox ---------- */
+const S={coach:['Coach Rivera',258,8200],you:['You',260,6300],lake:['Lakeside Photo Club',195,6200],dad:['Dad',198,5600],jim:['Uncle Jim',206,5500],mom:['Mom',179,4600],priya:['Priya Natarajan',229,4300],sarah:['Sarah Chen',197,3700],tom:['Tom Becker',184,1300],green:['Greenway Realty',170,1200]};
+const T={
+ coach:['v',['Game video vs. Eastside','Tournament highlights','Penalty practice','Season wrap-up'],"Hi parents, here's the video from Saturday. Great effort from everyone. Reminder that practice is moved to 5:30 on Thursday."],
+ jim:['m',['Look who came to visit',"Grandma's 80th",'Pictures from the lake','Thanksgiving','The garden this week','Photos from Sunday'],'Hi sweetie, here are the pictures I promised. The one by the window is my favorite. Call me when you get a chance! Love you'],
+ lake:['p',["Members' gallery",'Spring competition entries','Sunrise walk, all photos'],"Dear members, attached are this month's selected photographs. Voting closes on Friday at noon."],
+ dad:['m',['The old cabin','Fishing trip','Found these in the attic'],'Scanned a few more of the old ones. Your mother says the third is from 1987 but I think it was later.'],
+ you:['m',['Our week in Portugal','Kitchen before and after','First day of school'],"Here they are at full size, so you can print whichever ones you like best."],
+ mom:['m',['Christmas morning','The twins','Recipe cards and photos'],'More pictures! I could not choose so I am sending all of them. Kisses to everyone.'],
+ priya:['p',['Hike on Saturday','Wedding, part 2'],'Such a good day. These are the ones from my camera, the rest are on Sam\'s phone.'],
+ green:['d',['Kitchen plans, revised','Signed lease'],'Attached are the documents we discussed. Please look over page 4 and let me know if you have any questions.'],
+ tom:['d',['Inspection report'],'Report attached, with the scans you asked for.']
+};
+const DOCS=['Floor plan, final.pdf','Kitchen elevations.pdf','Lease 2019.pdf','Inspection photos.pdf','Estimate.xlsx','Permit scan.pdf'];
+const MO=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+let sd=7;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;
+const E=[];
+function add(s,mb,k){const [kind,subs,body]=T[s];const n=kind==='v'?2:kind==='d'?3:4+Math.floor(rnd()*5);const parts=[];let left=mb;
+ for(let i=0;i<n;i++){const v=kind==='v'||(kind==='m'&&i===n-1);const share=i===n-1?left:kind==='m'?Math.min(left*.6/(n-i),4.9):left/(n-i)*(.85+rnd()*.3);left-=share;
+  const no=1200+Math.floor(rnd()*7000);parts.push({k:kind==='d'?'d':v?'v':'p',n:kind==='d'?DOCS[(k+i)%6]:kind==='v'?`game ${i+1}.mp4`:`IMG_${no}.${v?'mov':'jpg'}`,mb:share,i:(E.length*3+i)%IMG.length})}
+ const y=2011+Math.floor(rnd()*15);E.push({id:E.length,s,mb,sub:subs[k%subs.length],body,y,date:`${MO[Math.floor(rnd()*12)]} ${1+Math.floor(rnd()*28)}, ${y}`,parts,to:s==='you'?['Mom','Dad','Priya Natarajan'][k%3]:''})}
+[['coach',59.6],['jim',59.1],['green',58.8],['lake',58.5],['dad',58.4],['you',57.9],['jim',57.7],['lake',57.5],['coach',57.2],['mom',56.8],['jim',56.4],['priya',56.1],['lake',55.7],['jim',54.9],['dad',54.6],['you',54.2],['coach',53.8],['jim',53.1],['mom',52.7],['jim',52.2],['lake',51.9],['jim',51.4],['priya',50.8],['jim',50.1],['tom',49.6],['jim',49.2],['dad',48.7],['jim',48.3]].reduce((c,[s,m])=>{c[s]=(c[s]??-1)+1;add(s,m,c[s]);return c},{});
+const gb=m=>m>=1000?(m/1000).toFixed(1).replace(/\.0$/,'')+' GB':(m>=100?Math.round(m):m.toFixed(1).replace(/\.0$/,''))+' MB';
+const nf=n=>n.toLocaleString('en-US');const em=n=>nf(n)+(n===1?' email':' emails');
+const who=e=>e.to?'To: '+e.to:S[e.s][0];
+/* ---------- state ---------- */
+let st;const OLD=[
+ {id:'b',when:'Dec 9, 9:12 PM',n:412,mb:3100,took:'11 minutes',till:'Jan 8',ids:[4,9,14]},
+ {id:'c',when:'Nov 15, 4:40 PM',n:96,mb:1200,took:'3 minutes',freed:'Dec 15',ids:[0,8]},
+ {id:'d',when:'Nov 14, 8:05 PM',n:12,mb:180,took:'20 seconds',back:true,ids:[11]}];
+const TODAY=(n,mb,x={})=>({id:'a',when:'Today, 7:36 PM',n,mb,took:'5 minutes',till:'Jan 20',ids:[1,6,10],all:jimIds(),...x});
+const base=()=>({scr:'1',page:'choose',alt:false,undN:3000,undMb:50200,mailMb:50200,whole:{},gone:new Set(),marks:{},rdN:0,rdMb:0,rdIds:[],sel:new Set(),allSel:false,f:{s:[],t:[],z:[],y0:2011,y1:2026},q:'',big:false,hint:true,open:null,job:null,min:innerWidth<=1180,runs:[],exp:'a',banner:'',done:null,failed:false,menu:false,chk:'Checked today, 7:34 PM',sort:'Biggest first',moreOpen:false,allS:false});
+const jimIds=()=>E.filter(e=>e.s==='jim').map(e=>e.id);
+const PRE={
+ '1':['1 Choose',s=>{}],
+ '2':['2 One sender, all selected',s=>{s.f.s=['jim'];s.allSel=true;s.hint=false}],
+ '3':['3 Cleaning',s=>{jimGone(s);s.hint=false;[3,7,2].forEach(i=>s.marks[i]='remove');s.rdN=31;s.rdMb=1100;s.rdIds=[3,7,12,20,2];s.undN=2763;s.undMb=43600;s.mailMb=47900;s.job={k:'clean',n:206,d:86,mb:5500,mail0:50200,sp:1}}],
+ '4':['4 Ready to clean',s=>{ready(s)}],
+ '4b':['4b Its box',s=>{ready(s)}],
+ '5':['5 Cleaned',s=>{jimGone(s);s.hint=false;s.page='cleaned';s.runs=[TODAY(206,5500),...OLD];s.exp=null;s.undN=2794;s.undMb=s.mailMb=44700;s.job={k:'clean',end:1,n:206,d:206,mb:5500,took:'5 minutes'}}],
+ '6':['6 Some failed',s=>{jimGone(s);s.hint=false;s.failed=true;s.runs=[TODAY(201,5400,{fail:5}),...OLD];s.undN=2794;s.undMb=44700;s.mailMb=44800;s.job={k:'clean',end:1,n:206,d:201,mb:5400,fail:5,took:'5 minutes'}}],
+ '7':['7 Banner and empty list',s=>{jimGone(s);s.hint=false;s.f.s=['jim'];s.runs=[TODAY(206,5500),...OLD];s.undN=2794;s.undMb=s.mailMb=44700;s.banner='Gmail asked the app to slow down, so new pictures will appear after 7:53 PM. You can keep choosing emails.'}],
+ '8':['8 Alternative: sidebar',s=>{s.alt=true}]};
+function jimGone(s){s.whole.jim='cleaned';jimIds().forEach(i=>s.gone.add(i))}
+function ready(s){s.whole.jim='remove';s.page='ready';s.hint=false;s.rdN=206;s.rdMb=5500;s.rdIds=jimIds();jimIds().forEach(i=>s.marks[i]='remove');s.undN=2794;s.undMb=44700}
+/* ---------- helpers ---------- */
+const $=q=>document.querySelector(q);
+const filt=()=>st.f.s.length||st.f.t.length||st.f.z.length||st.q||st.f.y0>2011||st.f.y1<2026||st.f.fail;
+function shown(){const f=st.f;if(f.fail)return E.filter(e=>e.s==='jim').slice(0,5);
+ return E.filter(e=>!st.gone.has(e.id)&&(!f.s.length||f.s.includes(e.s))&&(!f.t.length||f.t.some(t=>e.parts.some(p=>p.k===t)))&&e.y>=f.y0&&e.y<=f.y1&&(!f.z.length||f.z.includes('big'))&&(!st.q||(who(e)+e.sub+e.parts.map(p=>p.n)).toLowerCase().includes(st.q.toLowerCase())))}
+const TY=[['p','Pictures',.49,.6],['v','Videos',.25,.51],['d','Documents',.43,.12]];
+const ZZ=[['big','Over 25 MB',.31,.65],['m','10 to 25 MB',.23,.23],['s','1 to 10 MB',.42,.12],['t','Under 1 MB',.04,.001]];
+const sc=k=>{let [,n,m]=S[k];if(st.whole[k]){const l=E.filter(e=>e.s===k&&!st.gone.has(e.id)&&!st.marks[e.id]);return[l.length,l.reduce((a,e)=>a+e.mb,0)]}
+ if(st.scr==='3'&&k==='lake')return[n-28,m-940];if(st.scr==='3'&&k==='green')return[n-3,m-160];return[n,m]};
+function tot(){const f=st.f;if(f.fail)return[5,260];let n=st.undN,m=st.undMb;
+ if(f.s.length){n=m=0;f.s.forEach(k=>{const c=sc(k);const mk=E.filter(e=>e.s===k&&st.marks[e.id]&&!st.gone.has(e.id)&&!(st.scr==='3'&&k!=='coach')&&!st.whole[k]);n+=c[0]-mk.length;m+=c[1]-mk.reduce((a,e)=>a+e.mb,0)})}
+ const fr=(L,a)=>{if(!a.length)return;let x=0,y=0;L.forEach(l=>{if(a.includes(l[0])){x+=l[2];y+=l[3]}});n*=Math.min(x,1);m*=Math.min(y,1)};
+ fr(TY,f.t);fr(ZZ,f.z);const yr=(f.y1-f.y0+1)/16;n*=yr;m*=yr;if(st.q){n=shown().length;m=shown().reduce((a,e)=>a+e.mb,0)}
+ return[Math.max(0,Math.round(n)),Math.max(0,m)]}
+const btn=(a,l,c='',x='')=>`<button class="b ${c}" data-a="${a}" ${x}>${l}</button>`;
+const icb=(a,i,l,x='')=>`<button class="ic" data-a="${a}" aria-label="${l}" title="${l}" ${x}>${I(ic[i])}</button>`;
+/* ---------- pieces ---------- */
+function head(){
+ const rd=st.rdN?`<span class="pill on num">${nf(st.rdN)}<span class="vh"> emails</span></span>`:'';
+ const s=(p,n,l,x='')=>`<button class="step" data-a="go" data-id="${p}" ${st.page===p?'aria-current="page"':''}><span class="n">${n}</span>${l}${x}</button>`;
+ return `<header class="top"><div class="brand"><i>${I(ic.clip,18,2)}</i>Gmail Attachment Cleaner</div>
+ ${st.alt?'':`<nav class="steps" aria-label="Steps">${s('choose',1,'Choose emails')}<span class="sep">${I(ic.chev,16)}</span>${s('ready',2,'Ready to clean',rd)}<span class="sep">${I(ic.chev,16)}</span>${s('cleaned',3,'Cleaned')}</nav>`}
+ <div class="right">${btn('help','Help','q s')}<button class="acct" data-a="menu" aria-expanded="${st.menu}" aria-label="Account: person@example.com"><span class="av">P</span><span class="em sm">person@example.com</span></button>
+ ${st.menu?`<div class="menu"><p class="sm mut">Signed in as<br><b style="color:var(--ink)">person@example.com</b></p>${btn('menu','Sign out','q s')}</div>`:''}</div></header>
+ ${st.banner?`<div class="banner" role="status">${I(ic.warn,20)}<span>${st.banner}</span>${icb('nobanner','x','Dismiss')}</div>`:''}`}
+function navAlt(){const b=(p,i,l,x='')=>`<button data-a="go" data-id="${p}" ${st.page===p?'aria-current="page"':''}>${I(ic[i],20)}<span>${l}</span>${x}</button>`;
+ return `<nav class="nav" aria-label="Main">${b('ready','list','Ready to clean',st.rdN?`<span class="pill on num">${nf(st.rdN)}</span>`:`<span class="sm mut">None yet</span>`)}${b('cleaned','check','Cleaned')}${b('choose','mail','Choose emails')}</nav>`}
+function side(){
+ const chk=(g,k,l,n,m)=>{const on=st.f[g].includes(k);return `<label class="f ${on?'on':''} ${n?'':'zero'}"><input type="checkbox" data-a="filter" data-g="${g}" data-id="${k}" ${on?'checked':''}><span class="l">${l}</span><span class="z num" title="${em(n)}">${n?gb(m):'None'}<span class="vh"> in ${em(n)}</span></span></label>`};
+ let ks=Object.keys(S).filter(k=>sc(k)[0]||st.f.s.includes(k)).sort((a,b)=>sc(b)[1]-sc(a)[1]);if(!st.allS)ks=ks.filter((k,i)=>i<5||st.f.s.includes(k));
+ const [tn,tm]=st.f.s.length?st.f.s.map(sc).reduce((a,c)=>[a[0]+c[0],a[1]+c[1]],[0,0]):[st.undN,st.undMb];
+ const ys=[3,3.3,2.9,3.4,3.1,2.6,3.3,3.2,2.4,3.2,3.4,3.1,2.8,3,3.2,2.2];
+ const yo=(a,v)=>`<select class="slc" data-c="${a}" aria-label="${a==='y0'?'From year':'To year'}">${ys.map((_,i)=>`<option ${2011+i===v?'selected':''}>${2011+i}</option>`).join('')}</select>`;
+ return `<aside aria-label="${st.alt?'Main menu and filters':'Filters'}">${st.alt?navAlt():''}
+ ${st.failed?`<div class="grp"><label class="f ${st.f.fail?'on':''}"><input type="checkbox" data-a="failf" ${st.f.fail?'checked':''}><span class="l">Couldn't be cleaned</span><span class="pill a">5</span></label></div>`:''}
+ <div class="grp"><h3>Sender</h3><div style="padding:0 8px 6px"><input class="inp" placeholder="Find a sender" aria-label="Find a sender"></div>${ks.map(k=>chk('s',k,S[k][0],...sc(k))).join('')}<button class="lk sm" style="margin:6px 8px 0" data-a="alls">${st.allS?'Show fewer':'Show more senders'}</button></div>
+ <div class="grp"><h3>Type of file</h3>${TY.map(([k,l,a,b])=>st.f.s.join()==='jim'?chk('t',k,l,k==='d'?0:tn,k==='d'?0:k==='p'?tm*.42:tm*.58):chk('t',k,l,Math.round(tn*a),tm*b)).join('')}</div>
+ <div class="grp"><h3>Year</h3><div class="bars" aria-hidden="true">${ys.map((v,i)=>`<i data-a="yr" data-id="${2011+i}" title="${2011+i}" class="${2011+i<st.f.y0||2011+i>st.f.y1?'off':''}" style="height:${v/3.4*100}%"></i>`).join('')}</div><div class="yrs">${yo('y0',st.f.y0)}to${yo('y1',st.f.y1)}</div></div>
+ <div class="grp"><h3>Size of email</h3>${ZZ.map(([k,l,a,b])=>chk('z',k,l,Math.round(tn*a),tm*b)).join('')}</div>
+ <details class="grp" ${st.moreOpen?'open':''}><summary>More filters</summary><h4>Gmail labels</h4>${['Family','House','Kids','Receipts','Travel'].map((l,i)=>`<label class="f"><input type="checkbox"><span class="l">${l}</span><span class="z">${gb([3300,3000,3400,2700,3500][i])}</span></label>`).join('')}<h4>Sent or received</h4>${['Received','Sent by you'].map((l,i)=>`<label class="f"><input type="checkbox"><span class="l">${l}</span><span class="z">${['43.9 GB','6.3 GB'][i]}</span></label>`).join('')}<h4>Your decision</h4>${['Not decided yet','Keeping'].map((l,i)=>`<label class="f"><input type="checkbox" ${i?'':'checked'}><span class="l">${l}</span></label>`).join('')}<h4>Saved filters</h4><button class="lk sm" style="margin:4px 8px">Save these filters</button></details></aside>`}
+function thumbs(e){const W=innerWidth,avail=st.page==='ready'?(W>=1360?Math.min(1040,W-64-(st.alt?280:0))-546:Math.min(1040,W-64-(st.alt?280:0))-44):st.big?9999:(W>=1360?Math.min(1280,W-280-64)-300-40-72-196-64-26:W-(W<=1180?248+40:280+64)-86);
+ const doc=e.parts[0].k==='d';let x=0,n=0;for(const p of e.parts){const w=(p.k==='d'?148:88)+8;if(x+w>avail+8-(doc&&n<e.parts.length-1?56:0))break;x+=w;n++}
+ return `<div class="th">${e.parts.slice(0,n).map((p,i)=>{const more=!doc&&i===n-1&&e.parts.length>n?`<span class="more">+${e.parts.length-n+1}</span>`:'';const a=`data-a="pv" data-id="${e.id}" data-i="${i}" title="${p.n}, ${gb(p.mb)}" aria-label="Open ${p.n}, ${gb(p.mb)}"`;
+  return p.k==='p'?`<button class="t" ${a}><img src="${IMG[p.i]}" alt="">${more}</button>`:p.k==='v'?`<button class="t v" ${a}>${I(ic.play,22)}<small>${gb(p.mb)}</small>${more}</button>`:`<button class="t d" ${a}>${I(ic.file,20)}<span>${p.n}</span>${more}</button>`}).join('')}${doc&&n<e.parts.length?`<button class="t m" data-a="pv" data-id="${e.id}" data-i="${n}" aria-label="${e.parts.length-n} more files">+${e.parts.length-n}</button>`:''}</div>`}
+function row(e,i,mode){
+ const m=st.marks[e.id],line=(t,a='unmark')=>`<div class="line" tabindex="-1" data-row="${e.id}">${I(ic.check)}<span class="d"><b>${who(e)}</b>, ${e.sub}. <span class="mut">${t}</span></span><span class="sm mut num">${gb(e.mb)}</span>${btn(a,'Undo','q s',`data-id="${e.id}" aria-label="Undo for ${e.sub}"`)}</div>`;
+ if(mode==='choose'&&m)return line(m==='remove'?(st.job&&!st.job.end?'Files will be removed next time you clean.':'Files will be removed when you clean.'):'Keeping the files.');
+ if(mode==='ready'&&!m)return line('Taken out. Its files stay.','remark');
+ const sel=st.allSel||st.sel.has(e.id),open=st.open===e.id;
+ return `<div class="r ${mode==='ready'?'nocb':sel?'sel':''}" tabindex="${i?-1:0}" data-row="${e.id}" role="group" aria-label="${who(e)}, ${e.sub}, ${gb(e.mb)}">
+ ${mode==='choose'?`<label class="cb"><input type="checkbox" data-a="sel" data-id="${e.id}" ${sel?'checked':''} aria-label="Select ${e.sub}"></label>`:''}
+ <button class="tx" data-a="open" data-id="${e.id}" aria-expanded="${open}"><span class="w">${who(e)}</span><span class="su">${e.sub}</span><span class="sm mut">${st.f.fail?`<span class="why">Gmail didn't accept the change</span>`:`${e.date} · ${e.body}`}</span></button>
+ ${thumbs(e)}<div class="sz num">${gb(e.mb)}</div>
+ <div class="ac">${mode==='ready'?btn('unready','Take out','s',`data-id="${e.id}" aria-label="Take out ${e.sub}"`):btn('keep','Keep','q s',`data-id="${e.id}" aria-label="Keep the files in ${e.sub}"`)+btn('remove',st.f.fail?'Try again':'Remove files','s',`data-id="${e.id}" aria-label="Remove the files from ${e.sub}"`)}</div></div>
+ ${open?`<div class="x">${mode==='ready'?`<p class="sm mut" style="margin-bottom:6px">What the email will look like after cleaning</p>`:''}<div class="msg">${e.body}${mode==='ready'?`<em>Attachments removed:\n${e.parts.map(p=>`${p.n} (${gb(p.mb)})`).join('\n')}</em>`:''}</div><a class="lk sm" href="#" data-a="noop">Open in Gmail</a></div>`:''}`}
+const stack=()=>`<div class="stack" aria-hidden="true"><img src="${IMG[1]}" alt=""><img src="${IMG[6]}" alt=""><img src="${IMG[3]}" alt=""><b>${I(ic.check,18,2.600)}</b></div>`;
+function choose(){
+ const [n,m]=tot(),L=shown(),f=st.f,one=f.s.length===1&&!f.t.length&&!f.z.length&&!st.q&&f.y0===2011&&f.y1===2026?S[f.s[0]][0]:null;
+ const chips=[...f.s.map(k=>['s',k,S[k][0]]),...f.t.map(k=>['t',k,TY.find(t=>t[0]===k)[1]]),...f.z.map(k=>['z',k,ZZ.find(t=>t[0]===k)[1]]),...(f.y0>2011||f.y1<2026?[['y','',f.y0===f.y1?f.y0:`${f.y0} to ${f.y1}`]]:[]),...(f.fail?[['fail','',"Couldn't be cleaned"]]:[]),...(st.q?[['q','',`“${st.q}”`]]:[])];
+ const sN=st.allSel?n:st.sel.size,sM=st.allSel?m:[...st.sel].reduce((a,i)=>a+E[i].mb,0);
+ let body;
+ if(st.done)body=`<div class="empty">${stack()}<h2>${st.done.t}</h2><p class="mut">${st.done.p}</p><div class="bs">${st.done.k==='remove'?btn('go','Go to Ready to clean','p','data-id="ready"'):''}${btn('clear',`Show the other ${nf(st.undN)} emails`,st.done.k==='remove'?'':'p')}</div></div>`;
+ else if(!n||!L.length){const j=one&&st.whole[f.s[0]],run=st.job&&!st.job.end;body=`<div class="empty">${j?stack():''}<h2>${j?`You've gone through everything from ${one}`:'No emails match'}</h2><p class="mut">${j?(j==='cleaned'?`All ${em(S[f.s[0]][1])} were cleaned today.`:j==='keep'?'You kept the files in all of them.':run&&!st.rdN?"They're being cleaned now.":"They're waiting in Ready to clean.")+' This filter is still on.':'Try fewer filters, or a different search.'}</p><div class="bs">${btn('clear',`Show all ${nf(st.undN)} emails`,'p')}${j==='cleaned'?btn('go','See the cleaned emails','','data-id="cleaned"'):j==='remove'?btn('go','Go to Ready to clean','','data-id="ready"'):''}</div></div>`}
+ else body=`${sN?`<div class="bar sel-on"><label><input type="checkbox" data-a="all" ${st.allSel?'checked':''} aria-label="Select all"><b>${st.allSel&&one?`All ${em(sN)} from ${one}`:`${em(sN)}`} selected</b><span class="mut num">${gb(sM)}</span></label><div class="end">${btn('nosel','Cancel','q s')}${btn('bkeep','Keep files','s')}${btn('bremove',`Remove files from ${em(sN)}`,'p s')}</div></div>`
+  :`<div class="bar"><label><input type="checkbox" data-a="all" aria-label="Select all ${em(n)}"><span style="font-weight:600">Select all ${nf(n)}</span></label>${filt()?`<span class="sm mut">Only the emails in this list</span>`:''}<div class="end"><label class="sm mut" style="gap:8px">Sort<select class="slc" data-c="sort" style="color:var(--ink)">${['Biggest first','Newest first','Oldest first','Sender A to Z'].map(o=>`<option ${o===st.sort?'selected':''}>${o}</option>`).join('')}</select></label><div class="seg" role="group" aria-label="Picture size"><button data-a="big" data-id="0" aria-pressed="${!st.big}" aria-label="Small pictures" title="Small pictures">${I(ic.rows,20)}</button><button data-a="big" data-id="1" aria-pressed="${st.big}" aria-label="Large pictures" title="Large pictures">${I(ic.grid,20)}</button></div></div></div>`}
+  <div class="list ${st.big?'big':''}" id="list">${L.map((e,i)=>row(e,i,'choose')).join('')}${L.length<n?`<div class="foot sm mut">The mockup stops here. The real list has ${em(n)}.</div>`:''}</div>`;
+ return `<main id="main" tabindex="-1"><div class="wrap">
+ <div class="ttl"><h1>${f.fail?"Emails that couldn't be cleaned":one?`Emails from ${one==='You'?'you':one}`:'Emails with attachments'}</h1><span class="mut num">${n&&!st.done?`${em(n)}, ${gb(m)}`:''}</span><span class="chk sm mut"><span>${st.chk}</span>${icb('recheck','ref','Check for new emails')}</span></div>
+ ${st.hint&&!filt()?`<div class="hint">${I(ic.shield,26)}<div><b>Your emails stay. Only the files inside them are removed.</b><br><span class="mut">Choose emails here first. Nothing changes in Gmail until you press Clean, and you can undo it for 30 days.</span></div>${icb('nohint','x','Hide this tip')}</div>`:''}
+ <div class="tb"><div class="search">${I(ic.find)}<input class="inp" type="search" data-c="q" value="${st.q}" placeholder="Search people, subjects and file names" aria-label="Search people, subjects and file names"></div>${chips.map(([g,k,l])=>`<button class="chip" data-a="unf" data-g="${g}" data-id="${k}" aria-label="Remove filter ${l}">${l}${I(ic.x,16)}</button>`).join('')}${chips.length?`<button class="lk" data-a="clear">Show all emails</button>`:''}</div>
+ ${body}</div></main>`}
+const where=()=>`<div class="where"><div class="p"><span class="ico">${I(ic.mail,20)}</span><div><b>The email stays in its conversation</b><p class="sm mut">Same text, date and people. A short note lists the files that were removed.</p></div></div><div><span class="ico">${I(ic.trash,20)}</span><div><b>The original waits in Gmail's Trash</b><p class="sm mut">It still has its files, in case you undo. Gmail deletes it after 30 days, and the space comes back.</p></div></div></div>`;
+const mins=n=>{const m=Math.round(n/38);return n<38?'less than a minute':m===1?'about 1 minute':m>=60?'about '+(m/60).toFixed(1).replace('.0','')+' hours':`about ${m} minutes`};
+const Cap=s=>s[0].toUpperCase()+s.slice(1);
+function readyPg(){
+ const j=st.job&&!st.job.end&&st.job.k==='clean'?st.job:null,L=st.rdIds.map(i=>E[i]);
+ const now=j?`<div class="card sum"><div style="flex:1;min-width:260px"><h2>Cleaning now</h2><p class="mut num" style="margin-bottom:10px"><span data-live="n">${j.d} of ${j.n} emails</span> <span data-live="t">· ${j.stop?'Finishing this email, then stopping':Cap(mins(j.n-j.d))+' left'}</span></p><div class="pg"><i data-live="w" style="width:${j.d/j.n*100}%"></i></div><p class="sm mut" style="margin-top:10px">You can close this tab, but leave the app running.</p></div>${btn('stop',j.stop?'Stopping…':'Stop cleaning','',j.stop?'disabled':'')}</div>`:'';
+ if(!st.rdN)return `<main id="main" tabindex="-1"><div class="wrap nar"><div class="ttl"><h1>Ready to clean</h1></div>${now}<div class="empty"><h2 style="margin-top:0">${j?'Nothing marked for next time':'Nothing here yet'}</h2><p class="mut">Choose emails, then press Remove files. They wait here until you clean them.</p><div class="bs">${btn('go',j?'Choose more emails':'Choose emails',j?'':'p','data-id="choose"')}</div></div></div></main>`;
+ return `<main id="main" tabindex="-1"><div class="wrap nar"><div class="ttl"><h1>Ready to clean</h1></div>${now}
+ <div class="card" style="margin-bottom:20px"><div class="sum"><div style="flex:1;min-width:280px">${j?'<p class="mut" style="font-weight:600">Marked for next time</p>':''}<div class="fig num">${em(st.rdN)}, ${gb(st.rdMb)}</div><p class="mut">${j?'You can clean these when the current clean finishes.':`Nothing has changed in Gmail yet. Cleaning takes ${mins(st.rdN)}.`}</p></div>${btn('ask',`Clean ${em(st.rdN)}`,'p',j?'disabled':'')}</div>
+ <div class="note">${I(ic.warn,20)}<span><b>The files aren't saved to this computer.</b> If you want to keep one, open it below and save it before you clean.</span></div></div>
+ <div class="list solo" id="list">${L.map((e,i)=>row(e,i,'ready')).join('')}${st.rdN>L.length?`<div class="foot sm mut">The mockup stops here. The real list has all ${em(st.rdN)}.</div>`:''}</div></div></main>`}
+function cleaned(){
+ const R=st.runs,live=R.filter(r=>r.till&&!r.back),fr=R.filter(r=>r.freed).reduce((a,r)=>a+r.mb,0),wt=live.reduce((a,r)=>a+r.mb,0);
+ if(!R.length)return `<main id="main" tabindex="-1"><div class="wrap nar"><div class="ttl"><h1>Cleaned</h1></div><div class="empty"><h2 style="margin-top:0">${st.job&&!st.job.end?'Still cleaning':'Nothing cleaned yet'}</h2><p class="mut">Everything you clean is listed here, and you can undo it for 30 days.</p><div class="bs">${btn('go','Choose emails','p','data-id="choose"')}</div></div></div></main>`;
+ const T=fr+wt+st.mailMb,w=v=>`flex:${v/T} 0 0`;
+ return `<main id="main" tabindex="-1"><div class="wrap nar"><div class="ttl"><h1>Cleaned</h1></div>
+ <div class="card" style="margin-bottom:12px"><div class="fig num">${wt?gb(wt)+' on its way back':gb(fr)+' freed'}</div><p class="mut num">${wt?[...live].reverse().map(r=>`${gb(r.mb)} by ${r.till}`).join(', and ')+', when Gmail deletes the originals.':'No originals are waiting in Trash.'}</p>
+ <div class="sb" aria-hidden="true">${fr?`<i class="c1" style="${w(fr)}"></i>`:''}${wt?`<i class="c2" style="${w(wt)}"></i>`:''}<i class="c3" style="${w(st.mailMb)}"></i></div>
+ <dl class="lg num" style="margin:0"><div><dt><i class="c1"></i>Freed</dt><dd>${fr?gb(fr):'None yet'}</dd></div><div><dt><i class="c2"></i>Waiting in Trash</dt><dd>${wt?gb(wt):'None'}</dd></div><div><dt><i class="c3"></i>Files still in your email</dt><dd>${gb(st.mailMb)}</dd></div></dl></div>
+ ${where()}
+ <details style="margin:12px 0 24px"><summary class="sm" style="padding:6px 4px;font-weight:600;color:var(--blue);width:max-content">Seeing a deleted message in Gmail, or need the space sooner?</summary><div class="sm mut" style="padding:4px 4px 0;max-width:760px"><p style="margin-bottom:8px">Gmail may say a conversation has a deleted message. That's the original in Trash. To get it back, use Undo here. Moving it out of Trash yourself leaves you with both.</p><p>To free the space now, empty Trash in Gmail. That deletes everything in Trash for good, and you can't undo after that.</p></div></details>
+ <h2 style="margin-bottom:10px">What you've cleaned</h2><div class="card" style="padding:0">${R.map(r=>{const o=st.exp===r.id;
+  return `<div class="run"><div class="hd"><button class="ic" data-a="exp" data-id="${r.id}" aria-expanded="${o}" aria-label="Emails cleaned ${r.when}">${I(o?ic.down:ic.chev)}</button><div><b>${r.when}</b><div class="sm mut num">${em(r.n)}, took ${r.took}${r.fail?`. <span class="why">${r.fail} couldn't be cleaned</span>`:''}</div></div><b class="num" style="text-align:right">${gb(r.mb)}</b>
+  <div>${r.back?'<span class="pill">Put back</span>':r.freed?`<span class="pill g">Freed ${r.freed}</span>`:`<span class="sm mut">Can undo until ${r.till}</span>`}</div><div style="text-align:right">${r.till&&!r.back?btn('askundo','Undo','s',`data-id="${r.id}" aria-label="Undo ${r.when}" ${st.job&&!st.job.end?'disabled':''}`):''}</div></div>
+  ${o?`<ul class="in">${r.ids.map(i=>E[i]).map(e=>`<li><div class="d"><b>${who(e)}, ${e.sub}</b><span class="sm mut">Removed ${e.parts.map(p=>p.n).join(', ')}</span></div><a class="lk sm" href="#" data-a="noop">Open in Gmail</a>${r.till&&!r.back?btn('noop','Undo','q s',`aria-label="Undo ${e.sub}"`):''}</li>`).join('')}<li class="sm mut">The mockup shows ${r.ids.length} of ${nf(r.n)}.</li></ul>`:''}</div>`}).join('')}</div></div></main>`}
+/* ---------- dock ---------- */
+function dock(){const j=st.job,d=$('#dock');if(!j||(st.page==='ready'&&!j.end&&j.k==='clean')){d.innerHTML='';return}
+ const ver=j.k==='undo';
+ if(j.end){const warn=j.fail;
+  d.innerHTML=`<div class="job ${warn?'warn':''}" role="status"><div class="hd">${warn?`<span style="color:var(--amber)">${I(ic.warn,22)}</span>`:`<span style="color:var(--green)">${I(ic.check,22,2.400)}</span>`}<h2>${warn?`${em(j.fail)} couldn't be cleaned`:ver?`${em(j.d)} put back`:j.stopped?`Stopped after ${em(j.d)}`:`${em(j.d)} cleaned`}</h2>${icb('nojob','x','Dismiss')}</div>
+  <p class="mut num">${warn?`They're unchanged in Gmail. The other ${j.d} were cleaned, and ${gb(j.mb)} comes back by Jan 20.`:ver?'They have their files again.':`${j.stopped?`The other ${em(j.n-j.d)} are still in Ready to clean. `:''}${gb(j.mb)} comes back by Jan 20.`}</p><p class="sm mut">Took ${j.took}</p>
+  <div class="ft">${warn?btn('seefail',`See the ${j.fail} emails`,'o s'):''}${ver||(st.page==='cleaned'&&!warn)?'':btn('go',warn?'See the others':'See what was cleaned',warn?'q s':'o s','data-id="cleaned"')}</div></div>`;if(!d.querySelector('.ft').children.length)d.querySelector('.ft').remove();return}
+ const n=`${j.d} of ${j.n}`,left=j.stop?'Finishing this email, then stopping':Cap(mins(j.n-j.d))+' left';
+ d.innerHTML=st.min?`<div class="job min"><span class="num sm" style="font-weight:600" data-live="n">${n}</span><div class="pg"><i data-live="w" style="width:${j.d/j.n*100}%"></i></div>${btn('stop',j.stop?'Stopping…':'Stop','s',j.stop?'disabled':'')}${icb('min','up','Show more')}</div>`
+ :`<div class="job"><div class="hd"><h2>${ver?'Putting emails back':'Cleaning emails'}</h2>${icb('min','min','Make smaller')}</div><p class="num"><b data-live="n">${n}</b> <span class="mut" data-live="t">· ${left}</span></p><div class="pg" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="${j.n}" aria-valuenow="${j.d}"><i data-live="w" style="width:${j.d/j.n*100}%"></i></div>
+ <p class="sm mut">You can close this tab, but leave the app running.${!ver&&st.rdN?` ${em(st.rdN)} ${st.rdN===1?'is':'are'} marked for next time.`:''}</p><div class="ft">${btn('stop',j.stop?'Stopping…':ver?'Stop putting back':'Stop cleaning','s',j.stop?'disabled':'')}</div></div>`}
+let tick;
+function beat(){clearInterval(tick);const j=st.job;if(!j||j.end)return;
+ tick=setInterval(()=>{const j=st.job;if(!j||j.end)return clearInterval(tick);if(j.stop)return finish(true);j.d=Math.min(j.n,j.d+j.sp);
+  document.querySelectorAll('[data-live]').forEach(x=>{const k=x.dataset.live;if(k==='w')x.style.width=j.d/j.n*100+'%';if(k==='n')x.textContent=`${j.d} of ${j.n}`+(x.closest('main')?' emails':'');if(k==='t')x.textContent='· '+Cap(mins(j.n-j.d))+' left'});
+  const pb=$('[role=progressbar]');if(pb)pb.setAttribute('aria-valuenow',j.d);if(j.d>=j.n)finish(false)},1600)}
+function finish(stopped){clearInterval(tick);const j=st.job;j.end=1;j.stopped=stopped;const full=j.mb;const fr=j.d/j.n;j.mb=full*fr;const m=Math.round(j.d/38);j.took=j.d<38?`${Math.max(2,Math.round(j.d/38*60))} seconds`:m===1?'1 minute':m+' minutes';
+ if(j.k==='undo'){const r=st.runs.find(r=>r.id===j.r);if(!stopped){r.back=true;(r.all||[]).forEach(i=>{st.gone.delete(i);delete st.marks[i];delete st.whole[E[i].s]})}else{r.n-=j.d;r.mb-=j.mb}st.mailMb+=j.mb;st.undN+=j.d;st.undMb+=j.mb}
+ else{if(stopped){st.rdN+=j.n-j.d;st.rdMb+=full-j.mb;const back=(j.ids||jimIds()).slice(3);back.forEach(i=>{st.gone.delete(i);st.marks[i]='remove'});st.rdIds=[...back,...st.rdIds];back.forEach(i=>{if(st.whole[E[i].s])st.whole[E[i].s]='remove'})}
+  if(j.d)st.runs=[TODAY(j.d,j.mb,{took:j.took,id:'r'+Date.now(),when:'Today, 7:42 PM',all:stopped?(j.ids||jimIds()).slice(0,3):j.ids||jimIds(),ids:(j.ids||[1,6,10]).slice(0,3)}),...st.runs];st.mailMb=j.mail0-j.mb;if(!stopped)Object.keys(st.whole).forEach(k=>{if(st.whole[k]==='remove'&&!E.some(e=>e.s===k&&st.marks[e.id]))st.whole[k]='cleaned'})}
+ render()}
+/* ---------- toast, dialogs ---------- */
+let tt;function toast(t,undo,extra=''){clearTimeout(tt);const u=undo?btn('tundo','Undo','q'):'';toast.u=undo;$('#toast').innerHTML=`<div><span style="padding:7px 0">${t}</span>${extra}${u}</div>`;tt=setTimeout(()=>$('#toast').innerHTML='',9000)}
+function dlg(h){const d=$('#dlg');d.innerHTML=h;if(!d.open)d.showModal()}
+const askClean=()=>dlg(`<div class="dl"><h2 id="dt">Remove the files from ${em(st.rdN)}?</h2>${where()}<ul class="pts"><li>${I(ic.undo,20)}<span>You can undo this for 30 days, from the Cleaned page.</span></li><li>${I(ic.warn,20)}<span><b>The files aren't saved to this computer.</b> After 30 days they're gone for good.</span></li><li>${I(ic.clock,20)}<span>It takes ${mins(st.rdN)}. You can stop at any time: emails already cleaned stay cleaned, and the rest stay in Ready to clean.</span></li><li>${I(ic.trash,20)}<span>When all ${em(st.rdN)} are cleaned, ${gb(st.rdMb)} is on its way back. You get the space by Jan 20, when Gmail deletes the originals from Trash.</span></li></ul><div class="ft">${btn('close','Cancel','','autofocus')}${btn('clean',`Clean ${em(st.rdN)}`,'p')}</div></div>`);
+function pv(id,i){const e=E[id],p=e.parts[i],n=e.parts.length,all=n===1?'the file':n===2?'both files':`all ${n} files`;const mk=st.marks[id]==='remove';
+ dlg(`<div class="pv"><div class="hd"><div><h2 id="dt">${p.n}</h2><p class="sm mut">${gb(p.mb)}, file ${i+1} of ${n}. From ${who(e)}, ${e.date}</p></div><a class="lk" href="#" data-a="noop">Open in Gmail</a>${icb('close','x','Close')}</div><div class="st">${p.k==='p'?`<img src="${IMG[p.i]}" alt="${p.n}">`:p.k==='v'?`<div style="text-align:center">${btn('noop',I(ic.play,18)+'Play video')}<p class="sm mut" style="margin-top:10px">Downloads ${gb(p.mb)} to play it</p></div>`:btn('noop',"Open in my computer's app",'')}
+ ${n>1?`<button class="go" style="left:16px" data-a="pv" data-id="${id}" data-i="${(i+n-1)%n}" aria-label="Previous file">${I(ic.chl,20)}</button><button class="go" style="right:16px" data-a="pv" data-id="${id}" data-i="${(i+1)%n}" aria-label="Next file">${I(ic.chev,20)}</button>`:''}</div><div class="ft"><span class="mut sm" style="margin-right:auto">${mk?'The files in this email will be removed when you clean.':'Your choice applies to the whole email.'}</span>${mk?btn('close','Done','p'):btn('keep','Keep the email as it is','',`data-id="${id}"`)+btn('remove',`Remove ${all}`,'p',`data-id="${id}"`)}</div></div>`)}
+const help=()=>dlg(`<div class="dl"><h2 id="dt">How it works</h2><p style="margin-bottom:14px">Choose emails, clean them, and get the space back. When an email is cleaned:</p>${where()}<h2 style="font-size:18px;margin:24px 0 0">Keyboard shortcuts</h2><div class="keys">${[['↑ ↓','Move between emails'],['Space','Select or deselect'],['K','Keep'],['R','Remove files'],['Enter','Read the email'],['/','Search'],['Esc','Clear the selection']].map(([k,l])=>`<kbd style="justify-self:start">${k}</kbd><span>${l}</span>`).join('')}</div><div class="ft">${btn('close','Close','','autofocus')}</div></div>`);
+/* ---------- render ---------- */
+function render(top){
+ const a=document.activeElement,key=a&&a.dataset&&(a.dataset.a||a.dataset.c||a.dataset.row)?['a','c','id','g','row','i'].filter(k=>a.dataset[k]!==undefined).map(k=>`[data-${k}="${CSS.escape(a.dataset[k])}"]`).join(''):null;const cur=a&&a.selectionStart;
+ const m=$('#main'),y=m?m.scrollTop:0,s=$('aside'),sy=s?s.scrollTop:0;
+ const page={choose,ready:readyPg,cleaned}[st.page]();
+ $('#app').innerHTML=head()+`<div class="cols">${st.page==='choose'?side():st.alt?`<aside aria-label="Main menu">${navAlt()}</aside>`:''}${page}</div>`;
+ $('#main').scrollTop=top?0:y;if($('aside'))$('aside').scrollTop=sy;
+ dock();$('#strip').innerHTML='<b>MOCKUP</b>'+['1','2','3','4','4b','5','6','7','8'].map(k=>[k,PRE[k]]).map(([k,[l]])=>`<button data-scr="${k}" aria-current="${st.scr===k}">${l}</button>`).join('');
+ $('#skip').hidden=st.page!=='choose';
+ if(key&&!$('#dlg').open){const n=document.querySelector('#app '+key+',#dock '+key);if(n){n.focus({preventScroll:true});if(cur!=null&&n.type==='search')n.setSelectionRange(cur,cur)}else if(a.dataset.id&&$(`[data-row="${a.dataset.id}"]`))$(`[data-row="${a.dataset.id}"]`).focus({preventScroll:true})}}
+function load(k){if(!PRE[k])k='1';if($('#dlg').open)$('#dlg').close();st=base();st.scr=k;PRE[k][1](st);$('#toast').innerHTML='';history.replaceState(null,'','#'+k);render(true);beat();if(k==='4b')askClean()}
+/* ---------- actions ---------- */
+const snap=()=>{const s={...st,whole:{...st.whole},gone:new Set(st.gone),marks:{...st.marks},sel:new Set(st.sel),rdIds:[...st.rdIds],f:{...st.f,s:[...st.f.s],t:[...st.f.t],z:[...st.f.z]}};return()=>{const j=st.job,r=st.runs;st={...s,job:j,runs:r};render()}};
+function mark(id,k){const e=E[id],o=st.marks[id];if(o==='remove'){st.rdN--;st.rdMb-=e.mb;st.rdIds=st.rdIds.filter(i=>i!==id)}if(o&&!k){st.undN++;st.undMb+=e.mb}if(!o&&k){st.undN--;st.undMb-=e.mb}
+ if(k)st.marks[id]=k;else delete st.marks[id];if(k==='remove'){st.rdN++;st.rdMb+=e.mb;st.rdIds.push(id)}st.sel.delete(id)}
+const next=()=>st.job&&!st.job.end?' next time you clean':' when you clean';
+function bulk(k){const back=snap(),[n,m]=tot();
+ if(st.allSel){const ids=shown().map(e=>e.id).filter(i=>!st.marks[i]);const nm=st.f.s.length===1?`from ${S[st.f.s[0]][0]}`:'in this list';ids.forEach(i=>{st.marks[i]=k;if(k==='remove')st.rdIds.push(i)});
+  if(k==='remove'){st.rdN+=n;st.rdMb+=m}st.undN-=n;st.undMb-=m;const w=st.f;if(!w.t.length&&!w.z.length&&!st.q&&w.y0===2011&&w.y1===2026)(w.s.length?w.s:Object.keys(S)).forEach(s=>st.whole[s]=k);st.done={k,t:k==='remove'?`${em(n)} ${nm} ${n===1?'is':'are'} ready to clean`:`Keeping the files in ${em(n)} ${nm}`,p:k==='remove'?`That's ${gb(m)}. Nothing changes in Gmail until you clean them.`:'Nothing changes in Gmail. They just leave this list.'};if(!st.undN)st.done.p+=''}
+ else{const ids=[...st.sel];ids.forEach(i=>mark(i,k));toast(k==='remove'?`Files in ${em(ids.length)} will be removed${next()}`:`Keeping the files in ${em(ids.length)}`,back)}
+ if(st.allSel)toast(k==='remove'?`${em(n)} marked`:`Keeping ${em(n)}`,back);st.allSel=false;st.sel.clear();render(true);$('#main').focus({preventScroll:true})}
+const A={
+ go(d){st.page=d.id;st.open=null;st.sel.clear();st.allSel=false;st.done=null;render(true);$('#main').focus({preventScroll:true})},
+ skip(){const r=$('#list [tabindex="0"]')||$('#main');r.focus()},
+ help,menu(){st.menu=!st.menu;render()},nobanner(){st.banner='';render()},nohint(){st.hint=false;render()},
+ filter(d){const a=st.f[d.g],i=a.indexOf(d.id);i<0?a.push(d.id):a.splice(i,1);refilter()},
+ failf(){st.f.fail=!st.f.fail;refilter()},seefail(){st.job=null;st.page='choose';st.f={...base().f,fail:true};refilter()},
+ unf(d){if(d.g==='q')st.q='';else if(d.g==='y'){st.f.y0=2011;st.f.y1=2026}else if(d.g==='fail')st.f.fail=false;else st.f[d.g]=st.f[d.g].filter(k=>k!==d.id);refilter()},
+ clear(){st.f=base().f;st.q='';refilter()},alls(){st.allS=!st.allS;render()},
+ yr(d){const y=+d.id;if(st.f.y0===y&&st.f.y1===y){st.f.y0=2011;st.f.y1=2026}else st.f.y0=st.f.y1=y;refilter()},
+ big(d){st.big=d.id==='1';render()},
+ all(){st.allSel=!st.allSel;st.sel.clear();render()},nosel(){st.allSel=false;st.sel.clear();render()},
+ sel(d){const id=+d.id;if(st.allSel){st.allSel=false;st.sel=new Set(shown().filter(e=>!st.marks[e.id]).map(e=>e.id))}st.sel.has(id)?st.sel.delete(id):st.sel.add(id);render()},
+ open(d){st.open=st.open===+d.id?null:+d.id;render()},
+ keep(d){one(+d.id,'keep')},remove(d){one(+d.id,'remove')},unmark(d){mark(+d.id);render()},
+ bkeep(){bulk('keep')},bremove(){bulk('remove')},
+ unready(d){const id=+d.id,e=E[id];delete st.marks[id];st.rdN--;st.rdMb-=e.mb;st.undN++;st.undMb+=e.mb;render()},
+ remark(d){const id=+d.id,e=E[id];st.marks[id]='remove';st.rdN++;st.rdMb+=e.mb;st.undN--;st.undMb-=e.mb;render()},
+ ask:askClean,close(){$('#dlg').close()},
+ clean(){$('#dlg').close();$('#toast').innerHTML='';toast.u=null;const ids=st.rdIds.filter(i=>st.marks[i]);ids.forEach(i=>{st.gone.add(i);delete st.marks[i]});st.job={k:'clean',n:st.rdN,d:0,mb:st.rdMb,ids,mail0:st.mailMb,sp:Math.max(1,Math.ceil(st.rdN/12))};st.rdN=0;st.rdMb=0;st.rdIds=[];st.min=innerWidth<=1180;st.hint=false;st.done=null;render(true);beat();$('#main').focus({preventScroll:true})},
+ stop(){st.job.stop=1;render()},min(){st.min=!st.min;render();const b=$('#dock [data-a=min]');if(b)b.focus()},nojob(){st.job=null;render()},
+ exp(d){st.exp=st.exp===d.id?null:d.id;render()},
+ askundo(d){const r=st.runs.find(r=>r.id===d.id);dlg(`<div class="dl" style="width:480px"><h2 id="dt">Put back ${em(r.n)}?</h2><p>The originals come out of Trash with their files, and the cleaned copies go to Trash instead. The ${gb(r.mb)} stays in use.</p><div class="ft">${btn('close','Cancel','','autofocus')}${btn('undo',`Put back ${em(r.n)}`,'p',`data-id="${r.id}"`)}</div></div>`)},
+ undo(d){$('#dlg').close();const r=st.runs.find(r=>r.id===d.id);st.job={k:'undo',r:r.id,n:r.n,d:0,mb:r.mb,sp:Math.max(1,Math.ceil(r.n/8))};render();beat()},
+ recheck(){st.chk='Checking for new emails…';render();setTimeout(()=>{st.chk='Checked just now. No new emails';render()},1500)},
+ pv(d){pv(+d.id,+d.i)},tundo(){const u=toast.u;$('#toast').innerHTML='';u&&u()},noop(){}};
+function one(id,k){if($('#dlg').open)$('#dlg').close();const back=snap();mark(id,k);if(st.f.fail){st.f.fail=true}toast(k==='remove'?`Files will be removed${next()}`:'Keeping the files',back);render();const L=[...document.querySelectorAll('#list [data-row]')],i=L.findIndex(x=>+x.dataset.row===id);const n=L.slice(i+1).find(x=>x.classList.contains('r'));if(n&&kb)n.focus();}
+function refilter(){st.sel.clear();st.allSel=false;st.done=null;st.open=null;render(true)}
+let kb=false;
+document.addEventListener('click',ev=>{const s=ev.target.closest('[data-scr]');if(s)return load(s.dataset.scr);const b=ev.target.closest('[data-a]');
+ if(st.menu&&!ev.target.closest('.right')){st.menu=false;render()}
+ if(ev.target===$('#dlg'))return $('#dlg').close();if(!b||b.disabled)return;if(b.tagName==='A')ev.preventDefault();kb=ev.detail===0;A[b.dataset.a]&&A[b.dataset.a](b.dataset)});
+document.addEventListener('input',ev=>{if(ev.target.dataset.c==='q'){st.q=ev.target.value.replace(/[<>"]/g,'');st.sel.clear();st.allSel=false;st.done=null;render()}});
+document.addEventListener('change',ev=>{const c=ev.target.dataset.c;if(c==='y0'||c==='y1'){st.f[c]=+ev.target.value;if(st.f.y0>st.f.y1)st.f[c==='y0'?'y1':'y0']=st.f[c];refilter()}if(c==='sort'){st.sort=ev.target.value;const k=[(a,b)=>b.mb-a.mb,(a,b)=>new Date(b.date)-new Date(a.date),(a,b)=>new Date(a.date)-new Date(b.date),(a,b)=>who(a).localeCompare(who(b))][ev.target.selectedIndex];const s0=shown;window.__k=k;render()}});
+document.addEventListener('toggle',ev=>{if(ev.target.matches&&ev.target.matches('details.grp'))st.moreOpen=ev.target.open},true);
+document.addEventListener('keydown',ev=>{if($('#dlg').open||ev.metaKey||ev.ctrlKey||ev.altKey)return;const t=ev.target,typing=t.matches('input:not([type=checkbox]),select');
+ if(ev.key==='Escape'){if(st.menu){st.menu=false;render()}else if(!typing&&(st.allSel||st.sel.size))A.nosel();return}
+ if(typing)return;if(ev.key==='/'&&$('[data-c=q]')){ev.preventDefault();return $('[data-c=q]').focus()}
+ const r=t.closest&&t.closest('[data-row]');if(!r)return;const L=[...document.querySelectorAll('#list [data-row]')],i=L.indexOf(r),d={id:r.dataset.row};
+ if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){ev.preventDefault();const n=L[i+(ev.key==='ArrowDown'?1:-1)];if(n){n.focus({preventScroll:true});n.scrollIntoView({block:'nearest'})}return}
+ if(st.page!=='choose')return;kb=true;if(ev.key==='k')return A.keep(d);if(ev.key==='r')return A.remove(d);if(t!==r)return;if(ev.key===' '){ev.preventDefault();if(!st.marks[d.id])A.sel(d)}if(ev.key==='Enter')A.open(d)});
+{const s0=shown;shown=function(){const l=s0();return window.__k&&st.sort!=='Biggest first'?[...l].sort(window.__k):l}}
+let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>render(),80)});
+addEventListener('hashchange',()=>load(location.hash.slice(1)));
+load(location.hash.slice(1)||'1');
+</script>
+</body>
+</html>

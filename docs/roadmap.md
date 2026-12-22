@@ -40,7 +40,7 @@ Each stage ends with something usable and gets a short spec before work starts. 
    **Status:** built and tested with fakes.
 4. **Removing attachments:** run the queue, with a preview of the result, history and undo. Spec: [plans/stage-4-removing/spec.md](plans/stage-4-removing/spec.md).
    **Status:** built, and cleaning and undo passed on the real test account. Run queue is on.
-   **Then a polish pass over the whole interface,** before stage 5 adds more to it.
+   **Next: the interface polish,** before stage 5 adds more to it. Spec and mockup: [plans/interface-polish/spec.md](plans/interface-polish/spec.md).
 5. **Downsizing, and saving attachments to the computer:** the two features that download whole attachments, within a daily limit. Images first, then videos.
 6. **Permanent delete and multiple accounts.**
 7. **Release:** finish the README with screenshots, and test installing on macOS and Windows. Setup steps are added to the README as we learn them.
