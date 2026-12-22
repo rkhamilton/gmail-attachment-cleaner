@@ -78,7 +78,7 @@ export function Preview({
     >
       <Modal className="react-aria-Modal preview">
         <Dialog aria-label={`${tileName(tile)}, file ${index + 1} of ${count}`}>
-          <div>
+          <div className="preview-layout">
             <div className="preview-head">
               <div className="preview-title">
                 <Heading slot="title">{tileName(tile)}</Heading>
@@ -104,7 +104,13 @@ export function Preview({
                 <Icon name="close" size={20} />
               </Button>
             </div>
-            <div className="preview-stage">
+            {/* Pressing beside the picture closes it. By keyboard, Esc and Close do. */}
+            <div
+              className="preview-stage"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) onClose();
+              }}
+            >
               {/* Keyed by the attachment, so each starts fresh. */}
               <Content key={tile.id} tile={tile} />
               {count > 1 && (

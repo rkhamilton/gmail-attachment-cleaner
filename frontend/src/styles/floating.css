@@ -214,12 +214,31 @@
 
 /* The preview */
 
+/* The whole window, dark, so a picture is as big as the screen allows. */
+.preview-overlay {
+  background: rgb(14 18 24 / 94%);
+}
+
 .react-aria-Modal.preview {
-  width: min(980px, 100vw - 48px);
+  --muted: #b4bdc9;
+  width: 100vw;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: white;
 }
 
 .preview > .react-aria-Dialog {
   padding: 0;
+}
+
+.preview-layout {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100dvh;
 }
 
 .preview-head,
@@ -228,7 +247,28 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  padding: 14px 16px 14px 24px;
+  padding: 10px 16px 10px 24px;
+  background: rgb(14 18 24); /* solid, so nothing behind mixes with the words */
+}
+
+.preview .link {
+  color: #a9c8ff;
+}
+
+.preview .icon-button:hover {
+  background: rgb(255 255 255 / 14%);
+  color: white;
+}
+
+.preview :focus-visible,
+.preview [data-focus-visible] {
+  outline-color: white;
+}
+
+/* Above the buttons, and told apart from the dark behind it. */
+.preview .notice-area {
+  bottom: 76px;
+  border: 1px solid #46536a;
 }
 
 .preview-title {
@@ -253,8 +293,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  height: min(520px, 100vh - 260px);
-  background: var(--hover);
+  min-height: 0;
   overflow: hidden;
 }
 

@@ -130,7 +130,17 @@ test("open a picture full size and step through the email's files", async ({
   const dialog = page.getByRole("dialog");
   await expect(dialog.locator(".preview-picture")).toBeInViewport();
   await page.screenshot({ path: "test-results/preview.png" });
+  // It gets the whole window, apart from the bars above and below it.
+  const window = page.viewportSize()!;
+  const stage = (await dialog.locator(".preview-stage").boundingBox())!;
+  expect(stage.width).toBe(window.width);
+  expect(stage.height).toBeGreaterThan(window.height - 160);
   await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  await tile.click();
+  await expect(dialog.locator(".preview-picture")).toBeInViewport();
+  await dialog.locator(".preview-stage").click({ position: { x: 20, y: 20 } });
   await expect(dialog).toHaveCount(0);
 });
 
