@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed on 2026-12-22. Not agreed yet, and nothing is built.
+Agreed with the owner in discussion on 2026-12-22, reviewed by a fresh agent, and updated from both. Nothing is built yet.
 
 Building stage 5 of the [roadmap](../../roadmap.md). Features are in the [feature list](../../feature-list.md) (section 9), what we learned about picture formats is in the [API test results](../google-api-test/results.md), and the steps for cleaning one email are in the [stage 4 spec](../stage-4-removing/spec.md). Where the feature list and this spec differ, this spec wins.
 
@@ -10,152 +10,250 @@ Building stage 5 of the [roadmap](../../roadmap.md). Features are in the [featur
 
 A person can:
 
-1. Mark emails **Downsize**, and compare a picture with its smaller version before anything changes.
-2. Clean them, and find each email in Gmail with its pictures in the same places, smaller, and every other file as it was.
+1. Mark emails **Downsize**, and choose how small their pictures become.
+2. Clean them, and find each email in Gmail with its pictures in the same places, smaller, with all their photo information, and every other file as it was.
 3. Tick **Save the files to this computer first** on Ready to clean, and find every file in a folder they can open.
-4. See beforehand how long the downloading will take, in days if it is days.
-5. Lose power, network or sign-in at any point and never lose an email, or a file they asked to save.
+4. Save a single file from the preview.
+5. See beforehand how long the downloading will take, in days if it is days.
+6. Lose power, network or sign-in at any point and never lose an email, or a file they asked to save.
+
+## What people use this for
+
+Most attachments people clean are ones they don't care about, and those are removed without downloading anything. Downsizing is for pictures that are worth keeping but not worth their space. Saving is for the few that are worth having outside Gmail. So neither has to be fast for a whole mailbox, and removing must not become slower because of them.
+
+Someone who wants a copy of everything first is better served by [Google Takeout](https://support.google.com/accounts/answer/3024190), which doesn't use these allowances. The app mentions it when a save would take more than a day, and says that it gives one big file that needs a mail program to open.
 
 ## Changes to the feature list
 
 | Feature list | This spec | Why |
 |---|---|---|
-| Three folders by type, in Pictures, Movies and Documents | One folder, `Gmail Attachments` in the home folder, which can be changed | Everything from one email stays together, and there is one place to look or to move to another drive. macOS also asks for permission before a program may write to Documents. |
-| Settings for megapixels, format and quality | One choice of two sizes, always JPEG | Few people can judge those settings. WebP came out 40% smaller in our test, but on a photo already cut from 3 MB to a few hundred KB that gains little, and a picture saved out of an email should open anywhere. |
+| Three folders by type, in Pictures, Movies and Documents | One folder, `Gmail Attachments` in the home folder, which can be changed | There is one place to look, or to move to another drive. macOS also asks for permission before a program may write to Documents. |
+| `<account email>/YYYY/MM/sender/` | One folder per sender, with the date at the start of each file's name | Years, months and senders make many folders with a file or two in each. |
+| JPEG or WebP | Always JPEG | WebP came out 40% smaller in our test, but a picture saved out of an email should open anywhere, and keep its photo information in every program. |
 | Videos can be made smaller | After pictures work on the test account, with a short spec of its own | It needs ffmpeg on every computer, takes minutes a video, and shares nothing with pictures except the downloading. |
-| The note says where files were saved | The note says that they were saved, with the folder inside `Gmail Attachments` | A full path holds the person's user name, and would be quoted in replies. |
+| The note says where files were saved | The note says that they were saved, without the folder | A path holds the person's user name, and would be quoted in replies. |
 
 ## Google's limits
 
-Read on 2026-12-22 ([quotas](https://developers.google.com/workspace/gmail/api/guides/quotas), [errors](https://developers.google.com/workspace/gmail/api/guides/handle-errors), [bandwidth](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits)). The bandwidth page is written for Workspace accounts; Google publishes nothing for personal ones.
+Read on 2026-12-22 ([quotas](https://developers.google.com/workspace/gmail/api/guides/quotas), [errors](https://developers.google.com/workspace/gmail/api/guides/handle-errors), [bandwidth](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits)).
 
-- Downloading over IMAP: 2,500 MB a day. Going over suspends the account, usually for an hour and for up to 24.
-- The API's bandwidth limits are "equal to, but independent of, IMAP", and are shared by every API app the person uses. Going over returns 429 with a time to try again.
+- Downloading over IMAP: 2,500 MB a day, for Workspace accounts. Going over can suspend the account, "typically" for an hour and for up to 24. Mail apps count toward it. Google publishes nothing for personal accounts.
+- That page doesn't list the API. The errors page says the API's bandwidth limits are "equal to, but independent of, IMAP", so 2,500 MB is what we infer. Going over returns 429 with a time to try again.
 - Google publishes no hourly limit for IMAP or the API. For Gmail on the web it is 750 MB an hour.
 
-**These downloads use the API, not IMAP.** The person's mail apps use the IMAP allowance, and so do the app's thumbnails. The API has its own, and says when to come back instead of slowing the account.
+**These downloads use the API, not IMAP.** The person's mail apps and the app's thumbnails use the IMAP allowance, and going over that one can lock the account. The two could be added together, but the app doesn't: it would take from the mail apps' share for a gain nobody asked for.
 
 | Limit | Google's number | What the app does |
 |---|---|---|
-| Downloading by API, a day | 2,500 MB | At most 1,500 MB in any 24 hours |
+| Downloading by API, a day | 2,500 MB, inferred | At most 1,500 MB in any 24 hours |
 | Downloading by API, an hour | Not published | At most 500 MB in any hour |
-| Uploading by API, a day | 500 MB | At most 250 MB, as now |
+| Uploading by API, a day | 500 MB, inferred | At most 250 MB, as now |
 | Quota units a minute | 6,000 | At most 5,000, as now |
 
-- **Everything the API sends back in bulk is counted,** as it travels: base64 makes an email a third larger. That includes reading each copy back to check it.
+- **Files are fetched one at a time** (`messages.attachments.get`, 20 units each), after one request for the email's structure (`messages.get`, full, 60 units). Fetching the whole email in one request (`raw`) encodes files that are already encoded, which is about a third more data.
+- **Some emails are fetched whole all the same,** because their exact bytes matter: those with another email or a text file attached, and any whose parts, as the API lists them, don't match the index by position, type and name. Google doesn't document how its part numbers relate to IMAP's, or whether it returns text files in their original character set.
+- **An email is started only if all of it fits** in what is left of the hour's and the day's allowance, downloads and upload. Each file downloaded is kept on disk until its email is done, so an interruption never downloads it twice.
+- **Everything the API sends back is counted as it travels,** so a 2.4 MB photo counts as 3.2 MB. That includes reading each copy back to check it.
 - The expected size is counted before the request, and the real one after it. A download that fails counts in full.
 - The counts are saved, so a restart doesn't reset them.
-- **One request gets the whole email** (`messages.get`, raw, 60 units). Downsizing needs every part, because what isn't shrunk goes into the copy, and saving needs every file. So nothing is gained by fetching files one by one.
 - 429 and 403 are handled as in stage 4: the run pauses, the pause is saved, and nothing can cut it short.
 
-**Removing without saving still downloads no attachments.** Those emails are cleaned first in every run, so they never wait for a daily limit.
+At these limits the app downsizes about 400 typical phone photos a day: 3.2 MB down for each, and about 0.6 MB to read its copy back. An email that also holds a video costs far more, because the video has to be downloaded, uploaded and read back unchanged.
+
+**Removing without saving still downloads no attachments.** Those emails are cleaned first in every run, so they never wait for a daily limit. After them come the emails that free the most space for what they download.
 
 ## Downsizing
+
+### The settings
+
+On Ready to clean, when something there is marked Downsize:
+
+> **Make pictures smaller**
+> Size: 1 MP · **2 MP** · 4 MP   Quality: 80%
+> Each photo becomes about 300 KB. It looks the same on a phone or laptop, with less detail if you zoom in or print.
+
+- Quality goes from 50% to 95%. Both settings are remembered, and each run keeps the ones it started with.
+- The size per photo changes with the settings. Measured on one 12 megapixel, 2.4 MB iPhone photo, at quality 80: 190 KB at 1 MP, 310 KB at 2 MP and 530 KB at 4 MP. More photos are measured before settling the estimates.
+
+There is no before and after comparison: at 2 MP a photo is still about as large as the preview, so the two would look the same.
 
 ### Which pictures
 
 | Picture | What happens |
 |---|---|
-| JPEG, HEIC, TIFF, BMP, still WebP, PNG without transparency | Made smaller and saved as JPEG |
-| Animated pictures, and pictures with transparency | Left as they are |
-| Pictures the app can't read | Left as they are |
-| Pictures that wouldn't come out at least 20% smaller | Left as they are |
+| JPEG and HEIC, the formats phones and cameras use | Made smaller and saved as JPEG |
+| Every other format: PNG, WebP, TIFF, BMP, GIF, camera raw and so on | Left as they are |
+| A JPEG or HEIC that is damaged, CMYK, or holds several separate pictures | Left as they are |
 
-- Downsize is offered only for emails with a picture over 300 KB. Below that there is little to gain, and it keeps out emails whose only picture is a signature logo.
-- If nothing in an email turns out worth shrinking, nothing is changed in Gmail and the email is reported as "Its pictures are already small".
+**Only what can be shrunk simply and reliably is touched.** Others were considered: a TIFF can hold many pages, and its photo information can't be copied reliably; most PNGs are screenshots, whose text JPEG blurs. A format is one entry in a table, with a function that reads it, so another can be added without changing the rest. PNG would be next, if the owner's mailbox shows that it matters (see "What is recorded").
 
-### How small
+- **The app goes by what a file contains, not its label,** because older mail programs mislabel photos. iPhone photos are JPEGs with a second, hidden picture (MPO). Pillow calls those animated, so they need their own check.
+- **Photos with a short video hidden inside** (motion photos, from some Android phones) become ordinary photos. The app says so where they are labelled as such. A video sent as a file of its own is never touched.
 
-One choice, on Ready to clean when something there is marked Downsize:
+Downsize is offered only for emails with a JPEG or HEIC over 300 KB, by the index. Below that there is little to gain, and it keeps out emails whose only picture is a signature logo.
 
-- **Sharp on a big screen** (the default): up to 4 megapixels
-- **Smallest:** up to 2 megapixels
+### How a picture is made smaller
 
-The default is the larger one because this copy is the only one left after 30 days. In the API test, 2 megapixels at quality 80 took 1.6 to 4 MB photos to about 220 KB. Four should be about 450 KB, which still saves most of the space. We measure this on real photos before settling the estimate.
+1. **Shrink it** to the chosen number of megapixels, keeping its shape, with Pillow's Lanczos filter. A picture that is already that size or smaller keeps its dimensions: nothing is ever enlarged.
+2. **Save it as JPEG** at the chosen quality.
+3. **Put the original's photo information back** (see below).
+4. **Compare the file sizes,** photo information included. Unless the new file is at least 20% smaller, the original is kept, byte for byte. So a picture is never replaced by a larger file.
 
-Kept: the date taken, camera, place, and color profile. The rotation is applied to the picture itself. Dropped: the preview and any second image hidden inside the file, such as an iPhone's HDR layer.
+**If no picture in an email comes out smaller, nothing is changed in Gmail.** The email becomes Keep files, so that it isn't downloaded again by every clean, and the run's result says how many there were and why: "Its pictures are already small", or "Its pictures couldn't be made smaller". It isn't counted as a failure.
+
+### Photo information
+
+**Everything the original says about the photo is kept:** date, place, camera, lens, exposure, the camera maker's own notes, captions, keywords, ratings, copyright, and the color profile.
+
+- For a JPEG, its information blocks (EXIF, XMP, IPTC, ICC and comments) are copied into the new file byte for byte, not read and written again. Rewriting loses what a library doesn't understand, such as the maker's notes.
+- **The picture isn't rotated.** Its stored direction and its orientation tag both stay as they were, so they still agree, and so does the small preview inside the EXIF.
+- Only the tags giving the width and height in pixels are changed, in place, to the new ones: in EXIF, and in XMP if they are there too.
+- For a HEIC, the same blocks are taken from the file and written as JPEG holds them. pillow-heif turns the picture upright and sets the orientation tag to match.
+- **Left out:** a second picture or a video hidden in the file, such as an iPhone's HDR layer, and only the entries that point to it. The result is an ordinary, non-HDR photo.
+- **If any of the information can't be carried over** (a block too large for a JPEG, say), the picture is left as it is.
+
+For the builder: copy a fixed list of blocks and drop the rest, such as the index of hidden pictures and Apple's `AROT`. Never copy Adobe's APP14, which describes how the old file stored its colors and can make them wrong in the new one. Pillow writes the comment by itself, so don't add it twice.
 
 ### In the email
 
 - Each picture stays in its part, inline or attached as before, with the same content ID, so pictures shown in the text still show there. Its name changes only if its type does: `beach.heic` becomes `beach.jpg`.
-- All other parts go into the copy byte for byte.
-- The note: "[Pictures made smaller: beach.jpg (3.2 MB to 450 KB)]".
-
-### Before and after
-
-In the preview, an email's picture gets **See it downsized**, which switches between the original and the smaller one, with both sizes. It uses the file the preview has already downloaded and the same code as the real run.
+- Every other file has the same contents. Unless the email was fetched whole, the file is encoded again, so its lines may be broken in other places.
+- The note: "[Pictures made smaller: beach.jpg (3.2 MB to 310 KB)]".
 
 ### Afterwards
 
 - **The copy still has attachments, so the next scan finds it as a new email.** It is recorded as Keep files when it is made, or it would come back to be decided on again. The person can still choose to remove its files later. Undo takes that record away.
-- A downsized email counts once in the emails decided on, not once as cleaned and again as kept.
-- The estimates in the list and on Ready to clean use the chosen size instead of "half", and keep saying "about".
+- **An email changed twice is undone latest first.** If a downsized email's files are later removed, undoing the downsize would bring the original back beside the newest copy. So Undo on the earlier change says to undo the later one first. Undoing a whole run skips such emails and says how many.
+- A downsized email counts once in the emails decided on, not once as cleaned and again as kept, however many times it was changed.
+- The estimates in the list and on Ready to clean use the settings instead of "half", and keep saying "about".
 
 ## Saving files
+
+### Before cleaning
 
 On Ready to clean, in place of the amber warning:
 
 > ☐ **Save the files to this computer first**
 > Without this, they're gone for good once Gmail empties the Trash.
 
-Ticked, it shows the folder with **Change**, the size to download, the space free on that disk, and how long it takes:
+Ticked:
 
-> 4.3 GB to download, about 3 days. The app downloads up to 1.5 GB a day, so that Google doesn't limit your account.
+> ☑ **Save the files to this computer first**
+> They go in the **Gmail Attachments** folder in your home folder, in a folder for each sender. Each file's name starts with its email's date, for example: Mom › 2019-03-14 dog.jpg
+> **Open folder** · **Change folder**
+> 4.3 GB to download, about 4 days. The app downloads up to 1.5 GB a day, so that Google doesn't limit your account. If you only want a backup, Google Takeout can give you all your email, in one big file that needs a mail program to open.
 
 - Off by default, and remembered. It applies to the whole run: to every file removed, and to the original of every picture made smaller.
-- **Folders:** `Gmail Attachments/<account email>/2019/03/Coach Rivera/game.mp4`. Each file's date is the email's.
-- **The same file twice** (same name and contents, in the same folder) is saved once. A different file with the same name becomes `game (2).mp4`.
-- Names are made safe for macOS and Windows, and long paths are shortened. Files are marked as downloaded from the internet, as opened attachments already are.
-- **Change** opens the computer's own folder window.
 - The run doesn't start if the disk hasn't room for the files and 1 GB to spare. If the folder goes away or the disk fills during a run, the run stops and says so. No email is marked as failed for it.
-- **Cleaned** says where each email's files were saved, with **Show in folder**.
+- **Cleaned** repeats where the files are, with **Open folder**.
 
-**The rule: an original goes to Trash only after its files are on the disk.** Each file is written under a temporary name, flushed to the disk, read back and compared, then renamed. Just before the original goes to Trash, the app checks that they are all still there at the right size.
+### Folders and names
+
+```
+Gmail Attachments/
+  Mom/
+    2019-03-14 dog.jpg
+    2019-03-14 dog (2).jpg
+    2019-04-02 garden.jpg
+  Sent by me/
+    2020-06-01 roof.pdf
+```
+
+- One layout, with no settings for it. If people ask, a choice of "by sender" or "by year" comes before anything more flexible.
+- **Every sender gets a folder,** even for one file. It is their name, or their address if they have none. Two addresses with the same name share a folder.
+- **The same contents twice in one folder** are saved once, under the first name, whatever the dates. So a logo in every email from someone is one file. A different file with the same name becomes `(2)`.
+- **A file is never written over.** Choosing a name and taking it happen under one lock, shared by the run and the preview, and the rename fails if the name has been taken meanwhile.
+- Names are made safe for macOS and Windows, and long ones are shortened. Each file's own date is set to the email's. Files are marked as downloaded from the internet, as opened attachments already are.
+- **Change folder** opens the computer's own folder window.
+
+**The rule: an original goes to Trash only after its files are on the disk.** Each file is written under a temporary name, flushed to the disk, read back and compared, then renamed. Just before the original goes to Trash, the app checks that they are all still there at the right size. One that has gone is saved again from the kept download.
+
+### One file, from the preview
+
+The preview gets **Save**, which puts the file shown into the same folder and says where. It is for keeping one or two from a batch that is about to be removed. It uses the file the preview has already downloaded, and saves the original: a HEIC is shown as a JPEG, but saved as the HEIC it was.
 
 ## Long runs
 
-Three days of downloading is one run that waits, as runs already do at the upload limit: "Today's 1.5 GB is downloaded. Carries on tomorrow at 9:14 am."
+**A run ends when the day's allowance is used.** The rest go back to Ready to clean, and a new run starts by itself when there is allowance again:
 
-- The app has to be running to carry on. If it was closed or the computer restarted, the rest are still in Ready to clean, as in stage 4, and Clean carries on. The confirmation says so when a run will take more than a day.
-- **Stop** works while waiting.
-- The time shown comes from the units, download and upload limits together, whichever is slowest.
+> **400 emails cleaned.** 600 carry on tomorrow at 9:14 am, if the app is open. **Don't carry on**
+
+Stage 4 waits inside the run instead. For days, that would block starting another clean, undoing, and changing a decision, all while nothing happens. The upload limit now works this way too.
+
+- The next run cleans what is in Ready to clean then, with the same settings. What was taken out stays out. Emails added meanwhile weren't confirmed, so they wait for the person to press Clean.
+- "Carry on at" is saved. If the app is opened after that time, it asks before carrying on, because opening the app shouldn't change Gmail by itself.
+- The computer has to be awake. The confirmation says this, and how many days it will take, when it is more than one.
+- Reaching the hour's allowance is a wait inside the run, as it is short.
+- The time shown comes from the units, download and upload limits together, whichever is slowest, and from whole emails, not only their pictures.
+
+## What is recorded
+
+**The owner's mailbox can be downloaded only so fast, so the first pass over it has to leave behind what is needed to improve the app.** Today it wouldn't: once an email is cleaned only its files' names and sizes are left, nothing says what a downloaded picture turned out to be, and the log keeps its latest 4 MB.
+
+This comes before any other part of stage 5, and before the app is used on a real mailbox.
+
+**For every file of every email cleaned, kept for good:** its type as labelled, size, whether it was inline, and what was done to it.
+
+**For every picture read, also:** the format it really is, width and height, whether it hides a second picture or a video, and which kinds of photo information it has (not what they say). Thumbnails already read the first 64 KB of most photos, which holds nearly all of this, so it costs no extra downloads.
+
+**For every picture downsized, or not:** the settings, the size after, how long it took, and if it was left alone, why.
+
+**For the limits, by day and by hour:** what was downloaded and uploaded, over IMAP and over the API, and for what (scanning, thumbnails, previews, cleaning, saving). For every pause Google asked for: when, its answer, and how much had been used in the hour and the 24 hours before.
+
+- It is kept in the account's database, which a scan never drops, and not in the log.
+- It stays on the computer, like everything else.
+- **A developer command prints a report** of counts and sizes only, with no names, addresses, subjects or file names, so it can be discussed without showing anyone's email.
+
+Questions it has to be able to answer:
+
+- How much space does each format take, and would shrinking PNGs be worth building?
+- How much do repeated files take? (On the [roadmap](../../roadmap.md).)
+- How good are the size and time estimates, at each setting?
+- Which pictures were left alone, and why?
+- How much of each day's allowance goes on what, and what came before Google slowed the account, if it ever does?
+- How much space do videos take, before building anything for them?
 
 ## How it works
 
-- **The rebuilder** is given the whole email's parts and a new picture for each one made smaller. It still works on bytes only and knows nothing about Gmail. The email's structure still comes from the same small IMAP request as now, and what the person saw is still compared with what Gmail describes.
-- **Shrinking a picture** is one function in `content.py`, used by the run and the preview. Bytes in, JPEG bytes or nothing out.
-- **The finished copy is kept in a private file until its email is done.** Stage 4 rebuilds the copy after an interruption, which costs nothing when it's a few KB. Here that would download the email again, and would compare the wrong thing if the size setting had changed meanwhile. Every email uses this, so there is one way through the steps.
-- **Saving** is its own module: it is given files, a folder and a date, and returns where they went.
+- **The rebuilder** is given the parts being kept and a new picture for each one made smaller. It still works on bytes only and knows nothing about Gmail. The email's structure still comes from the same small IMAP request as now, and what the person saw is still compared with what Gmail describes.
+- **Shrinking a picture** is its own module: bytes and settings in, JPEG bytes or nothing out.
+- **The finished copy is kept in a private file until its email is done.** Stage 4 rebuilds the copy after an interruption, which costs nothing when it's a few KB. Here that would download the files again. Every email uses this, so there is one way through the steps. It is on the disk before the record says that the copy is about to be added. If the file is missing after an interruption, the app looks for the copy in Gmail as now; if there is none, the email starts again from the beginning, and a copy that can't be compared is moved to Trash.
+- **Saving** is its own module: it is given files, a folder and a date, and returns where they went. A run and the preview both use it.
 - **Usage** in `gmail.py` counts downloads beside units and uploads.
-- **Records:** each cleaned email gains what was done to it (removed or downsized), each file's size before and after, and where it was saved. Each run gains its settings, so that changing them affects only the next one.
+- **Records:** each cleaned email gains what was done to it (removed or downsized), each file's size before and after, and where it was saved. Each run gains its settings, so that changing them affects only the next one. "What is recorded" says what else is kept.
 - `runner.py` is over 900 lines. Reading and building copies moves out of it into its own module first, as a separate commit that changes nothing.
 
 ## Tests
 
-- **Pictures:** every row of the table above, rotation, color profile, date and place kept, a damaged file, an enormous one, and that the result is never larger.
-- **Rebuilding:** parts not shrunk are the same byte for byte, inline pictures still show in the text, changed names and types, nested emails.
-- **Limits,** with a fake clock: a day's and an hour's downloads, read-backs counted, failed downloads counted, a restart in the middle, and no request during a pause.
-- **Saving:** names unsafe on Windows, the same name twice, the same file twice, a full disk, a folder that goes away, and stopping the app between every step. An original is never in Trash without its files on the disk.
+- **Pictures:** every row of the table above, each orientation, a photo with the wrong label, a photo smaller than the target, one that would come out larger, a damaged file and an enormous one.
+- **Photo information,** on real files from an iPhone, an Android phone and a camera, and motion photos from Google and Samsung phones: every tag in the original is in the result with the same value, apart from the ones listed. Compared with ExifTool while developing, and by block in the tests that stay.
+- **Rebuilding:** files not shrunk have the same contents, inline pictures still show in the text, changed names and types, an attached email, and a text file that isn't UTF-8.
+- **Limits,** with a fake clock: a day's and an hour's downloads, read-backs counted, failed downloads counted, a restart in the middle, no file downloaded twice after an interruption, and no request during a pause.
+- **Long runs:** the day's allowance ends a run, the next carries on with only what was confirmed, "Don't carry on", undo and another clean in between, and opening the app late.
+- **Undo:** an email changed twice, by itself and in a whole run.
+- **Records:** every question above can be answered after a run, a scan and an undo, and the report contains nothing personal.
+- **Saving:** names unsafe on Windows, the same name twice, the same file twice, saving from the preview during a run, a saved file deleted before the original goes, a full disk, a folder that goes away, and stopping the app between every step. An original is never in Trash without its files on the disk.
 - **Running:** stage 4's interruption tests, run again for downsizing and for removing with saving. Removals that download nothing go first.
 - **Scanning after a downsize:** the copy is kept, counted once, and comes back undecided after undo.
-- **Whole app (Playwright):** downsize an email, compare a picture, save files and find them on the disk.
+- **Whole app (Playwright):** downsize an email, save files and find them on the disk, save one from the preview.
 
 ### With the test account
 
 Asked for separately before it runs. About 15 emails, under 300 MB down and 50 MB up, and under 5,000 units.
 
-1. Downsize emails with photos inline and attached, HEIC and PNG, some with a PDF or video beside them. Compare each copy with its original.
+1. Downsize emails with JPEG and HEIC photos, inline and attached, some beside a PNG, a PDF, a video, an attached email or a text file that isn't UTF-8. Compare each copy with its original, photo information included. This also shows how the API's part numbers relate to IMAP's.
 2. Remove files with saving on, and compare the saved files with what was sent.
 3. Undo some of both.
 4. Look at the results in Gmail on the web and on a phone.
 
 ## Order of work
 
-1. Move reading and building copies out of `runner.py`.
-2. The download count and limits.
-3. Shrinking pictures, and rebuilding with them.
-4. The runner: downsizing, the kept copy, the order of a run.
-5. Turn Downsize on in the interface, with See it downsized and the size choice.
-6. Saving files.
-7. The checks with the test account.
-8. Videos: a short spec, then the same steps.
+1. What is recorded, and the report.
+2. Move reading and building copies out of `runner.py`.
+3. The download count and limits, and runs that carry on the next day.
+4. Shrinking pictures with their photo information, and rebuilding with them.
+5. The runner: downsizing, the kept files, the order of a run, undoing latest first.
+6. Turn Downsize on in the interface, with its settings.
+7. Saving files, in a run and from the preview.
+8. The checks with the test account.
+9. Videos: a short spec, then the same steps.
