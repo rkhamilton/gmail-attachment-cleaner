@@ -35,7 +35,7 @@ Someone who wants a copy of everything first is better served by [Google Takeout
 | `<account email>/YYYY/MM/sender/` | One folder per sender, with the date at the start of each file's name | Years, months and senders make many folders with a file or two in each. |
 | JPEG or WebP | Always JPEG | WebP came out 40% smaller in our test, but a picture saved out of an email should open anywhere, and keep its photo information in every program. |
 | Videos can be made smaller | After pictures work on the test account, with a short spec of its own | It needs ffmpeg on every computer, takes minutes a video, and shares nothing with pictures except the downloading. |
-| The note says where files were saved | The note says that they were saved, without the folder | A path holds the person's user name, and would be quoted in replies. |
+| The note says where files were saved | The note is the same whether or not they were saved | The owner's decision. The note says what changed in the email, not what the person did with the files or why. Cleaned shows where they are. |
 
 ## Google's limits
 

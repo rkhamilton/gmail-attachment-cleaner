@@ -16,6 +16,7 @@ from email.message import Message
 from typing import Literal
 
 from .content import message_text
+from .files import unnamed
 from .imap import Outline, Section, TextPart
 
 MARKER = "X-Gmail-Attachment-Cleaner"  # a header on every copy, so the app can recognise its own
@@ -117,18 +118,12 @@ def agrees(outline: Outline, parts: dict[Section, bytes]) -> bool:
     return files == described and pieces - files == {group for group in outline.groups if group}
 
 
-def without_attachments(
-    outline: Outline, parts: dict[Section, bytes], mark: str, saved: bool = False
-) -> Built:
-    """The message without its attachments, with a note of what was removed. `mark` goes in its header.
-
-    `saved` if the files are on the person's computer, which the note then says.
-    """
+def without_attachments(outline: Outline, parts: dict[Section, bytes], mark: str) -> Built:
+    """The message without its attachments, with a note of what was removed. `mark` goes in its header."""
     _check(outline)
     if any(section not in parts for section in sections(outline)):
         raise CannotRebuild("unreadable")
-    heading = "Attachments removed, after saving them to a computer:" if saved else "Attachments removed:"
-    return _Builder(outline, parts, heading).build(mark)
+    return _Builder(outline, parts, "Attachments removed:").build(mark)
 
 
 def with_smaller(
@@ -163,7 +158,7 @@ class _Builder:
         self.smaller = smaller or {}
         self.texts = {text.part: text for text in outline.text_parts}
         self.files = {a.part: a for a in outline.attachments} if smaller else {}  # those kept
-        names = {a.part: a.name or f"unnamed {a.content_type}" for a in outline.attachments}
+        names = {a.part: a.name or unnamed(a.content_type) for a in outline.attachments}
         if smaller:
             self.changed = [
                 Changed(part, _as_jpg(names[part]), new.was, len(new.data)) for part, new in smaller.items()

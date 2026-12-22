@@ -365,17 +365,11 @@ def test_the_latest_change_is_undone_first(app):
 # Saving files
 
 
-def test_removed_files_are_saved_and_the_note_says_so(saving_app, folder):
+def test_removed_files_are_saved(saving_app, folder):
     ended = saving_app.clean(A)
     assert (ended.ended, ended.done) == ("finished", 1)
     day = MAILBOX[0].date.astimezone().strftime("%Y-%m-%d")
     assert saved_files(folder) == {f"Pat/{day} dog.jpg": PHOTO, f"Pat/{day} a.pdf": PDF}
-    [text] = [
-        part.get_payload(decode=True).decode()
-        for part in message_from_bytes(saving_app.copies(A)[0].raw).walk()
-        if part.get_content_type() == "text/plain"
-    ]
-    assert "[Attachments removed, after saving them to a computer:" in text
     assert history.emails(saving_app.engine, 1, 0).emails[0].saved
 
 

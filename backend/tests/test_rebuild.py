@@ -63,6 +63,12 @@ def test_the_file_is_dropped_and_the_note_names_it():
     assert built.text == "Café at noon.\n\n[Attachments removed:\nmenu.pdf (1 KB)]"
 
 
+def test_a_file_without_a_name_is_named_in_plain_words():
+    nameless = PDF.replace('; name="menu.pdf"', "").replace('; filename="menu.pdf"', "")
+    built = clean(in_mixed("Content-Type: text/plain\n\nHello", nameless))
+    assert built.text == "Hello\n\n[Attachments removed:\nfile.pdf (1 KB)]"
+
+
 def test_the_note_goes_in_every_version_of_the_text():
     built = clean(INLINE).raw
     assert shape(built) == ["multipart/alternative", "text/plain", "multipart/related", "text/html"]

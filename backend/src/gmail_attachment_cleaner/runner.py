@@ -322,7 +322,7 @@ class Runner:
 
     def result(self, message_id: str) -> str:
         """What an email will say once its files are removed. Changes nothing in Gmail."""
-        return self.copies.says(message_id, saved=self.marks.options.get().save)
+        return self.copies.says(message_id)
 
     def look_in_trash(self) -> None:
         """Find out which originals have left Trash, if any are waiting there."""

@@ -116,11 +116,11 @@ class Copies:
         self._outline: Outline | None = None
         self._built: tuple[Job, Built] | None = None
 
-    def says(self, message_id: str, saved: bool) -> str:
+    def says(self, message_id: str) -> str:
         """What an email will say without its files, for the person to see beforehand."""
         outline, parts = self._pieces(message_id, [], Priority.ASKED)
         try:
-            return without_attachments(outline, parts, "preview", saved).text
+            return without_attachments(outline, parts, "preview").text
         except CannotRebuild as cannot:
             raise Failure(cannot.reason) from None
 
@@ -136,7 +136,7 @@ class Copies:
             if job.action == "downsize":
                 built = with_smaller(outline, parts, self._smaller(job, outline, parts), job.mark)
             else:
-                built = without_attachments(outline, parts, job.mark, saved=job.options.save)
+                built = without_attachments(outline, parts, job.mark)
         except CannotRebuild as cannot:
             raise Failure(cannot.reason) from None
         if job.whole:

@@ -181,7 +181,7 @@ def as_saved(email: bool, data: bytes) -> bytes:
     return data.replace(b"\r\n", b"\n").strip() if email else data
 
 
-def problems_with(original: bytes, copy: bytes, action: str, saved: bool) -> list[str]:
+def problems_with(original: bytes, copy: bytes, action: str) -> list[str]:
     was, now = message_from_bytes(original), message_from_bytes(copy)
     had, has = files(was), files(now)
     wanted = [smaller(file) for file in had] if action == "downsize" else []
@@ -200,8 +200,6 @@ def problems_with(original: bytes, copy: bytes, action: str, saved: bool) -> lis
     else:
         changed = [name for name, *_ in had]
     problems += [f"the note doesn't name {name}" for name in changed if name and name not in after]
-    if ("saving" in after) != (saved and action == "remove"):
-        problems.append(f"the note is wrong about saving: {after!r}")
     return problems
 
 
@@ -282,7 +280,7 @@ def downsize_save_and_undo(tool: mailbox.Gmail, tmp_path) -> None:
             before = was[subject]
             if info.labels != set(before["labelIds"]) or info.thread_id != before["threadId"]:
                 problems.append(f"{subject}: was {before}, and the copy is {info}")
-            problems += [f"{subject}: {p}" for p in problems_with(sent[subject][0], copy, action, save)]
+            problems += [f"{subject}: {p}" for p in problems_with(sent[subject][0], copy, action)]
         assert not problems, "\n".join(problems)
 
     try:
