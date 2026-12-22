@@ -497,12 +497,16 @@ div.problem p {
   color: white;
 }
 
+/* The page that's open looks the same in the whole menu, however full the Queue is. */
 .nav-queue[aria-current] {
-  border-color: var(--accent-dark);
+  border-color: var(--accent);
+  background: var(--chosen);
+  color: var(--chosen-ink);
 }
 
-.nav-queue.full[aria-current] {
-  background: var(--accent-dark);
+.back {
+  align-self: flex-start;
+  margin-bottom: 0.75rem;
 }
 
 .nav-queue-top {

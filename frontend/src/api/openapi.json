@@ -1691,6 +1691,17 @@
               }
             ]
           },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
           "cleaned": {
             "type": "integer",
             "title": "Cleaned"
@@ -1717,6 +1728,7 @@
           "id",
           "started_at",
           "ended",
+          "seconds",
           "cleaned",
           "failed",
           "in_trash",
@@ -2098,6 +2110,17 @@
           "size": {
             "type": "integer",
             "title": "Size"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
           }
         },
         "type": "object",

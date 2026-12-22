@@ -65,6 +65,15 @@ export function Navigation({
   );
 }
 
+/** At the top of the Queue and History, because those pages take the filters' place. */
+export function BackToReview({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="back" onClick={onClick}>
+      ← Back to Review
+    </button>
+  );
+}
+
 function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

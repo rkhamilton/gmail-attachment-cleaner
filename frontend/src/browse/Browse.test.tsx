@@ -1146,8 +1146,8 @@ describe("running the queue", () => {
     send({ run: running });
     const area = document.querySelector(".run-status [role=status]")!;
     expect(area).toBeEmptyDOMElement();
-    send({ run_ended: ended });
-    expect(area).toHaveTextContent("Cleaned 2 emails.");
+    send({ run_ended: { ...ended, seconds: 19 } });
+    expect(area).toHaveTextContent("Cleaned 2 emails in 19 seconds.");
     expect(area).toBeInTheDocument();
   });
 
@@ -1218,6 +1218,7 @@ describe("history", () => {
         id: 4,
         started_at: "2019-03-15T12:00:00Z",
         ended: "finished",
+        seconds: 754,
         cleaned: 3,
         failed: 1,
         in_trash: 2,
@@ -1236,6 +1237,16 @@ describe("history", () => {
     await user.click(screen.getByRole("button", { name: /^History/ }));
     await screen.findByText(/^3 emails cleaned/);
   }
+
+  it("says how long a run took, and leads back to Review", async () => {
+    await openHistory();
+    expect(screen.getByText(/^3 emails cleaned/)).toHaveTextContent(
+      "3 emails cleaned, 1 failed, in 13 minutes",
+    );
+    await user.click(screen.getByRole("button", { name: "← Back to Review" }));
+    expect(await screen.findByText("Emails with attachments")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Back to Review/ })).toBeNull();
+  });
 
   it("lists a run's emails, with what was removed and what failed", async () => {
     await openHistory();

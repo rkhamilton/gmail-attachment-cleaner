@@ -59,7 +59,13 @@ def to_text(data: bytes, charset: str) -> str:
     except LookupError:
         charset = "utf-8"
     # A character cut in half at the end becomes a replacement character, which is dropped.
-    return data.decode(charset or "utf-8", "replace").rstrip("\ufffd")
+    text = data.decode(charset or "utf-8", "replace").rstrip("\ufffd")
+    if "\ufffd" in text and codecs.lookup(charset or "utf-8").name in ("ascii", "utf-8"):
+        # Old programs often didn't say what they used. If it isn't UTF-8 either, it was most likely Windows'.
+        text = data.decode("utf-8", "replace").rstrip("\ufffd")
+        if "\ufffd" in text and text.replace("\ufffd", "").isascii():
+            text = data.decode("windows-1252", "replace")
+    return text
 
 
 class _TextOfHtml(HTMLParser):

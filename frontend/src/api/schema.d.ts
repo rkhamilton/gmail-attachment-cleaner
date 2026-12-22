@@ -777,6 +777,8 @@ export interface components {
        */
       started_at: string;
       ended: components["schemas"]["End"] | null;
+      /** Seconds */
+      seconds: number | null;
       /** Cleaned */
       cleaned: number;
       /** Failed */
@@ -959,6 +961,8 @@ export interface components {
       left: number;
       /** Size */
       size: number;
+      /** Seconds */
+      seconds?: number | null;
     };
     /** @enum {string} */
     RunKind: "clean" | "undo";

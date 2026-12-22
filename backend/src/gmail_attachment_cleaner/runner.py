@@ -98,6 +98,7 @@ class RunEnded:
     failed: int
     left: int  # not started
     size: int  # freed, once the originals leave Trash
+    seconds: int | None = None  # how long it took, waiting included
 
 
 class Failure(Exception):
@@ -316,10 +317,11 @@ class Runner:
         )
 
     def _undo_all(self, ids: list[int]) -> None:
+        began = datetime.now(UTC)
         ended = self._go_through(ids, lambda n: self._start_undo(ids[n]))
         progress = self.progress
         left = progress.total - progress.done - progress.failed
-        self._finish(RunEnded("undo", ended, progress.done, progress.failed, left, 0))
+        self._finish(RunEnded("undo", ended, progress.done, progress.failed, left, 0, _seconds(began)))
         self.on_undone()
 
     def _go_through(self, items: list, start: Callable[[int], None]) -> End:
@@ -804,10 +806,15 @@ class Runner:
                 )
             )
             total = run.total
+            took = _seconds(run.started_at) if ended != "interrupted" else None
             session.commit()
         done = counts.get("cleaned", 0) + counts.get("freed", 0)
         left = 0 if ended == "finished" else min(total, len(self.marks.queued()))
-        return RunEnded("clean", ended, done, counts.get("failed", 0), left, size)
+        return RunEnded("clean", ended, done, counts.get("failed", 0), left, size, took)
+
+
+def _seconds(began: datetime) -> int:
+    return max(1, round((datetime.now(UTC) - began).total_seconds()))
 
 
 def _failed(message_id: str, reason: Reason) -> Decision:

@@ -186,7 +186,9 @@ test("run the queue, see it in History, and undo it", async ({ page }) => {
   await page.getByRole("button", { name: "Clean 3 emails" }).click();
   await expect(page.getByRole("progressbar")).toBeVisible();
   await page.screenshot({ path: "test-results/running.png" });
-  await expect(page.getByText(/^Cleaned 3 emails\./)).toBeVisible();
+  await expect(
+    page.getByText(/^Cleaned 3 emails in \d+ seconds?\./),
+  ).toBeVisible();
   await expect(page.getByText("Nothing is queued.")).toBeVisible();
   await progress(page, "8"); // cleaned emails still count
 
@@ -199,13 +201,13 @@ test("run the queue, see it in History, and undo it", async ({ page }) => {
     .first()
     .click();
   await expect(
-    page.getByText("Put back 1 email, with attachments."),
+    page.getByText(/^Put back 1 email, with attachments in \d+ seconds?\./),
   ).toBeVisible();
   await expect(page.locator(".run-email-state")).toHaveText("Undone");
   await page.getByRole("button", { name: "Undo run" }).click();
   await page.getByRole("button", { name: "Put back" }).click();
   await expect(
-    page.getByText("Put back 2 emails, with attachments."),
+    page.getByText(/^Put back 2 emails, with attachments in \d+ seconds?\./),
   ).toBeVisible();
   await expect(page.locator(".run").getByText("Undone").first()).toBeVisible();
 

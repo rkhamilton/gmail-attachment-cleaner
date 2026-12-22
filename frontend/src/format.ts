@@ -29,6 +29,16 @@ export function duration(seconds: number): string {
   return `about ${hours} ${hours === 1 ? "hour" : "hours"}`;
 }
 
+/** How long something took: "19 seconds", "12 minutes" or "1 hour 5 minutes". */
+export function took(seconds: number): string {
+  const some = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  if (seconds < 90) return some(seconds, "second");
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return some(minutes, "minute");
+  const hours = some(Math.floor(minutes / 60), "hour");
+  return minutes % 60 ? `${hours} ${some(minutes % 60, "minute")}` : hours;
+}
+
 export function timeLeft(seconds: number): string {
   const time = duration(seconds);
   return `${time.charAt(0).toUpperCase()}${time.slice(1)} left.`;

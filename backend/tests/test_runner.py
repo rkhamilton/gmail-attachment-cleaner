@@ -188,6 +188,13 @@ def test_emails_are_read_from_gmail_together(app):
     assert len(app.mail.part_requests) == 1
 
 
+def test_a_run_and_an_undo_say_how_long_they_took(app):
+    assert app.clean(A).seconds >= 1
+    assert history.runs(app.engine)[0].seconds >= 1
+    app.runner.undo(run_id=1)
+    assert app.done().seconds >= 1
+
+
 def test_cleaned_emails_count_as_reviewed(app):
     app.marks.mark([D], "keep")
     app.clean(A, B)

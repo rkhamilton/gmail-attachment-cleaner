@@ -16,18 +16,21 @@ import {
   undoCleaned,
   undoRun,
 } from "../api/client";
-import { count, shortDate, size, when } from "../format";
+import { count, shortDate, size, when, took } from "../format";
 import { emails, PROBLEMS } from "./marks";
+import { BackToReview } from "./Navigation";
 
 /** What past runs did, and undoing them while the originals are still in Trash. */
 export function History({
   account,
   savings,
   busy,
+  onBack,
 }: {
   account: string;
   savings: Savings;
   busy: boolean; // a run or an undo is in progress, so nothing else can start
+  onBack: () => void;
 }) {
   const [runs, setRuns] = useState<PastRun[] | null>(null);
   const [open, setOpen] = useState<number | null>(null);
@@ -47,6 +50,7 @@ export function History({
 
   return (
     <div className="history">
+      <BackToReview onClick={onBack} />
       <h1>History</h1>
       <dl className="savings">
         <div>
@@ -108,6 +112,7 @@ export function History({
                 <span>
                   {emails(run.cleaned)} cleaned
                   {run.failed > 0 && `, ${count(run.failed)} failed`}
+                  {run.seconds != null && `, in ${took(run.seconds)}`}
                 </span>
                 <span className="run-size">{size(run.size)}</span>
                 <span className={`badge badge-run-${runState(run).key}`}>

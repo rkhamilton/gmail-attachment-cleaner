@@ -27,6 +27,7 @@ class PastRun(BaseModel):
     id: int
     started_at: datetime
     ended: End | None  # None while it's running
+    seconds: int | None  # how long it took, unless it was cut short by the app closing
     cleaned: int  # emails, whatever happened to their originals since
     failed: int
     in_trash: int  # emails whose originals are still in Trash, so they can be undone
@@ -83,6 +84,7 @@ def runs(engine: Engine) -> list[PastRun]:
                 Run.id,
                 Run.started_at,
                 Run.ended,
+                Run.finished_at,
                 _count("cleaned", "freed", "undone", "restored"),
                 _count("failed"),
                 _count("cleaned"),
@@ -93,8 +95,19 @@ def runs(engine: Engine) -> list[PastRun]:
             .group_by(Run.id)
             .order_by(Run.id.desc())
         ).all()
-    names = ("id", "started_at", "ended", "cleaned", "failed", "in_trash", "undone", "size")
-    return [PastRun(**dict(zip(names, row, strict=True))) for row in found]
+    names = ("id", "started_at", "ended", "seconds", "cleaned", "failed", "in_trash", "undone", "size")
+    past = []
+    for run_id, started, ended, finished, *counts in found:
+        values = (run_id, started, ended, seconds(started, finished, ended), *counts)
+        past.append(PastRun(**dict(zip(names, values, strict=True))))
+    return past
+
+
+def seconds(started: datetime, finished: datetime | None, ended: End | None) -> int | None:
+    """How long a run took, if that's known: one cut short is only closed when the app next opens."""
+    if finished is None or ended == "interrupted":
+        return None
+    return max(1, round((finished - started).total_seconds()))
 
 
 def emails(engine: Engine, run_id: int, offset: int) -> PastEmails:

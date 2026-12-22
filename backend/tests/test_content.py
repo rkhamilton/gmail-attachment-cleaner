@@ -10,6 +10,7 @@ from gmail_attachment_cleaner.content import (
     embedded_preview,
     encoded_length,
     html_to_text,
+    message_text,
     text_start,
     thumbnail,
 )
@@ -112,3 +113,21 @@ def test_thumbnail_of_a_transparent_png_has_a_white_background():
 
 def test_data_that_is_not_a_picture_has_no_thumbnail():
     assert thumbnail(b"%PDF-1.4") is None
+
+
+@pytest.mark.parametrize(
+    ("data", "charset", "text"),
+    [
+        (b"D\xe9j\xe0 vu", "us-ascii", "Déjà vu"),  # really Windows' character set
+        (b"D\xe9j\xe0 vu", "", "Déjà vu"),
+        ("Déjà vu 👋".encode(), "us-ascii", "Déjà vu 👋"),  # really UTF-8
+        (
+            "写真".encode() + b"\xff" + "です".encode(),
+            "utf-8",
+            "写真\ufffdです",
+        ),  # one bad byte spoils no other
+        ("Déjà".encode()[:-1], "utf-8", "Déj"),  # only the start was downloaded
+    ],
+)
+def test_text_in_a_wrong_character_set_is_still_readable(data, charset, text):
+    assert message_text(data, "plain", charset, "8bit") == text

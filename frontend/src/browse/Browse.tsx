@@ -38,7 +38,7 @@ import { EmailListStore, saveInTurn } from "./list";
 import { emails, markedText, whyNot } from "./marks";
 import { MessageList } from "./MessageList";
 import { History } from "./History";
-import { Navigation, type Page } from "./Navigation";
+import { BackToReview, Navigation, type Page } from "./Navigation";
 import { Notice, type NoticeData } from "./Notice";
 import { Preview } from "./Preview";
 import { QueueBanner } from "./QueueBanner";
@@ -462,10 +462,12 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
               account={account}
               savings={state.savings}
               busy={run !== null}
+              onBack={() => changePage("review")}
             />
           </main>
         )}
         <main className="list-pane" hidden={inHistory}>
+          {inQueue && <BackToReview onClick={() => changePage("review")} />}
           {store.selected.size > 0 ? (
             <SelectionBar
               count={store.selected.size}
