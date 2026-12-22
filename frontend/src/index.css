@@ -504,6 +504,18 @@ div.problem p {
   color: var(--chosen-ink);
 }
 
+.history > .note {
+  margin: 1rem 0;
+}
+
+.note > p {
+  margin: 0;
+}
+
+.note > p + p {
+  margin-top: 0.6rem;
+}
+
 .back {
   align-self: flex-start;
   margin-bottom: 0.75rem;

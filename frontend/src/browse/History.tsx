@@ -58,7 +58,7 @@ export function History({
           <dd>{size(savings.freed)}</dd>
         </div>
         <div>
-          <dt>Waiting in Trash</dt>
+          <dt>Originals in Trash</dt>
           <dd>{size(savings.in_trash)}</dd>
         </div>
         <div>
@@ -67,19 +67,29 @@ export function History({
         </div>
       </dl>
       {savings.in_trash > 0 && (
-        <p className="note">
-          The space in Trash is freed when Gmail deletes the originals, 30 days
-          after they were cleaned. To free it now,{" "}
-          <a
-            href={`https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}#trash`}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            empty Trash in Gmail
-          </a>
-          . That deletes everything in Trash for good, and you can't undo after
-          that.
-        </p>
+        <div className="note">
+          <p>
+            <strong>
+              Your emails are still where they were in Gmail, without their
+              attachments.
+            </strong>{" "}
+            The originals are in Trash for 30 days, so Gmail may mention a
+            deleted message in their conversations. To get one back, use Undo
+            here: moving it out of Trash yourself leaves you with both.
+          </p>
+          <p>
+            The space is freed when Gmail deletes the originals. To free it now,{" "}
+            <a
+              href={`https://mail.google.com/mail/?authuser=${encodeURIComponent(account)}#trash`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              empty Trash in Gmail
+            </a>
+            . That deletes everything in Trash for good, and you can't undo
+            after that.
+          </p>
+        </div>
       )}
       {failed && (
         <p className="problem" role="alert">
@@ -296,7 +306,7 @@ const EMAIL_STATES: Partial<Record<PastEmail["state"], string>> = {
 
 function runState(run: PastRun): { key: string; label: string } {
   if (run.ended === null) return { key: "trash", label: "Running" };
-  if (run.in_trash > 0) return { key: "trash", label: "In Trash" };
+  if (run.in_trash > 0) return { key: "trash", label: "Can undo" };
   if (run.cleaned === 0) return { key: "undone", label: "Nothing changed" };
   if (run.undone === run.cleaned) return { key: "undone", label: "Undone" };
   return { key: "freed", label: "Freed" };

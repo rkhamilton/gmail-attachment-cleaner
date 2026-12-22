@@ -54,7 +54,7 @@ export function endedText(ended: RunEnded): string {
     said.push(`${emails(left)} ${left === 1 ? "is" : "are"} still queued.`);
   if (done)
     said.push(
-      `${size(ended.size)} will be free once the originals are deleted from Trash.`,
+      `${done === 1 ? "The original is" : "The originals are"} in Trash, and ${size(ended.size)} will be free once Gmail deletes ${done === 1 ? "it" : "them"}.`,
     );
   return said.join(" ") || "There was nothing left to clean.";
 }

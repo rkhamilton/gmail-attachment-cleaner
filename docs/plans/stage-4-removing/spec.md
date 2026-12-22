@@ -142,10 +142,10 @@ This replaces the dry run. The Queue already lists every email a run would chang
 
 > **Remove the attachments from 212 emails?**
 >
-> - Each email keeps its text, date, sender, labels and conversation. A note lists what was removed.
-> - The original emails, with their attachments, go to Gmail's Trash. Gmail deletes them for good after 30 days. Until then you can undo.
+> - Each email is replaced by a copy without its attachments. The copy has the same text, date, sender, labels and conversation, and a note of what was removed.
+> - The original goes to Gmail's Trash. So for 30 days Gmail has both: the copy where the email was, and the original in Trash in case you want to undo. Then Gmail deletes the original for good.
 > - **Attachments aren't saved to this computer.** Open any you want to keep first.
-> - This frees about 1.8 GB, once the originals are deleted from Trash.
+> - This frees about 1.8 GB, once Gmail deletes the originals from Trash.
 > - It takes about 6 minutes. You can keep using the app, or stop at any time.
 >
 > Cancel · Clean 212 emails
