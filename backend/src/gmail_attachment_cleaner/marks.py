@@ -79,6 +79,7 @@ class Estimate(BaseModel):
     emails: int  # those it can apply to
     photos: int  # in them, that it is tried on
     videos: int
+    untouched: list[Literal["picture", "video"]]  # kinds they hold, of which none can be made smaller
     frees: int  # bytes, about
     photo_size: int  # about how many bytes a photo made smaller has
 
@@ -228,10 +229,12 @@ class Marks:
         """What marking these emails Downsize would do. Changes nothing."""
         with Session(self.engine) as session:
             emails = self._sort(session, ids, "downsize").can
-            photos, videos, freed = session.execute(
+            photos, videos, all_pictures, all_videos, freed = session.execute(
                 select(
                     func.count().filter(Attachment.photo),
                     func.count().filter(Attachment.video),
+                    func.count().filter(Attachment.kind == "picture"),
+                    func.count().filter(Attachment.kind == "video"),
                     func.sum(plan.shrinking_frees(settings)),
                 ).where(among(Attachment.message_id, emails))
             ).one()
@@ -239,6 +242,10 @@ class Marks:
             emails=len(emails),
             photos=photos,
             videos=videos,
+            untouched=[
+                *(["picture"] if all_pictures and not photos else []),
+                *(["video"] if all_videos and not videos else []),
+            ],
             frees=round(freed or 0),
             photo_size=settings.photo_size(),
         )

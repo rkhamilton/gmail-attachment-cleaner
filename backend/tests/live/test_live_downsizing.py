@@ -167,7 +167,7 @@ def words(message: Message) -> str:
 def smaller(file):
     """What a file should have become: the photo as the app makes it, or itself."""
     name, kind, cid, data = file
-    if kind not in ("image/jpeg", "image/heic") or len(data) < 300_000:
+    if kind not in ("image/jpeg", "image/heic") or len(data) <= 150_000:
         return file
     if kind == "image/heic":
         name = str(Path(name).with_suffix(".jpg"))

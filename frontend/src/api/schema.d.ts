@@ -715,6 +715,8 @@ export interface components {
       photos: number;
       /** Videos */
       videos: number;
+      /** Untouched */
+      untouched: ("picture" | "video")[];
       /** Frees */
       frees: number;
       /** Photo Size */

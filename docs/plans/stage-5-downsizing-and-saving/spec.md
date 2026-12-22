@@ -95,7 +95,7 @@ There is no before and after comparison: at 2 MP a photo is still about as large
 - **The app goes by what a file contains, not its label,** because older mail programs mislabel photos. iPhone photos are JPEGs with a second, hidden picture (MPO). Pillow calls those animated, so they need their own check.
 - **Photos with a short video hidden inside** (motion photos, from some Android phones) become ordinary photos. The settings say so. A video sent as a file of its own is never touched.
 
-Downsize is offered only for emails with a JPEG or HEIC over 300 KB, by the index. Below that there is little to gain, and it keeps out emails whose only picture is a signature logo.
+Downsize is offered only for emails with a JPEG or HEIC over 150 KB (or a video, see [videos.md](videos.md)), by the index. The lowest settings make photos of about 120 KB, so below that no setting helps, and it keeps out most emails whose only picture is a signature logo. It was 300 KB at first, which hid the photo settings for photos that 1 MP could still halve. When an email's pictures or videos can't be made smaller, the dialog says so.
 
 ### How a picture is made smaller
 

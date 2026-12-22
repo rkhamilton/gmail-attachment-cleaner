@@ -261,6 +261,9 @@ class FakeServer {
         emails: n,
         photos: can.filter((r) => r.shrinks.includes("photo")).length,
         videos: can.filter((r) => r.shrinks.includes("video")).length,
+        untouched: can.some((r) => r.shrinks.includes("photo"))
+          ? []
+          : ["picture"],
         frees: (n * 1_000_000) / settings.megapixels,
         photo_size: settings.megapixels * 100_000,
       });
@@ -1243,6 +1246,7 @@ describe("Downsize", () => {
     await user.keyboard("{ArrowDown}d");
     expect(await screen.findByRole("group", { name: "Videos" })).toBeVisible();
     expect(screen.queryByRole("group", { name: "Photos" })).toBeNull();
+    expect(screen.getByText(/^Pictures stay as they are/)).toBeVisible();
     await user.click(screen.getByRole("radio", { name: "720p" }));
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Quality" }),

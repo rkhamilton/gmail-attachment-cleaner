@@ -123,7 +123,7 @@ class Shrinks:
 PHOTOS = Shrinks(
     ("image/jpeg", "image/jpg", "image/pjpeg", "image/heic", "image/heif"),
     (".jpg", ".jpeg", ".heic", ".heif"),
-    over=300_000,  # those below are often a signature's logo
+    over=150_000,  # the lowest settings make about 120 KB; those below are often a signature's logo
 )
 VIDEOS = Shrinks(
     ("video/mp4", "video/quicktime", "video/x-m4v", "video/3gpp", "video/3gpp2"),

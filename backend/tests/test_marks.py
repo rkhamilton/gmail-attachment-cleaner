@@ -94,9 +94,9 @@ def test_each_row_says_which_marks_can_apply(marks, index):
 @pytest.mark.parametrize(
     ("file", "offered"),
     [
-        (("IMG_1.HEIC", "application/octet-stream", 300_001), True),
-        (("photo", "image/jpeg", 300_001), True),
-        (("logo.jpg", "image/jpeg", 300_000), False),
+        (("IMG_1.HEIC", "application/octet-stream", 150_001), True),
+        (("photo", "image/jpeg", 150_001), True),
+        (("logo.jpg", "image/jpeg", 150_000), False),
         (("screen.png", "image/png", 5 * MB), False),
         (("IMG_2.MOV", "application/octet-stream", 1_000_001), True),
         (("clip", "video/mp4", 1_000_001), True),
@@ -108,6 +108,19 @@ def test_downsize_is_offered_for_big_files_of_the_kinds_it_can_shrink(engine, in
     add_messages(engine, [message(7, files=[file])])
     assert ("downsize" in index.rows(["70"])[0].marks) == offered
     assert Marks(engine).mark(["70"], "downsize").marked == offered  # the same rule, in the database
+
+
+@pytest.mark.parametrize(
+    ("beside", "untouched"),
+    [
+        (("IMG_1.jpg", "image/jpeg", 200_000), []),
+        (("logo.jpg", "image/jpeg", 20_000), ["picture"]),
+        (("report.pdf", "application/pdf", 5 * MB), []),
+    ],
+)
+def test_the_estimate_says_when_pictures_beside_a_video_stay_as_they_are(engine, beside, untouched):
+    add_messages(engine, [message(7, files=[("clip.mp4", "video/mp4", 5 * MB), beside])])
+    assert Marks(engine).estimate(["70"], DownsizeSettings()).untouched == untouched
 
 
 def test_an_email_made_smaller_and_cleaned_again_was_decided_on_once(marks, engine):

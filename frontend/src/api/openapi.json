@@ -1488,6 +1488,14 @@
             "type": "integer",
             "title": "Videos"
           },
+          "untouched": {
+            "items": {
+              "type": "string",
+              "enum": ["picture", "video"]
+            },
+            "type": "array",
+            "title": "Untouched"
+          },
           "frees": {
             "type": "integer",
             "title": "Frees"
@@ -1498,7 +1506,14 @@
           }
         },
         "type": "object",
-        "required": ["emails", "photos", "videos", "frees", "photo_size"],
+        "required": [
+          "emails",
+          "photos",
+          "videos",
+          "untouched",
+          "frees",
+          "photo_size"
+        ],
         "title": "Estimate",
         "description": "What marking emails Downsize would do, for the person to see while choosing the settings."
       },

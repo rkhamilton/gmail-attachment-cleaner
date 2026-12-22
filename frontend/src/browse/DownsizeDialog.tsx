@@ -102,6 +102,12 @@ export function DownsizeDialog({
                   onQuality={(video_quality) => change({ video_quality })}
                 />
               )}
+              {known?.untouched.map((kind) => (
+                <p key={kind}>
+                  {kind === "picture" ? "Pictures" : "Videos"} stay as they are:
+                  they're small already, or a kind the app can't make smaller.
+                </p>
+              ))}
               <p aria-live="polite">{known && <Result estimate={known} />}</p>
               <p className="small">
                 {photos &&
