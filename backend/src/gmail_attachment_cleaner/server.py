@@ -35,6 +35,7 @@ from .browse import (
     RowsRequest,
 )
 from .content import BROWSER_PICTURES
+from .copies import Failure
 from .core import AppState, Core, NotSignedIn
 from .files import NotFound
 from .google import KeyProblem, KeyProblemCode, NetworkError, SignInExpired
@@ -43,7 +44,7 @@ from .imap import AllMailHidden, Throttled
 from .marks import CantUndo, Choice, Marked, Reason
 from .previews import Preview, Window
 from .reader import OpenFailed, Paused, ReaderClosed
-from .runner import CantRun, Failure
+from .runner import CantRun
 
 COOKIE = "gac_session"
 KEEP_ALIVE = 25  # seconds between keep-alive comments on the event stream

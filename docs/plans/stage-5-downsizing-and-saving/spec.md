@@ -2,7 +2,7 @@
 
 ## Status
 
-Agreed with the owner in discussion on 2026-12-22, reviewed by a fresh agent, and updated from both. Step 1 of the order of work is built.
+Agreed with the owner in discussion on 2026-12-22, reviewed by a fresh agent, and updated from both. Steps 1 and 2 of the order of work are built.
 
 Building stage 5 of the [roadmap](../../roadmap.md). Features are in the [feature list](../../feature-list.md) (section 9), what we learned about picture formats is in the [API test results](../google-api-test/results.md), and the steps for cleaning one email are in the [stage 4 spec](../stage-4-removing/spec.md). Where the feature list and this spec differ, this spec wins.
 
@@ -222,7 +222,7 @@ Questions it has to be able to answer:
 - **Saving** is its own module: it is given files, a folder and a date, and returns where they went. A run and the preview both use it.
 - **Usage** in `gmail.py` counts downloads beside units and uploads.
 - **Records:** each cleaned email gains what was done to it (removed or downsized), each file's size before and after, and where it was saved. Each run gains its settings, so that changing them affects only the next one. "What is recorded" says what else is kept.
-- `runner.py` is over 900 lines. Reading and building copies moves out of it into its own module first, as a separate commit that changes nothing.
+- Reading, building and checking copies is in `copies.py`, apart from the steps of a run in `runner.py`.
 
 ## Tests
 

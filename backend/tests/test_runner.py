@@ -9,8 +9,9 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from gmail_attachment_cleaner import history, runner
+from gmail_attachment_cleaner import copies, history, runner
 from gmail_attachment_cleaner.browse import Index, ListRequest
+from gmail_attachment_cleaner.copies import Copies
 from gmail_attachment_cleaner.database import Cleaned, FileFacts, Run
 from gmail_attachment_cleaner.gmail import API, Gmail, Request, Response
 from gmail_attachment_cleaner.google import NetworkError, SignInExpired
@@ -778,13 +779,13 @@ def test_the_last_steps_never_wait_for_the_limit(app, monkeypatch):
 
 @pytest.mark.parametrize("header", [True, False], ids=["Message-ID", "none"])
 def test_a_lost_copy_in_another_conversation_is_found(app, monkeypatch, header):
-    real = app.runner.kept.build
+    real = app.runner.copies.build
 
     def build(*args, **kwargs):
         built = real(*args, **kwargs)
         return built if header else replace(built, raw=built.raw.replace(b"Message-ID:", b"X-Old-ID:"))
 
-    monkeypatch.setattr(app.runner.kept, "build", build)
+    monkeypatch.setattr(app.runner.copies, "build", build)
     misplace(app, 1)
     app.mail.lose_answers = True
     app.mail.api_failures = [None, NetworkError()]
@@ -795,7 +796,7 @@ def test_a_lost_copy_in_another_conversation_is_found(app, monkeypatch, header):
 def test_a_second_try_that_cannot_be_built_is_a_failure(app, monkeypatch):
     misplace(app, 1)
     close_at(app, 5)  # its misplaced copy is about to go to Trash
-    monkeypatch.setattr(runner._Kept, "_read", lambda *args: {})
+    monkeypatch.setattr(Copies, "_read", lambda *args: {})
     app.restart()
     assert app.done().failed == 1
     assert app.states() == {A: "failed"}
@@ -850,7 +851,7 @@ def test_emails_that_simply_cannot_be_cleaned_do_not_stop_the_run(app):
 
 
 def test_a_bug_in_the_app_leaves_the_original_alone(app, monkeypatch):
-    monkeypatch.setattr(runner, "without_attachments", lambda *args: 1 / 0)
+    monkeypatch.setattr(copies, "without_attachments", lambda *args: 1 / 0)
     app.clean(A)
     assert app.rows(A)[0].problem == "unexpected"
     app.check_one_of_each()

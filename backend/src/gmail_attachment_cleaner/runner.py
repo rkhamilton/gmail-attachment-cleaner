@@ -17,19 +17,19 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from email import message_from_bytes
-from email.utils import parsedate_to_datetime
 from typing import Literal
 
 from sqlalchemy import Engine, delete, func, select, update
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
+from .copies import MISPLACED, Copies, Failure, differences, same_date
 from .database import Cleaned, Decision, Message, Run
 from .gmail import Gmail, Info, LimitReached, Refused
 from .google import NetworkError, SignInExpired
-from .imap import Outline, Section, Throttled
+from .imap import Throttled
 from .marks import Marks, Reason
 from .reader import GmailReader, OpenFailed, Paused, Priority, ReaderClosed
-from .rebuild import MARKER, Built, CannotRebuild, sections, without_attachments
+from .rebuild import Built
 from .records import note_files
 from .scan import Cancelled, Turns
 
@@ -61,7 +61,6 @@ type RunPhase = Literal["working", "paused", "daily_limit", "offline"]
 type End = Literal["finished", "stopped", "problem", "interrupted"]
 
 READ_AHEAD = 20  # emails whose text is read from Gmail in one request
-SAME_DATE = timedelta(hours=1)
 LOOK_AGAIN = 60  # seconds before deciding that a copy that isn't there was never added
 SET_ASIDE_FOR = 60  # seconds before asking again which conversations are snoozed or muted
 LAST_STEPS = 65  # units: looking at both versions, changing the copy, and trashing the original
@@ -73,10 +72,6 @@ REFUSED_WAITS = (60, 300, 900, 3600)  # seconds between tries while Gmail refuse
 CLOCK_CHECK = 30  # seconds between looks at the clock while waiting, so sleep and wake don't matter
 NOT_YET = timedelta(hours=1)  # an original trashed this recently may not be listed in Trash yet
 FIXED_LABELS = {"SENT", "DRAFT", "TRASH", "SPAM", "CHAT"}  # Gmail doesn't let anyone change these
-# Kept as the reason while a copy that Gmail put in another conversation is replaced. Seen once in seven
-# copies on the test account, and the same copy added again went to the right one.
-MISPLACED = "conversation"
-HEADERS = ("From", "To", "Cc", "Bcc", "Reply-To", "Subject", "Date", "In-Reply-To", "References")
 
 
 @dataclass(frozen=True)
@@ -103,14 +98,6 @@ class RunEnded:
     size: int  # freed, once the originals leave Trash
     seconds: int | None = None  # how long it took, waiting included
     freed_by: datetime | None = None  # about when Gmail deletes the last of the originals
-
-
-class Failure(Exception):
-    """This email can't be cleaned or put back, and is left as it was."""
-
-    def __init__(self, reason: Reason):
-        super().__init__(reason)
-        self.reason: Reason = reason
 
 
 class _Stopped(Exception):
@@ -153,7 +140,7 @@ class Runner:
         self.on_change = on_change
         self.on_sign_in_expired = on_sign_in_expired
         self.on_undone = on_undone
-        self.kept = _Kept(engine, reader)
+        self.copies = Copies(engine, reader)
         self.progress: RunProgress | None = None
         self.ended: RunEnded | None = None
         self._jobs: deque[Callable[[], None]] = deque()
@@ -226,7 +213,7 @@ class Runner:
 
     def result(self, message_id: str) -> str:
         """What an email will say once cleaned. Changes nothing in Gmail."""
-        return self.kept.build(message_id, "preview", priority=Priority.ASKED).text
+        return self.copies.build(message_id, "preview", priority=Priority.ASKED).text
 
     def look_in_trash(self) -> None:
         """Find out which originals have left Trash, if any are waiting there."""
@@ -484,9 +471,9 @@ class Runner:
         """Build the copy, and fill in what the record needs to add and find it."""
         if "DRAFT" in info.labels:
             raise Failure("draft")
-        built = self.kept.build(row.message_id, row.mark, upcoming)
+        built = self.copies.build(row.message_id, row.mark, upcoming)
         header = message_from_bytes(built.raw)
-        if not _same_date(header["Date"], info.date):
+        if not same_date(header["Date"], info.date):
             raise Failure("date")
         row.thread_id, row.date = info.thread_id, info.date
         # The copy is added as read, because phones show a notification for a new unread email. Being unread
@@ -526,7 +513,7 @@ class Runner:
                 # Its copy may be there all the same, and mustn't be left beside the original.
                 found = []
                 with contextlib.suppress(Refused):
-                    found = self._copies(row)
+                    found = self._copies_in_gmail(row)
                     for extra in found[1:]:
                         self.gmail.trash(extra)
                 if found:
@@ -566,27 +553,27 @@ class Runner:
 
     def _find_copy(self, row: Cleaned) -> None:
         """It isn't known whether the copy was added, so look for it before adding it again."""
-        found = self._copies(row)
+        found = self._copies_in_gmail(row)
         if not found:
             # A minute from now, not from when it was added: that try may itself have taken minutes.
             self._wait_until(datetime.now(UTC) + timedelta(seconds=LOOK_AGAIN), "working")
-            found = self._copies(row)
+            found = self._copies_in_gmail(row)
         if not found:
             if not _outside_trash(self.gmail.info(row.message_id)):
                 self._fail(row, "deleted")  # by the person, so there is nothing to add a copy of
             try:
-                built = self.kept.build(row.message_id, row.mark)
+                built = self.copies.build(row.message_id, row.mark)
             except Failure as failure:
                 self._fail(row, failure.reason)
             added = self.gmail.insert(built.raw, json.loads(row.labels), row.thread_id)
-            found = [added, *(i for i in self._copies(row) if i != added)]
+            found = [added, *(i for i in self._copies_in_gmail(row) if i != added)]
         # Before moving on, because only this step looks for more than one.
         for extra in found[1:]:
             log.warning("Gmail had a second copy of an email; moving it to Trash")
             self.gmail.trash(extra)
         self._advance(row, "added", copy_id=found[0])
 
-    def _copies(self, row: Cleaned) -> list[str]:
+    def _copies_in_gmail(self, row: Cleaned) -> list[str]:
         return self.gmail.copies(row.mark, row.thread_id, row.message_id_header, row.date)
 
     def _check_copy(self, row: Cleaned) -> None:
@@ -596,7 +583,7 @@ class Runner:
             return
         self._seen[row.copy_id] = (time.time(), found[0])
         try:
-            problems = _differences(row, self.kept.build(row.message_id, row.mark), *found)
+            problems = differences(row, self.copies.build(row.message_id, row.mark), *found)
         except Failure as failure:  # the original can't be read any more, so nothing can be compared
             problems = [failure.reason]
         if problems:
@@ -649,7 +636,7 @@ class Runner:
         if row.reason == MISPLACED:
             try:
                 mark = secrets.token_hex(16)
-                built = self.kept.build(row.message_id, mark)
+                built = self.copies.build(row.message_id, mark)
             except Failure as failure:
                 self._fail(row, failure.reason)
             # Marked "check" from here on, so that a second misplaced copy is a failure. Its own mark tells
@@ -839,107 +826,3 @@ def _reason(error: Exception) -> Reason:
 
 def _outside_trash(info: Info | None) -> bool:
     return info is not None and not info.in_trash
-
-
-@dataclass
-class _Email:
-    uid: int
-    files: list[tuple[str, str, int]]  # part, name and size of each attachment in the index
-
-
-class _Kept:
-    """Reads the parts of emails that are kept, several emails at a time, and builds their copies."""
-
-    def __init__(self, engine: Engine, reader: GmailReader):
-        self.engine = engine
-        self.reader = reader
-        self._found: dict[str, tuple[Outline, dict[Section, bytes]]] = {}  # an email's contents never change
-
-    def build(
-        self,
-        message_id: str,
-        mark: str,
-        upcoming: list[str] | None = None,
-        priority: Priority = Priority.RUN,
-    ) -> Built:
-        email = self._found.get(message_id)
-        if email is None:
-            ids = [message_id, *(i for i in upcoming or [] if i != message_id)]
-            found = self._read(ids, priority)
-            if message_id not in found and len(ids) > 1:
-                found |= self._read([message_id], priority)  # one bad email mustn't fail the others
-            if message_id not in found:
-                raise Failure("unreadable")
-            if priority == Priority.RUN:
-                self._found = found
-            email = found[message_id]
-        outline, parts = email
-        indexed = self._emails([message_id]).get(message_id)
-        files = [(a.part, a.name, a.size) for a in outline.attachments]
-        if indexed is None or outline.id != message_id or files != indexed.files:
-            raise Failure("changed")
-        try:
-            return without_attachments(outline, parts, mark)
-        except CannotRebuild as cannot:
-            raise Failure(cannot.reason) from None
-
-    def _emails(self, ids: list[str]) -> dict[str, _Email]:
-        with Session(self.engine) as session:
-            return {
-                m.id: _Email(m.uid, [(a.part, a.name, a.size) for a in m.attachments])
-                for m in session.scalars(
-                    select(Message).where(Message.id.in_(ids)).options(selectinload(Message.attachments))
-                )
-            }
-
-    def _read(self, ids: list[str], priority: Priority) -> dict[str, tuple[Outline, dict[Section, bytes]]]:
-        uids = {email.uid: message_id for message_id, email in self._emails(ids).items()}
-        found = {}
-        try:
-            outlines = self.reader.call(priority, lambda m: m.outlines(list(uids)))
-            groups: dict[frozenset[Section], list[int]] = {}
-            for uid, outline in outlines.items():
-                groups.setdefault(frozenset(sections(outline)), []).append(uid)
-            for wanted, group in groups.items():
-                parts = self.reader.call(
-                    priority, lambda m, group=group, wanted=wanted: m.parts(group, list(wanted))
-                )
-                for uid in group:
-                    if uid in uids and uid in parts:
-                        found[uids[uid]] = (outlines[uid], parts[uid])
-        except imaplib.IMAP4.abort:
-            raise
-        except imaplib.IMAP4.error as error:
-            log.warning("Gmail refused to read emails for a run: %r", error)
-        return found
-
-
-def _same_date(header: str | None, date: datetime) -> bool:
-    try:
-        written = parsedate_to_datetime(header)
-    except TypeError, ValueError, AttributeError:
-        return False
-    if written.tzinfo is None:
-        written = written.replace(tzinfo=UTC)
-    return abs(written - date) <= SAME_DATE
-
-
-def _differences(row: Cleaned, built: Built, copy: Info, raw: bytes) -> list[str]:
-    """What is wrong with a copy as Gmail has it: nothing, if the original can go to Trash."""
-    problems = []
-    if copy.thread_id != row.thread_id:
-        problems.append("conversation")
-    if copy.labels != set(json.loads(row.labels)):
-        problems.append("labels")
-    if abs(copy.date - row.date) > SAME_DATE:
-        problems.append("date")
-    ours, theirs = message_from_bytes(built.raw), message_from_bytes(raw)
-    names = [*HEADERS, MARKER, *(["Message-ID"] if ours["Message-ID"] else [])]  # Gmail adds a missing one
-    problems += [name for name in names if ours.get_all(name) != theirs.get_all(name)]
-    if _body(raw) != _body(built.raw):
-        problems.append("contents")
-    return problems
-
-
-def _body(raw: bytes) -> bytes:
-    return raw.replace(b"\r\n", b"\n").partition(b"\n\n")[2].rstrip()

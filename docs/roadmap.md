@@ -42,7 +42,7 @@ Each stage ends with something usable and gets a short spec before work starts. 
    **Status:** built, and cleaning and undo passed on the real test account. Cleaning is on.
    The interface was then redesigned, which replaces the layout and names in the specs of stages 2 to 4. Spec and mockup: [plans/interface-polish/spec.md](plans/interface-polish/spec.md). **Next: stage 5.**
 5. **Downsizing, and saving attachments to the computer:** the two features that download whole attachments, within a daily limit. Pictures first, then videos. Spec: [plans/stage-5-downsizing-and-saving/spec.md](plans/stage-5-downsizing-and-saving/spec.md).
-   **Status:** the spec is agreed and reviewed. Step 1 of its order of work, what is recorded and the report, is built. Next: step 2.
+   **Status:** the spec is agreed and reviewed. Steps 1 and 2 of its order of work are built: what is recorded, the report, and `copies.py`. Next: step 3.
 6. **Permanent delete and multiple accounts.**
 7. **Release:** finish the README with screenshots, and test installing on macOS and Windows. Setup steps are added to the README as we learn them.
 
