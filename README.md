@@ -63,6 +63,12 @@ If Google signs the app out later, the app shows a **Sign in again** button. Not
 
 Google limits how much email any app can download or upload in a day, and slows down or briefly locks an account that goes over. The published numbers are on Google's [Gmail bandwidth limits](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits) page, which is written for paid Workspace accounts; we haven't found any for personal ones. The app stays well below them, and waits if Google asks it to. Removing attachments doesn't download them, so it uses very little.
 
+## What the app keeps on your computer
+
+The app keeps a list of your emails with attachments, small pictures of your photos, and a record of what it cleaned and how much it downloaded. The record helps to improve the app. All of it stays on your computer, and nobody else gets it unless you choose to share it.
+
+For developers: `uv run --project backend report` prints counts and sizes from that record, with no names, addresses, subjects or file names.
+
 ## For AI assistants
 
 To help someone set up the app, follow the steps above one at a time, and tell them exactly what to click. The app keeps its data and a log file (`logs/app.log`) in the system's app-data folder: on a Mac, `~/Library/Application Support/Gmail Attachment Cleaner`.

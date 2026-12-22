@@ -24,6 +24,7 @@ from .database import Attachment, Message
 from .imap import Section
 from .previews import Preview, thumbnail_file
 from .reader import GmailReader, Priority
+from .records import note_picture
 
 log = logging.getLogger(__name__)
 
@@ -108,7 +109,7 @@ class Files:
     def attachment(self, attachment_id: int) -> Download:
         """The whole file, downloading it if it isn't kept. Pictures a browser can't show come as JPEG."""
         info = self._info(attachment_id)
-        path = self._original(info)
+        path = self._original(attachment_id, info)
         if info.kind == "picture":
             if info.thumbnail != "ready":
                 self._thumbnail_from(path, attachment_id)
@@ -129,7 +130,7 @@ class Files:
         info = self._info(attachment_id)
         target = self.temporary / str(attachment_id) / _safe_name(info.name)
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(self._original(info), target)
+        shutil.copyfile(self._original(attachment_id, info), target)
         mark_as_downloaded(target)
         self.opener(target)
 
@@ -143,7 +144,7 @@ class Files:
                 a.message_id, a.message.uid, a.part, a.encoding, a.kind, a.thumbnail, a.content_type, name
             )
 
-    def _original(self, info: _Info) -> Path:
+    def _original(self, attachment_id: int, info: _Info) -> Path:
         """The file as it was attached, downloaded once and kept."""
         path = self.folder / f"{info.message_id}-{info.part}"
 
@@ -152,10 +153,18 @@ class Files:
             decoded = content.decode(data, info.encoding)
             if data.strip() and not decoded:
                 raise ValueError(f"part {info.part} could not be decoded")  # don't keep an empty file
+            if info.kind == "picture":
+                self._note(attachment_id, decoded)
             return decoded
 
         self._keep(path, download)
         return path
+
+    def _note(self, attachment_id: int, data: bytes) -> None:
+        with Session(self.engine) as session:
+            if attachment := session.get(Attachment, attachment_id):
+                note_picture(session, attachment, data, whole=True)
+                session.commit()
 
     def _part(self, uid: int, part: str) -> bytes:
         section = Section(part)

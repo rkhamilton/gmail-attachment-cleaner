@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from gmail_attachment_cleaner import history, runner
 from gmail_attachment_cleaner.browse import Index, ListRequest
-from gmail_attachment_cleaner.database import Cleaned, Run
+from gmail_attachment_cleaner.database import Cleaned, FileFacts, Run
 from gmail_attachment_cleaner.gmail import API, Gmail, Request, Response
 from gmail_attachment_cleaner.google import NetworkError, SignInExpired
 from gmail_attachment_cleaner.imap import Throttled
@@ -138,6 +138,25 @@ def app(engine, tmp_path):
     assert not lost, f"lost: {lost}"
     app.runner.close()
     app.reader.close()
+
+
+def test_the_files_of_a_cleaned_email_are_kept_on_record_through_an_undo_and_another_clean(app):
+    app.clean(A)
+
+    def recorded():
+        with Session(app.engine) as session:
+            return [(f.message_id, f.name, f.size) for f in session.scalars(select(FileFacts))]
+
+    assert recorded() == [(A, "a.jpg", 3_000_000)]
+    with Session(app.engine) as session:
+        row_id = session.scalar(select(Cleaned.id))
+    app.runner.undo(cleaned_id=row_id)
+    app.done()
+    app.idle()
+    assert app.states() == {A: "undone"}
+    add_messages(app.engine, [MAILBOX[0]])
+    app.clean(A)
+    assert recorded() == [(A, "a.jpg", 3_000_000)]
 
 
 def names(app: App) -> list[str]:

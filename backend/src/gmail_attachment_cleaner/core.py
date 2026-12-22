@@ -28,6 +28,7 @@ from .imap import Mailbox
 from .marks import Marks, Review, review
 from .previews import Preview, Previews
 from .reader import GmailReader, PauseFile, ReaderClosed
+from .records import Records
 from .runner import RunEnded, Runner, RunProgress
 from .scan import Scanner, ScanProgress, Totals, Turns, totals
 from .storage import Storage, write_private
@@ -84,7 +85,10 @@ class Account:
         folder = storage.account_dir(address)
         self.address = address
         self.engine = open_database(storage.database_file(address))
-        self.reader = GmailReader(open_mailbox, PauseFile(folder / "gmail-pause.json"), on_change=notify)
+        records = Records(self.engine)
+        self.reader = GmailReader(
+            open_mailbox, PauseFile(folder / "gmail-pause.json"), on_change=notify, records=records
+        )
         self.marks = Marks(self.engine, on_change=notify)
         self.index = Index(self.engine, address, self.marks)
         self.files = Files(self.engine, self.reader, folder, on_preview=publish)
@@ -99,7 +103,7 @@ class Account:
         )
         turns = Turns()
         self._closing = threading.Event()
-        self.gmail = Gmail(send, access_token, folder, on_change=notify, sleep=self._sleep)
+        self.gmail = Gmail(send, access_token, folder, on_change=notify, sleep=self._sleep, records=records)
         self.runner = Runner(
             self.engine,
             self.reader,

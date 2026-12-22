@@ -1,9 +1,11 @@
 import base64
 import io
+import struct
 
 import pytest
 from PIL import Image
 
+from gmail_attachment_cleaner import content
 from gmail_attachment_cleaner.content import (
     PICTURE_START,
     decode,
@@ -131,3 +133,45 @@ def test_data_that_is_not_a_picture_has_no_thumbnail():
 )
 def test_text_in_a_wrong_character_set_is_still_readable(data, charset, text):
     assert message_text(data, "plain", charset, "8bit") == text
+
+
+def block(marker: int, contents: bytes) -> bytes:
+    return b"\xff" + bytes([marker]) + struct.pack(">H", len(contents) + 2) + contents
+
+
+XMP = b"http://ns.adobe.com/xap/1.0/\x00"
+
+
+@pytest.mark.parametrize(
+    ("blocks", "holds"),
+    [
+        (b"", set()),
+        (block(0xE2, b"MPF\x00MM"), {"pictures"}),
+        (block(0xE2, b"ICC_PROFILE\x00") + block(0xED, b"Photoshop 3.0\x00"), {"icc", "iptc"}),
+        (block(0xE1, XMP + b'<x GCamera:MotionPhoto="1" GCamera:MotionPhotoVersion="1"/>'), {"xmp", "video"}),
+        (block(0xE1, XMP + b'<x GCamera:MotionPhoto="0"/>'), {"xmp"}),
+        (block(0xFE, b"hello"), {"comment"}),
+    ],
+)
+def test_the_start_of_a_jpeg_says_what_it_is(blocks, holds):
+    whole = jpeg(1600, 1200, grainy=True)
+    found = content.look((whole[:2] + blocks + whole[2:])[:2000])
+    assert (found.format, found.width, found.height, found.mode) == ("JPEG", 1600, 1200, "RGB")
+    assert found.holds == holds
+
+
+def test_a_jpeg_cut_off_before_its_size_is_still_a_jpeg():
+    found = content.look(photo(800, 600)[:300])
+    assert (found.format, found.width) == ("JPEG", None)
+
+
+@pytest.mark.parametrize("format", ["PNG", "HEIF", "GIF"])
+def test_other_pictures_are_what_they_contain(format):
+    out = io.BytesIO()
+    Image.new("RGB", (40, 30), "blue").save(out, format)
+    found = content.look(out.getvalue())
+    assert (found.format, found.width, found.height) == (format, 40, 30)
+
+
+def test_something_that_is_no_picture_is_unknown():
+    assert content.look(b"%PDF-1.4").format == "unknown"

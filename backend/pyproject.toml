@@ -20,6 +20,7 @@ dependencies = [
 
 [project.scripts]
 start = "gmail_attachment_cleaner.start:main"
+report = "gmail_attachment_cleaner.report:main"
 
 [build-system]
 requires = ["uv_build>=0.13.15,<0.14.0"]

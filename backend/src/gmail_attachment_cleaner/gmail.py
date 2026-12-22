@@ -24,6 +24,7 @@ import requests
 from .google import NetworkError, SignInExpired
 from .reader import PauseFile, next_pause
 from .rebuild import MARKER
+from .records import Records
 from .storage import write_private
 
 log = logging.getLogger(__name__)
@@ -181,6 +182,7 @@ class Gmail:
         on_change: Callable[[], None] = lambda: None,
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], None] = time.sleep,
+        records: Records | None = None,
     ):
         self.send = send
         self.access_token = access_token
@@ -189,6 +191,7 @@ class Gmail:
         self.on_change = on_change
         self.clock = clock
         self.sleep = sleep
+        self.records = records
         self._pause = self.pause_file.load()
         self._token: str | None = None
         self._lock = threading.Lock()
@@ -324,9 +327,14 @@ class Gmail:
                 self._make_room(UNITS[name], len(body or b"") if name == "messages.insert" else 0)
                 if self._token is None:
                     self._token = self.access_token()
-                response = self.send(
-                    Request(method, base + path, self._token, params or [], content_type, body)
-                )
+                response = Response(0)
+                try:
+                    response = self.send(
+                        Request(method, base + path, self._token, params or [], content_type, body)
+                    )
+                finally:
+                    if self.records:
+                        self.records.transferred("api", "cleaning", len(response.body), len(body or b""))
                 if response.status == 401 and attempt == 1:
                     self._token = None  # they last an hour
                     continue
@@ -369,6 +377,9 @@ class Gmail:
             previous = None  # a day went by without trouble
         self._pause = next_pause(previous, now, at_least=_retry_time(response, now))
         self.pause_file.save(self._pause)
+        if self.records:
+            units = round(sum(n for _, n in self.usage.units))
+            self.records.pushed_back("api", f"{response.status} {reason}", self._pause.until, units)
         log.warning(
             "Google limited %s (%d %s); pausing until %s",
             name,

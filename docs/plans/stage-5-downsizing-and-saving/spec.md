@@ -2,7 +2,7 @@
 
 ## Status
 
-Agreed with the owner in discussion on 2026-12-22, reviewed by a fresh agent, and updated from both. Nothing is built yet.
+Agreed with the owner in discussion on 2026-12-22, reviewed by a fresh agent, and updated from both. Step 1 of the order of work is built.
 
 Building stage 5 of the [roadmap](../../roadmap.md). Features are in the [feature list](../../feature-list.md) (section 9), what we learned about picture formats is in the [API test results](../google-api-test/results.md), and the steps for cleaning one email are in the [stage 4 spec](../stage-4-removing/spec.md). Where the feature list and this spec differ, this spec wins.
 
@@ -196,13 +196,14 @@ This comes before any other part of stage 5, and before the app is used on a rea
 
 **For every picture read, also:** the format it really is, width and height, whether it hides a second picture or a video, and which kinds of photo information it has (not what they say). Thumbnails already read the first 64 KB of most photos, which holds nearly all of this, so it costs no extra downloads.
 
-**For every picture downsized, or not:** the settings, the size after, how long it took, and if it was left alone, why.
+**For every picture downsized, or not** (added with step 5): the settings, the size after, how long it took, and if it was left alone, why.
 
 **For the limits, by day and by hour:** what was downloaded and uploaded, over IMAP and over the API, and for what (scanning, thumbnails, previews, cleaning, saving). For every pause Google asked for: when, its answer, and how much had been used in the hour and the 24 hours before.
 
 - It is kept in the account's database, which a scan never drops, and not in the log.
 - It stays on the computer, like everything else.
-- **A developer command prints a report** of counts and sizes only, with no names, addresses, subjects or file names, so it can be discussed without showing anyone's email.
+- It is always on, with no setting: if it had to be turned on first, what wasn't recorded couldn't be found out later.
+- **A developer command prints a report** (`uv run --project backend report`) of counts and sizes only, with no names, addresses, subjects or file names, so it can be discussed without showing anyone's email.
 
 Questions it has to be able to answer:
 

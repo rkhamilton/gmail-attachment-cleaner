@@ -30,6 +30,7 @@ from .imap import Outline, Section, Throttled
 from .marks import Marks, Reason
 from .reader import GmailReader, OpenFailed, Paused, Priority, ReaderClosed
 from .rebuild import MARKER, Built, CannotRebuild, sections, without_attachments
+from .records import note_files
 from .scan import Cancelled, Turns
 
 log = logging.getLogger(__name__)
@@ -474,6 +475,7 @@ class Runner:
             raise Failure(reason) from None
         with Session(self.engine) as session:
             session.add(row)
+            note_files(session, message_id)
             session.commit()
             row_id = row.id
         self._carry_on(row_id, first=lambda row: self._add_copy(row, built))

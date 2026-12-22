@@ -25,6 +25,7 @@ from .database import Message
 from .google import NetworkError, SignInExpired
 from .imap import Section, Throttled
 from .reader import GmailReader, OpenFailed, Paused, Priority, ReaderClosed
+from .records import note_picture
 from .storage import write_private
 
 log = logging.getLogger(__name__)
@@ -358,13 +359,18 @@ class Previews:
                 for picture in need.pictures:
                     attachment = attachments.get(picture.id)
                     if attachment is not None:
-                        attachment.thumbnail = self._thumbnail(message.id, picture, parts)
+                        data = self._data(picture, parts)
+                        note_picture(session, attachment, data, picture.whole)
+                        attachment.thumbnail = self._thumbnail(message.id, picture, data)
             session.commit()
             return [self._preview(message) for message in saved]
 
-    def _thumbnail(self, message_id: str, picture: _Picture, parts: dict[Section, bytes]) -> str | None:
+    @staticmethod
+    def _data(picture: _Picture, parts: dict[Section, bytes]) -> bytes:
         length = None if picture.whole else content.encoded_length(content.PICTURE_START, picture.encoding)
-        data = content.decode(parts.get(Section(picture.part, length), b""), picture.encoding, picture.whole)
+        return content.decode(parts.get(Section(picture.part, length), b""), picture.encoding, picture.whole)
+
+    def _thumbnail(self, message_id: str, picture: _Picture, data: bytes) -> str | None:
         made = None
         if picture.whole:
             made = content.thumbnail(data)

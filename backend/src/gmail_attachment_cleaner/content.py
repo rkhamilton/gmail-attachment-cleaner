@@ -6,6 +6,8 @@ import codecs
 import io
 import re
 import struct
+from collections.abc import Iterator
+from dataclasses import dataclass
 from html.parser import HTMLParser
 
 import pillow_heif
@@ -126,21 +128,24 @@ def embedded_preview(start: bytes) -> tuple[bytes, int] | None:
 
     Only the start of the file is needed: the EXIF data comes before the picture itself.
     """
-    if not start.startswith(b"\xff\xd8"):
-        return None
-    position = 2
-    while position + 4 <= len(start):
-        if start[position] != 0xFF:
-            return None
-        marker = start[position + 1]
-        if marker in (0xD9, 0xDA):  # end of image, or the picture data begins
-            return None
-        (length,) = struct.unpack(">H", start[position + 2 : position + 4])
-        segment = start[position + 4 : position + 2 + length]
+    for marker, segment in _segments(start):
         if marker == 0xE1 and segment.startswith(b"Exif\x00\x00"):
             return _exif_preview(segment[6:])
-        position += 2 + length
     return None
+
+
+def _segments(jpeg: bytes) -> Iterator[tuple[int, bytes]]:
+    """The marker and contents of each block of a JPEG before the picture data. The last may be cut short."""
+    if not jpeg.startswith(b"\xff\xd8"):
+        return
+    position = 2
+    while position + 4 <= len(jpeg) and jpeg[position] == 0xFF:
+        marker = jpeg[position + 1]
+        if marker in (0xD9, 0xDA):  # end of image, or the picture data begins
+            return
+        (length,) = struct.unpack(">H", jpeg[position + 2 : position + 4])
+        yield marker, jpeg[position + 4 : position + 2 + length]
+        position += 2 + length
 
 
 def _exif_preview(tiff: bytes) -> tuple[bytes, int] | None:
@@ -169,6 +174,71 @@ def _exif_preview(tiff: bytes) -> tuple[bytes, int] | None:
         return tiff[offset : offset + length], first.get(0x0112, 1)
     except KeyError, IndexError, struct.error:
         return None
+
+
+# What a picture is, for the app's records
+
+
+@dataclass(frozen=True)
+class Look:
+    """What a picture really is, whatever its label says."""
+
+    format: str  # as Pillow names it, or "unknown"
+    width: int | None = None  # None if what was read of the file doesn't reach it
+    height: int | None = None
+    mode: str | None = None  # as Pillow names it, such as "RGB" or "CMYK"
+    # The kinds of photo information in it (exif, xmp, iptc, icc, comment), and whether it hides more
+    # "pictures" or a "video".
+    holds: frozenset[str] = frozenset()
+
+
+_JPEG_SIZES = {*range(0xC0, 0xD0)} - {0xC4, 0xC8, 0xCC}  # the blocks that give its width and height
+_JPEG_BLOCKS = [
+    (0xE1, b"Exif\x00", "exif"),
+    (0xE1, b"http://ns.adobe.com/x", "xmp"),
+    (0xE2, b"ICC_PROFILE", "icc"),
+    (0xE2, b"MPF\x00", "pictures"),
+    (0xED, b"Photoshop 3.0", "iptc"),
+    (0xFE, b"", "comment"),
+]
+_MOTION = re.compile(rb"""(MotionPhoto|MicroVideo)(=["']1["']|>\s*1\s*<)""")  # Google's tags, in XMP
+_SAMSUNG_MOTION = b"MotionPhoto_Data"  # after the picture, in older Samsung photos
+
+
+def look(data: bytes) -> Look:
+    """What a picture is, from the whole file or, for a JPEG, only its start."""
+    if data.startswith(b"\xff\xd8"):
+        return _look_at_jpeg(data)
+    try:
+        with Image.open(io.BytesIO(data)) as picture:
+            info = picture.info
+            holds = {kind for kind, key in _INFO_KEYS if info.get(key)}
+            if getattr(picture, "n_frames", 1) > 1:
+                holds.add("pictures")
+            xmp = info.get("xmp")
+            if isinstance(xmp, bytes) and _MOTION.search(xmp):
+                holds.add("video")
+            return Look(picture.format or "unknown", *picture.size, picture.mode, frozenset(holds))
+    except Exception:  # damaged files make Pillow raise many kinds, and a record is never worth a failure
+        return Look("unknown")
+
+
+_INFO_KEYS = [("exif", "exif"), ("xmp", "xmp"), ("icc", "icc_profile"), ("comment", "comment")]
+
+
+def _look_at_jpeg(data: bytes) -> Look:
+    width = height = mode = None
+    holds = set()
+    for marker, segment in _segments(data):
+        if marker in _JPEG_SIZES and len(segment) >= 6:
+            height, width, colors = struct.unpack(">HHB", segment[1:6])
+            mode = {1: "L", 3: "RGB", 4: "CMYK"}.get(colors)
+        holds |= {kind for m, start, kind in _JPEG_BLOCKS if m == marker and segment.startswith(start)}
+        if marker == 0xE1 and _MOTION.search(segment):
+            holds.add("video")
+    if _SAMSUNG_MOTION in data:
+        holds.add("video")
+    return Look("JPEG", width, height, mode, frozenset(holds))
 
 
 _ORIENTATIONS = {

@@ -18,6 +18,7 @@ from enum import IntEnum
 from pathlib import Path
 
 from .imap import Mailbox, Throttled
+from .records import Purpose, Records
 from .storage import write_private
 
 log = logging.getLogger(__name__)
@@ -36,6 +37,15 @@ class Priority(IntEnum):
     RUN = 2  # cleaning the queue
     SCAN = 3
     WARM_UP = 4  # filling in ahead while the person isn't scrolling
+
+
+PURPOSES: dict[Priority, Purpose] = {
+    Priority.ASKED: "previews",
+    Priority.WINDOW: "list",
+    Priority.RUN: "cleaning",
+    Priority.SCAN: "scanning",
+    Priority.WARM_UP: "list",
+}
 
 
 class Paused(Exception):
@@ -101,6 +111,7 @@ class GmailReader:
         pause_file: PauseFile,
         on_change: Callable[[], None] = lambda: None,
         idle_close: float | None = None,
+        records: Records | None = None,
     ):
         self.open_mailbox = open_mailbox
         self.pause_file = pause_file
@@ -108,6 +119,9 @@ class GmailReader:
         self.idle_close = IDLE_CLOSE if idle_close is None else idle_close
         self._pause = pause_file.load()
         self._mailbox: Mailbox | None = None
+        self.records = records
+        self._purpose: Purpose = "scanning"  # what the request being made is for
+        self._recorded = 0  # bytes received that are in the records
         self._received_before = 0  # bytes received on connections already closed
         self._condition = threading.Condition()
         self._busy = False
@@ -130,8 +144,11 @@ class GmailReader:
             self.pause_file.clear()
             self.on_change()
 
-    def _throttled(self) -> None:
+    def _throttled(self, answer: str) -> None:
         self._pause = next_pause(self._pause, datetime.now(UTC))
+        self._record()
+        if self.records:
+            self.records.pushed_back("imap", answer, self._pause.until)
         self.pause_file.save(self._pause)
         log.warning(
             "Gmail throttled the account (%d in a row); pausing until %s",
@@ -156,6 +173,7 @@ class GmailReader:
         throttles this request. A connection that was idle and has gone stale is replaced once.
         """
         self._acquire(priority)
+        self._purpose = PURPOSES[priority]
         try:
             if until := self.paused_until:
                 raise Paused(until)
@@ -169,7 +187,13 @@ class GmailReader:
                 log.info("Gmail connection had gone stale (%r); opening a new one", error)
                 return self._run(request, False)
         finally:
+            self._record()
             self._release()
+
+    def _record(self) -> None:
+        received, self._recorded = self.received - self._recorded, self.received
+        if self.records and received:
+            self.records.transferred("imap", self._purpose, received)
 
     def _run[T](self, request: Callable[[Mailbox], T], reselect: bool) -> T:
         try:
@@ -185,9 +209,9 @@ class GmailReader:
                 self._drop_connection()
                 raise OpenFailed(str(error)) from error
             return request(self._mailbox)
-        except Throttled:
+        except Throttled as throttled:
             self._drop_connection()
-            self._throttled()
+            self._throttled(str(throttled))
             raise
 
     def _drop_connection(self) -> None:

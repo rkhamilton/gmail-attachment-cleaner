@@ -216,6 +216,59 @@ class Cleaned(Base):
     cleaned_at: Mapped[datetime | None]  # when the original went to Trash
 
 
+class FileFacts(Base):
+    """What the app learned about a file: every file of every email cleaned, and every picture read.
+
+    Kept for good, so that the app can be improved from a mailbox without downloading it again: see
+    report.py. Never dropped by a scan or a migration. Not linked to the messages table, which loses an
+    email once it's cleaned.
+    """
+
+    __tablename__ = "file_facts"
+
+    message_id: Mapped[str] = mapped_column(primary_key=True)
+    part: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    content_type: Mapped[str]  # as labelled
+    kind: Mapped[str]
+    size: Mapped[int]
+    stored: Mapped[int]  # the space it takes in Gmail
+    inline: Mapped[bool]
+    # For a picture that was read, what it really is: see content.Look. None until then.
+    format: Mapped[str | None]
+    width: Mapped[int | None]
+    height: Mapped[int | None]
+    mode: Mapped[str | None]
+    holds: Mapped[str | None]  # JSON
+
+
+class Transfer(Base):
+    """What was downloaded and uploaded in ten minutes, one way, for one purpose. Kept for good."""
+
+    __tablename__ = "transfers"
+
+    began: Mapped[datetime] = mapped_column(primary_key=True)
+    way: Mapped[str] = mapped_column(primary_key=True)  # see records.Way
+    purpose: Mapped[str] = mapped_column(primary_key=True)  # see records.Purpose
+    received: Mapped[int]
+    sent: Mapped[int]
+
+
+class PushBack(Base):
+    """A time Google asked the app to slow down, and what it had used by then. Kept for good."""
+
+    __tablename__ = "push_backs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime]
+    way: Mapped[str]
+    answer: Mapped[str]  # what Google said
+    until: Mapped[datetime]  # when the app may go on
+    # JSON: bytes [received, sent] by way, in the "hour" and the "day" before
+    used: Mapped[str]
+    units: Mapped[int | None]  # of the API's allowance, in the minute before
+
+
 class SavedView(Base):
     """A named set of filters the person saved."""
 

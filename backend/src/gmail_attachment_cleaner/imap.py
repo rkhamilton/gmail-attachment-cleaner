@@ -154,9 +154,10 @@ class _Imap(imaplib.IMAP4_SSL):
 
     def _get_tagged_response(self, tag, expect_bye=False):
         typ, data = super()._get_tagged_response(tag, expect_bye)
-        if any(isinstance(item, bytes) and b"[THROTTLED]" in item for item in data or ()):
-            self.throttled = True
-            raise Throttled()
+        for item in data or ():
+            if isinstance(item, bytes) and b"[THROTTLED]" in item:
+                self.throttled = True
+                raise Throttled(item.decode(errors="replace"))
         return typ, data
 
 
