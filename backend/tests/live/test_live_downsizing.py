@@ -11,6 +11,7 @@ What isn't undone is left cleaned, to look at in Gmail. `python -m tests.live.ma
 """
 
 import base64
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from email import message_from_bytes, policy
 from email.message import EmailMessage, Message
@@ -181,10 +182,10 @@ def as_saved(email: bool, data: bytes) -> bytes:
     return data.replace(b"\r\n", b"\n").strip() if email else data
 
 
-def problems_with(original: bytes, copy: bytes, action: str) -> list[str]:
+def problems_with(original: bytes, copy: bytes, action: str, become=smaller) -> list[str]:
     was, now = message_from_bytes(original), message_from_bytes(copy)
     had, has = files(was), files(now)
-    wanted = [smaller(file) for file in had] if action == "downsize" else []
+    wanted = [become(file) for file in had] if action == "downsize" else []
     problems = []
     if has != wanted:
         brief = [[(n, k, c, len(d)) for n, k, c, d in some] for some in (wanted, has)]
@@ -203,7 +204,8 @@ def problems_with(original: bytes, copy: bytes, action: str) -> list[str]:
     return problems
 
 
-def test_downsize_save_and_undo(tmp_path):
+@contextmanager
+def the_test_account():
     if not mailbox.load_manifest():
         pytest.skip("the test account has no test messages yet: run `python -m tests.live.mailbox fill`")
     tool = mailbox.Gmail()  # stops unless it is signed in to the test account
@@ -211,9 +213,30 @@ def test_downsize_save_and_undo(tmp_path):
     if lock is None:
         pytest.fail("close the app first")
     try:
-        downsize_save_and_undo(tool, tmp_path)
+        yield tool
     finally:
         lock.close()
+
+
+def connect(tool: mailbox.Gmail, down: int, up: int) -> tuple[Gmail, GmailReader]:
+    """The app's connections, if Google allows this much more today.
+
+    They use the app's own records of what it used and of any pause, so the test and the app share one
+    allowance.
+    """
+    key = Key.parse(tool.storage.key_file(tool.address).read_bytes())
+    token = RealGoogle().access_token(key, tool.storage.refresh_token(tool.address))
+    gmail = Gmail(send_to_google, lambda: token, tool.storage.account_dir(tool.address))
+    reader = GmailReader(tool.open_imap, pause_file(tool))
+    if gmail.paused_until or reader.paused_until:
+        pytest.fail("the app is keeping to a pause Google asked for")
+    gmail.check_allowance(down, up)
+    return gmail, reader
+
+
+def test_downsize_save_and_undo(tmp_path):
+    with the_test_account() as tool:
+        downsize_save_and_undo(tool, tmp_path)
 
 
 def add(tool: mailbox.Gmail, gmail: Gmail, sent: Sent) -> dict[str, dict]:
@@ -231,14 +254,7 @@ def downsize_save_and_undo(tool: mailbox.Gmail, tmp_path) -> None:
     sent = emails(tool.address)
     size = sum(len(raw) for raw, _ in sent.values())
     assert size < MOST_UP * 3 // 4, f"{size / 1e6:.0f} MB is too much to add"
-    key = Key.parse(tool.storage.key_file(tool.address).read_bytes())
-    token = RealGoogle().access_token(key, tool.storage.refresh_token(tool.address))
-    # The app's own records of what it used and of any pause, so the test and the app share one allowance.
-    gmail = Gmail(send_to_google, lambda: token, tool.storage.account_dir(tool.address))
-    reader = GmailReader(tool.open_imap, pause_file(tool))
-    if gmail.paused_until or reader.paused_until:
-        pytest.fail("the app is keeping to a pause Google asked for")
-    gmail.check_allowance(as_sent(size) * 3, MOST_UP)
+    gmail, reader = connect(tool, as_sent(size) * 3, MOST_UP)
 
     was = add(tool, gmail, sent)
     ids = {subject: added["id"] for subject, added in was.items()}

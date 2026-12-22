@@ -2,7 +2,7 @@
 
 ## Status
 
-Agreed with the owner on 2026-12-22. Steps 1 to 4 of the order of work are built. **Next: step 5, the check with the test account,** and looking at the quality numbers not measured yet.
+Agreed with the owner on 2026-12-22. All steps are built, and the check with the test account passed the same day (`tests/live/test_live_videos.py`): four emails cleaned and compared, two undone. Not done yet: the owner's look at the two left in Gmail, looking at the quality numbers not measured yet, and HDR10 samples.
 
 Checked without Google on public samples from Canon, Sony, Nokia and iPhone, and one iPhone 17 Pro Max clip:
 
