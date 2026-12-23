@@ -9,8 +9,8 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
 - Published as a public GitHub repo for anyone to use, including non-technical people. Their path is to tell their Claude to "set this up and run it for me" from the repo.
 - Runs on macOS and Windows (Linux is a nice-to-have).
 - **Repo contents for setup:**
-  - `README.md`: a regular GitHub README, written for a developer: what the app does, with screenshots, requirements, install commands, and creating the Personal mode Google OAuth client. It links to other projects' own install instructions instead of repeating them.
-  - `docs/user-guide.md`: for people who aren't developers. It explains what the app does to their email, how to get it installed, and how to use it.
+  - `README.md`: a regular GitHub README, written for a developer: what the app does, with screenshots, requirements, install commands, and creating the Personal mode Google OAuth client. It links to other projects' own install instructions, and gives the commands that install the required tools on Windows. It also has a message that people can give to an AI assistant to have the app installed for them, and notes for the assistant.
+  - `docs/user-guide.md`: for people who aren't developers. It explains what the app does to their email and how to use it, and links to the README for installing it.
   - Single-command install and start.
 - **In-app setup page:** on first run, the app shows the steps for creating the Google key and signing in, and explains in plain words what to do if one of them fails.
 - When the Google sign-in expires, the app shows a clear "Sign in again" prompt.

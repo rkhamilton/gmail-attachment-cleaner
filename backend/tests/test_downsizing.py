@@ -401,11 +401,13 @@ def test_removed_files_are_saved(saving_app, folder):
 
 
 def test_a_file_encoded_in_several_pieces_is_saved_whole(start_app, folder):
-    pieces = stored(PDF[:7]) + b"\r\n" + stored(PDF[7:])  # the first ends with padding
+    first, second = b"%PDF-1.4 a", b" contract."
+    pieces = stored(first) + b"\r\n" + stored(second)
+    assert pieces.count(b"==") == 2  # Python itself decodes this wrongly without an error
     app = start_app(MAILBOX, CONTENTS | {1: {"2": stored(PHOTO), "3": pieces}})
     app.marks.options.set(Options(save=True, folder=str(folder)))
     assert app.clean(A).done == 1
-    assert sorted(saved_files(folder).values()) == sorted([PHOTO, PDF])
+    assert sorted(saved_files(folder).values()) == sorted([PHOTO, first + second])
 
 
 def test_only_the_photos_that_change_are_saved_when_downsizing(saving_app, folder):

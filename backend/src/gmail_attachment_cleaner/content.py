@@ -36,8 +36,9 @@ def decode(data: bytes, encoding: str, complete: bool = True) -> bytes:
     match encoding.lower():
         case "base64":
             compact = re.sub(rb"[^A-Za-z0-9+/=]", b"", data)
-            # Usually one piece, but there may be several one after another, each with its own ending. Some
-            # versions of Python stop at the first ending without an error, so each is decoded by itself.
+            # Usually one piece, but there may be several one after another, each with its own ending. Given
+            # them together, Python can return wrong bytes without an error: older versions stop at the first
+            # ending, and newer ones can garble what follows it. So each piece is decoded by itself.
             pieces = [piece for piece in compact.split(b"=") if piece]
             if pieces and not complete:
                 pieces[-1] = pieces[-1][: len(pieces[-1]) // 4 * 4]  # cut where the download ended

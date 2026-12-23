@@ -41,6 +41,8 @@ def test_base64_with_a_stray_last_character_still_decodes():
 
 def test_base64_in_several_pieces_is_all_read():
     assert decode(b"SGVsbG8=\r\nUGF0Lg==\r\n", "base64") == b"HelloPat."
+    # Two endings of "==" are the ones Python itself decodes wrongly without an error.
+    assert decode(b"YQ==\r\nYg==\r\n", "base64") == b"ab"
     assert decode(b"SGVsbG8=\r\nUGF0Lg==\r\nSGVsb", "base64", complete=False) == b"HelloPat.Hel"
 
 
