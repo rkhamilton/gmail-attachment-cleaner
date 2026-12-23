@@ -34,7 +34,7 @@ Google counts Trash as storage, so the space is freed when Gmail deletes the ori
 ## Install
 
 ```sh
-git clone <repository URL> gmail-attachment-cleaner
+git clone https://github.com/rkhamilton/gmail-attachment-cleaner.git
 cd gmail-attachment-cleaner
 uv run --project backend start
 ```
