@@ -95,6 +95,7 @@ class Outline:
     text_parts: list[TextPart]
     groups: dict[str, str]  # multipart parts: number to subtype ("mixed"). "" is the whole message.
     content_ids: dict[str, str]  # part number to Content-ID, by which the text shows a picture
+    sizes: dict[str, int]  # part number to its size in bytes, exactly as stored (still encoded)
 
 
 @dataclass(frozen=True)
@@ -432,6 +433,7 @@ def parse_outline(values: dict) -> Outline:
     parts = list(_parts(structure, ""))
     groups: dict[str, str] = {}
     content_ids: dict[str, str] = {}
+    sizes: dict[str, int] = {}
 
     def look(body: list, section: str) -> None:
         if _is_group(body):
@@ -439,7 +441,9 @@ def parse_outline(values: dict) -> Outline:
             groups[section] = body[end].decode().lower()
             for number, child in enumerate(body[:end], 1):
                 look(child, f"{section}.{number}" if section else str(number))
-        elif body[3]:
+            return
+        sizes[section or "1"] = int(body[6] or 0)
+        if body[3]:
             content_ids[section or "1"] = body[3].decode("utf-8", "replace").strip().strip("<>")
 
     look(structure, "")
@@ -449,7 +453,17 @@ def parse_outline(values: dict) -> Outline:
         text_parts=[part for part in parts if isinstance(part, TextPart)],
         groups=groups,
         content_ids=content_ids,
+        sizes=sizes,
     )
+
+
+def is_whole(data: bytes, size: int | None) -> bool:
+    """Whether a part downloaded over IMAP is as long as Gmail says, so that none of it is missing.
+
+    Gmail gives the size as stored. If the lines are stored with bare line feeds, it sends each one a byte
+    longer than that. Found with the test account.
+    """
+    return size in (len(data), len(data) - data.count(b"\r\n"))
 
 
 def _address(address: list) -> str:

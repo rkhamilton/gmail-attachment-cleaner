@@ -208,7 +208,8 @@ def _ffmpeg(video: Path, arguments: list[str], check: Callable[[], None], say: s
         )
         try:
             if hasattr(os, "setpriority"):
-                os.setpriority(os.PRIO_PROCESS, ffmpeg.pid, 10)
+                # Never higher than the app's own, which the system refuses.
+                os.setpriority(os.PRIO_PROCESS, ffmpeg.pid, max(10, os.getpriority(os.PRIO_PROCESS, 0)))
             while True:
                 try:
                     failed = ffmpeg.wait(LOOK_EVERY)

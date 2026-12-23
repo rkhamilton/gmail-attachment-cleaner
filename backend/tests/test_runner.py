@@ -107,6 +107,16 @@ def test_emails_are_read_from_gmail_together(app):
     assert len(app.mail.part_requests) == 1
 
 
+@pytest.mark.parametrize("part", ["1", "1.MIME", "HEADER"])
+def test_an_email_whose_text_was_cut_short_is_left_alone_until_all_of_it_arrives(app, part):
+    app.mail.cut_short = {part}
+    assert app.clean(A).failed == 1
+    assert app.rows(A)[0].problem == "unreadable"
+    assert "TRASH" not in app.mail.stored[A].labels and not app.copies(A)
+    app.mail.cut_short = set()
+    assert app.clean(A).done == 1
+
+
 def test_a_run_and_an_undo_say_how_long_they_took(app):
     assert app.clean(A).seconds >= 1
     assert history.runs(app.engine)[0].seconds >= 1

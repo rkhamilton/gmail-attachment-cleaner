@@ -23,6 +23,7 @@ from gmail_attachment_cleaner.imap import (
 )
 
 ADDRESS = "person@example.com"
+FILE = b"QUJDRA=="  # an attachment as stored, unless a test gives its own
 KEY_FILE = json.dumps(
     {
         "installed": {
@@ -142,6 +143,7 @@ class FakeGmail:
         # The stored (encoded) bytes of each message's parts, by UID and part number.
         self.contents: dict[int, dict[str, bytes]] = {}
         self.part_requests: list[tuple[list[int], list[Section]]] = []
+        self.cut_short: set[str] = set()  # parts that arrive without their end, or "whole" for whole emails
         self.opened = 0  # connections opened
         self.closed = 0  # connections closed
         # The API's side.
@@ -232,13 +234,16 @@ class FakeGmail:
                 self.messages[uid] = replace(details, uid=uid)
         elif name == "messages.get" and params.get("format") == "raw" and message.raw is None:
             self.whole.append(message.id)
-            return _ok(_described(replace(message, raw=self._raw(message.id)), params))
+            return _ok(_described(replace(message, raw=self._cut("whole", self._raw(message.id))), params))
         elif name == "messages.modify":
             change = json.loads(request.body)
             if not change["addLabelIds"] and not change["removeLabelIds"]:
                 return Response(400)
             message.labels = (message.labels | set(change["addLabelIds"])) - set(change["removeLabelIds"])
         return _ok(_described(message, params))
+
+    def _cut(self, part: str, data: bytes) -> bytes:
+        return data[:-4] if part in self.cut_short else data  # a length that is still valid base64
 
     def _raw(self, message_id: str) -> bytes:
         """The whole of an email that the test started with, from what it shows over IMAP."""
@@ -252,8 +257,9 @@ class FakeGmail:
                 f'Content-Disposition: attachment; filename="{a.name}"\r\n'
                 f"Content-Transfer-Encoding: {a.encoding}\r\n\r\n".encode(),
             )
-            pieces.append(header + parts.get(a.part, b"QUJDRA=="))
-        return parts["HEADER"] + b"".join(b"--B\r\n" + piece + b"\r\n" for piece in pieces) + b"--B--\r\n"
+            pieces.append(header + parts.get(a.part, FILE))
+        raw = parts["HEADER"] + b"".join(b"--B\r\n" + piece + b"\r\n" for piece in pieces) + b"--B--\r\n"
+        return raw.ljust(details.size)  # as long as Gmail says. Nothing after the last boundary is shown.
 
     def headers(self, uid: int) -> dict[str, bytes]:
         """The header of an email and of its text, and its text, unless a test gives its own."""
@@ -297,11 +303,13 @@ class FakeMailbox:
 
     def outlines(self, uids: list[int]) -> dict[int, Outline]:
         self.gmail._maybe_fail()
-        return {
-            uid: Outline(m.id, m.attachments, m.text_parts, {"": "mixed"}, {})
-            for uid in uids
-            if (m := self.gmail.messages.get(uid))
-        }
+        found = {}
+        for uid in uids:
+            if m := self.gmail.messages.get(uid):
+                stored = self.gmail.headers(uid) | self.gmail.contents.get(uid, {})
+                sizes = {p.part: len(stored.get(p.part, FILE)) for p in [*m.text_parts, *m.attachments]}
+                found[uid] = Outline(m.id, m.attachments, m.text_parts, {"": "mixed"}, {}, sizes)
+        return found
 
     def parts(self, uids: list[int], sections: list[Section]) -> dict[int, dict[Section, bytes]]:
         self.gmail._maybe_fail()
@@ -310,7 +318,7 @@ class FakeMailbox:
         for uid in uids:
             stored = {**self.gmail.headers(uid), **self.gmail.contents.get(uid, {})}
             answer = {
-                section: stored[section.part][: section.length] if section.length else stored[section.part]
+                section: self.gmail._cut(section.part, stored[section.part])[: section.length]
                 for section in sections
                 if section.part in stored
             }

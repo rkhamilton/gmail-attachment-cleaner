@@ -87,6 +87,9 @@ def unusual() -> dict[str, bytes]:
             _text("utf-8", "base64", base64.encodebytes("Grüße 👋\n".encode()).replace(b"\n", b"\r\n")),
             _file(),
         ),
+        "Unusual: bare line feeds": _mixed(
+            _text("utf-8", "8bit", "Déjà vu\r\n\r\nTwice\r\n".encode()), _file()
+        ).replace(b"\r\n", b"\n"),
         "Unusual: invitation": _mixed(
             _mixed(
                 _text("utf-8", "7bit", b"Please come.\r\n"),
@@ -270,7 +273,8 @@ def test_clean_and_undo(tmp_path):
         states = {i: gmail.info(i) for i in ids}
 
         done: dict[str, Cleaned] = {}
-        for some in (ids[:1], ids[1:6], ids[6:11], ids[11:]):
+        # The mailbox tool's emails run out as this test uses them, so the last batches may be empty.
+        for some in filter(None, (ids[:1], ids[1:6], ids[6:11], ids[11:])):
             marks.mark(some, "remove")
             runner.run()
             ended = finish(runner)

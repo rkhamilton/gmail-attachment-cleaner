@@ -39,6 +39,7 @@ from .rebuild import (
     CannotRebuild,
     Smaller,
     agrees,
+    complete,
     contents,
     sections,
     split,
@@ -210,12 +211,17 @@ class Copies:
         outline = self._outline
         email = self._check(message_id, outline)
         path = self._file(message_id)
-        if not path.exists():
+        raw = path.read_bytes() if path.exists() else b""
+        if len(raw) != email.size:
             answer = self.gmail.raw(message_id, email.size)
             if answer is None:
                 raise Failure("changed")
-            _keep(path, answer[1])
-        parts = split(path.read_bytes())
+            raw = answer[1]
+            if len(raw) != email.size:
+                log.warning("Gmail sent %d bytes of an email of %d", len(raw), email.size)
+                raise Failure("unreadable")
+            _keep(path, raw)
+        parts = split(raw)
         if not agrees(outline, parts):
             log.warning("An email's parts aren't as Gmail describes them")
             raise Failure("unreadable")
@@ -357,8 +363,12 @@ class Copies:
                     priority, lambda m, group=group, wanted=wanted: m.parts(group, list(wanted))
                 )
                 for uid in group:
-                    if uid in uids and uid in parts:
-                        found[uids[uid]] = (outlines[uid], parts[uid])
+                    if uid not in uids or uid not in parts:
+                        continue
+                    if not complete(outlines[uid], parts[uid]):
+                        log.warning("Gmail sent parts of an email that aren't as long as it says")
+                        continue
+                    found[uids[uid]] = (outlines[uid], parts[uid])
         except imaplib.IMAP4.abort:
             raise
         except imaplib.IMAP4.error as error:

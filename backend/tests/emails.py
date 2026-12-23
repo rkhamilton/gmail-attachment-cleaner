@@ -74,7 +74,7 @@ QUJDRA==
 def as_imap(raw: bytes, message_id: str = "10") -> tuple[Outline, dict[Section, bytes]]:
     """What Gmail would say about this email over IMAP. Attachments' contents are left out of the parts."""
     header, _, body = raw.partition(b"\r\n\r\n")
-    outline = Outline(message_id, [], [], {}, {})
+    outline = Outline(message_id, [], [], {}, {}, {})
     parts = {Section("HEADER"): header + b"\r\n\r\n"}
 
     def look(header: bytes, body: bytes, number: str) -> None:
@@ -98,6 +98,7 @@ def as_imap(raw: bytes, message_id: str = "10") -> tuple[Outline, dict[Section, 
                 look(top, rest, f"{number}.{n}" if number else str(n))
             return
         part = number or "1"
+        outline.sizes[part] = len(body)
         encoding = (about["Content-Transfer-Encoding"] or "7bit").lower()
         if about["Content-ID"]:
             outline.content_ids[part] = about["Content-ID"].strip("<>")

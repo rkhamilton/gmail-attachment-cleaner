@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from . import APP_NAME, content
 from .database import SENT, Attachment, Message
-from .imap import Section
+from .imap import Section, is_whole
 from .previews import Preview, thumbnail_file
 from .reader import GmailReader, Priority
 from .records import note_picture
@@ -33,6 +33,7 @@ log = logging.getLogger(__name__)
 THUMBNAILS_LIMIT = 500_000_000  # bytes
 FILES_LIMIT = 1_000_000_000
 FILES_KEPT = 7 * 24 * 3600  # seconds a downloaded file is kept unopened
+CHECKED = ".checked"  # the ending of a kept file that is certain to be what was attached
 IN_USE = 600  # seconds: tidying leaves files written or used this recently, such as a download under way
 
 
@@ -194,10 +195,11 @@ class Files:
 
     def _original(self, attachment_id: int, info: _Info) -> Path:
         """The file as it was attached, downloaded once and kept."""
-        path = self.folder / f"{info.message_id}-{info.part}"
+        # Earlier versions kept files without the ending, before checking that they were whole and exact.
+        path = self.folder / f"{info.message_id}-{info.part}{CHECKED}"
 
         def download() -> bytes:
-            data = self._part(info.uid, info.part)
+            data = self._part(info.uid, info.part, whole=True)
             decoded = content.decode_exactly(data, info.encoding)
             # The person may save it and then remove the original, so a file that may be wrong isn't kept.
             if decoded is None or (info.size and not decoded):
@@ -215,11 +217,15 @@ class Files:
                 note_picture(session, attachment, data, whole=True)
                 session.commit()
 
-    def _part(self, uid: int, part: str) -> bytes:
+    def _part(self, uid: int, part: str, whole: bool = False) -> bytes:
+        """A part as stored. If it must be `whole`, raises Uncertain unless it is as long as Gmail says."""
         section = Section(part)
+        outline = self.reader.call(Priority.ASKED, lambda m: m.outlines([uid])).get(uid) if whole else None
         data = self.reader.call(Priority.ASKED, lambda m: m.parts([uid], [section])).get(uid, {}).get(section)
-        if data is None:
+        if data is None or (whole and outline is None):
             raise NotFound()
+        if outline and not is_whole(data, outline.sizes.get(part)):
+            raise content.Uncertain(f"part {part} isn't as long as Gmail says")
         return data
 
     def _keep(self, path: Path, download: Callable[[], bytes]) -> None:
@@ -290,9 +296,11 @@ class Files:
         )
 
         def useful(path: Path) -> bool:
-            # <message>-<part>, <message>-<part>.jpg (converted to JPEG) or <message>.txt. Parts have dots.
-            key = path.name.removesuffix(".jpg").removesuffix(".txt")
-            return key in parts or key in messages
+            # <message>-<part>.checked, the same with .jpg (converted to JPEG), or <message>.txt.
+            name = path.name.removesuffix(".jpg")
+            if name.endswith(CHECKED):
+                return name.removesuffix(CHECKED) in parts
+            return name.endswith(".txt") and name.removesuffix(".txt") in messages
 
         _remove(self.folder, useful, max_age=FILES_KEPT, limit=FILES_LIMIT)
         with Session(self.engine) as session:

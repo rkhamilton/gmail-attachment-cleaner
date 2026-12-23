@@ -144,6 +144,25 @@ def test_a_file_that_may_not_be_read_right_is_not_kept(setup, stored):
     assert setup.files.original(setup.ids["report.pdf"]).path.read_bytes() == PDF
 
 
+def test_a_file_that_was_cut_short_is_not_kept(setup):
+    setup.gmail.contents[1]["3"] = base64.b64encode(PDF + b"..")  # no padding, so what is left looks valid
+    setup.gmail.cut_short = {"3"}
+    with pytest.raises(Uncertain):
+        setup.files.original(setup.ids["report.pdf"])
+    setup.gmail.cut_short = set()
+    assert setup.files.original(setup.ids["report.pdf"]).path.read_bytes() == PDF + b".."
+
+
+def test_a_file_kept_by_an_earlier_version_is_downloaded_again(setup):
+    old = setup.files.folder / "10-3"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"decoded wrongly")
+    assert setup.files.original(setup.ids["report.pdf"]).path.read_bytes() == PDF
+    setup.files.tidy()
+    assert not old.exists()
+    assert (setup.files.folder / "10-3.checked").exists()
+
+
 def test_a_picture_loaded_for_its_thumbnail_is_not_downloaded_again_to_open_it(setup):
     picture = setup.ids["photo.jpg"]
     setup.files.load_thumbnail(picture)
@@ -238,7 +257,7 @@ def test_tidying_keeps_the_caches_under_their_limits_least_recently_used_first(s
     setup.files.attachment(setup.ids["photo.jpg"])
     old = setup.files.attachment(setup.ids["report.pdf"]).path
     os.utime(old, (time.time() - 3600, time.time() - 3600))
-    photo_file = setup.files.folder / "10-2"
+    photo_file = setup.files.folder / "10-2.checked"
     monkeypatch.setattr(files_module, "FILES_LIMIT", photo_file.stat().st_size)
     setup.files.tidy()
     assert not old.exists() and photo_file.exists()

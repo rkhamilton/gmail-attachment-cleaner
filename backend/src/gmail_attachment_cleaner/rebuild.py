@@ -19,7 +19,7 @@ from typing import Literal
 
 from .content import decode_exactly, encoding_name, message_text
 from .files import unnamed
-from .imap import Outline, Section, TextPart
+from .imap import Outline, Section, TextPart, is_whole
 
 MARKER = "X-Gmail-Attachment-Cleaner"  # a header on every copy, so the app can recognise its own
 HEADER = Section("HEADER")
@@ -114,11 +114,24 @@ def _divide(header: bytes, body: bytes, section: str, parts: dict[Section, bytes
 
 
 def agrees(outline: Outline, parts: dict[Section, bytes]) -> bool:
-    """Whether a whole email, once split, has exactly the parts that Gmail describes."""
+    """Whether a whole email, once split, has exactly the parts, and the sizes, that Gmail describes."""
     files = {s.part for s in parts if s != HEADER and not s.part.endswith(".MIME")}
     pieces = {s.part.removesuffix(".MIME") for s in parts if s.part.endswith(".MIME")}
     described = {part.part for part in [*outline.attachments, *outline.text_parts]}
-    return files == described and pieces - files == {group for group in outline.groups if group}
+    if files != described or pieces - files != {group for group in outline.groups if group}:
+        return False
+    return all(len(parts[Section(part)]) == outline.sizes.get(part) for part in files)
+
+
+def complete(outline: Outline, parts: dict[Section, bytes]) -> bool:
+    """Whether all of each part arrived over IMAP. Gmail gives no size for a header, but ends it with an empty
+    line."""
+    return all(
+        data == b"\r\n" or data.endswith(b"\r\n\r\n")
+        if section == HEADER or section.part.endswith(".MIME")
+        else is_whole(data, outline.sizes.get(section.part))
+        for section, data in parts.items()
+    )
 
 
 def without_attachments(outline: Outline, parts: dict[Section, bytes], mark: str) -> Built:

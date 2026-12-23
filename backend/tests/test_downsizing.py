@@ -440,12 +440,29 @@ def test_a_photo_with_other_text_inside_it_is_not_downsized(start_app):
     lines = stored(PHOTO).split(b"\r\n")
     damaged = b"\r\n".join([*lines[:500], b"junk", *lines[500:]])
     files = [("dog.jpg", "image/jpeg", 2_000_000), ("cat.jpg", "image/jpeg", 2_000_000)]
-    app = start_app([message(1, size=SIZE, files=files)], {1: {"2": damaged, "3": stored(PHOTO)}})
+    app = start_app([message(1, size=4_000_000, files=files)], {1: {"2": damaged, "3": stored(PHOTO)}})
     app.marks.last_downsize.set(ONE_MEGAPIXEL)
     assert app.downsize(A).done == 1
     [copy] = app.copies(A)
     assert damaged in copy.raw
     assert pixels(files_in(copy)["cat.jpg"]) == pytest.approx(1_000_000, rel=0.01)
+
+
+def test_an_email_that_was_cut_short_is_left_alone_until_all_of_it_arrives(app):
+    app.mail.cut_short = {"whole"}
+    assert app.downsize(A).failed == 1
+    assert app.rows(A)[0].problem == "unreadable"
+    assert "TRASH" not in app.mail.stored[A].labels and not app.copies(A)
+    app.mail.cut_short = set()
+    assert app.downsize(A).done == 1
+
+
+def test_an_incomplete_download_kept_on_the_disk_is_replaced(app):
+    kept = app.gmail.folder / "cleaning" / f"{A}.eml"
+    kept.parent.mkdir(parents=True)
+    kept.write_bytes(app.mail._raw(A)[:-4])
+    assert app.downsize(A).done == 1
+    assert app.mail.whole == [A]
 
 
 def test_nothing_changes_in_gmail_if_the_copy_would_lose_something(app, monkeypatch):

@@ -11,6 +11,7 @@ from gmail_attachment_cleaner.imap import (
     _values,
     batches,
     decode_label,
+    is_whole,
     parse,
     parse_details,
     parse_outline,
@@ -265,3 +266,27 @@ def test_requests_go_through_pythons_library_as_written(ask, sent):
     mailbox.imap, mailbox.received = imap, 0
     ask(mailbox)
     assert commands == [sent]
+
+
+def test_an_outline_has_each_parts_exact_size():
+    def sizes(structure):
+        return parse_outline(_values(response(structure))).sizes
+
+    assert sizes(PHOTO) == {"1": 7800}
+    assert sizes(mixed(TEXT, mixed(HTML, INLINE_PHOTO), PHOTO)) == {"1": 10, "2.1": 20, "2.2": 780, "3": 7800}
+
+
+@pytest.mark.parametrize(
+    ("data", "size", "whole"),
+    [
+        (b"one\r\ntwo\r\n", 10, True),
+        (b"one\r\ntwo\r\n", 8, True),  # stored with bare line feeds, which Gmail sends as full line endings
+        (b"one\r\ntwo\r", 10, False),
+        (b"one\r\ntw", 8, False),
+        (b"", 10, False),
+        (b"", 0, True),
+        (b"one", None, False),
+    ],
+)
+def test_a_part_is_whole_only_if_it_is_as_long_as_gmail_says(data, size, whole):
+    assert is_whole(data, size) == whole

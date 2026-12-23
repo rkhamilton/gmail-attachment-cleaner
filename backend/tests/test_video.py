@@ -1,5 +1,6 @@
 """Videos made smaller by the real ffmpeg, checked by reading what comes out."""
 
+import os
 import struct
 import time
 
@@ -56,6 +57,15 @@ def test_a_better_quality_makes_a_larger_file(smaller):
 
 def test_a_video_that_would_barely_shrink_is_left_alone(smaller):
     assert left_alone(smaller, videos.video(crf=30), quality="best") == "small"
+
+
+@pytest.mark.skipif(not hasattr(os, "setpriority"), reason="Windows sets it another way")
+def test_a_video_never_asks_for_a_higher_priority_than_the_app_has(smaller, monkeypatch):
+    asked = []
+    monkeypatch.setattr(os, "getpriority", lambda which, who: 15)
+    monkeypatch.setattr(os, "setpriority", lambda which, who, priority: asked.append(priority))
+    smaller(videos.video())
+    assert set(asked) == {15}
 
 
 # How it looks and plays

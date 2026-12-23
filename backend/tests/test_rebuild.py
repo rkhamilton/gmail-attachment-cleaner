@@ -303,6 +303,14 @@ def test_an_email_unlike_what_gmail_describes_is_refused():
         with_smaller(outline, parts, {"2": Smaller(b"new", 9000)}, "abc")
 
 
+def test_a_whole_email_with_a_part_of_another_size_is_refused():
+    outline, _ = as_imap(MIXED)
+    parts = split(MIXED)
+    assert agrees(outline, parts)
+    outline.sizes["2"] += 1
+    assert not agrees(outline, parts)
+
+
 # Smaller pictures
 
 NEW = Smaller(b"\xff\xd8 a smaller picture", 2_400_000)
