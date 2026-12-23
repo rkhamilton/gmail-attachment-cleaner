@@ -132,7 +132,7 @@ In the app, open **Help** and click **Save problem report**, then attach the fil
 
 The backend is Python (FastAPI, SQLite) in `backend/`, and the interface is React and TypeScript in `frontend/`.
 
-- [CLAUDE.md](CLAUDE.md): the project's rules, including those about Google's limits and real mailboxes. Read it first.
+- [AGENTS.md](AGENTS.md): the project's rules, including those about Google's limits and real mailboxes. Read it first.
 - [Architecture](docs/architecture.md): how the app is built, and why.
 - [Feature list](docs/feature-list.md) and [roadmap](docs/roadmap.md).
 
