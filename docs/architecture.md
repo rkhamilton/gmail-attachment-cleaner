@@ -1,76 +1,104 @@
 # Architecture
 
-The decisions behind how the app is built, and why. What it does is in [feature-list.md](feature-list.md); what each stage built is in its spec under [plans](plans/). For how something works now, read the code.
+Read this before you change the code. It explains why the app is built the way it is, the rules that a change must not break, and what we learned about Gmail that Google doesn't document. What the app does is in the [feature list](feature-list.md).
 
-## Running the app
+These words have a specific meaning here:
 
-- People run the app from a clone of the repo; nothing built is distributed, and the interface is built on their computer. The only global tools are git, [uv](https://docs.astral.sh/uv/) and [fnm](https://github.com/Schniz/fnm). Python, Node and every library are pinned by the project and installed inside it, so one command installs and starts the app on macOS and Windows.
-- The start command is `uv run --project backend start`, run from the repo folder.
-- It runs on this computer only, as a local web server opened in the person's browser.
+- **Account:** a Gmail account that the user has added to the app. The user can add several, and chooses which one to work on from the app's account menu.
+- **Scan:** the app reads the mailbox and builds its list of the emails that have attachments.
+- **Mark:** the user chooses what to do with an email: keep its files, remove them, or **downsize** them, which means making its photos and videos smaller.
+- **Clean:** the app goes through the marked emails. For each one, it adds a **copy** to Gmail with the files removed or downsized, and moves the **original** to Trash. The user can choose to save the files to the computer first.
+- **Undo:** the app takes the original out of Trash and moves the copy to Trash.
 
-## Choices
+## Accounts and data
 
-- **Backend:** Python with FastAPI. **Interface:** React and TypeScript, built with Vite, with React Aria Components for keyboard use, focus and screen readers.
-- **The server holds the state.** It pushes the whole app state to the interface over server-sent events, and the interface shows the screen that matches it. Long jobs (scans, thumbnails, processing) run in the server process and resume after interruption from what the database holds.
-- **The interface's types are generated from the server's API description**, so the two can't drift apart. A backend test fails if the committed description is out of date.
-- **One SQLite database per account**, through SQLAlchemy, with Alembic migrations. WAL mode, so the interface reads while a scan writes. Each account's data (index, thumbnails, downloads, statuses, history) stays separate.
-- **One account is open at a time,** and the others do nothing in the background. The next opens only when every request of the last has ended, however long that takes: two of the same account at work could each add a copy of an email. Before the first change to a mailbox, the app asks Gmail whose it is.
-- **Each opening of an account has its own random session.** Every request names the one its page shows, and the server refuses any other: attachments, runs and marks are numbered from 1 in each account, and undo from 1 at each opening, so a late request could otherwise act on the wrong thing. A page never changes its session; it reloads. Pictures have the session in their address, because the browser keeps them by address.
-- **A sign-in belongs to the screen it was started from.** If the person has cancelled or moved on, it changes nothing when it finishes. Signing in again with a different account than the one shown is refused.
-- **What improves the app is recorded, always, with no setting.** What each cleaned file and each picture read turned out to be, and what was downloaded and for what, stay in the database for good, because a real mailbox can be downloaded only so fast and what isn't recorded can't be found out later. A developer command, `report`, prints counts from it and nothing personal.
-- **Pictures:** Pillow, with pillow-heif for HEIC. **Video:** ffmpeg from the `imageio-ffmpeg` package. Both install with the other libraries and have ready-made versions for Macs and Windows.
-- **Messages are rebuilt** with Python's email library, keeping the original header lines byte for byte and every picture in its place.
-- **The message list is virtual** (TanStack Virtual), so it handles tens of thousands of emails. Every row's height is known before anything is fetched from Gmail, so the list never jumps. The heights are worked out in `display.ts`, and `rows.css` must match them. The page scrolls as one, title included, so a small window still has room for the emails.
-- **The interface holds the order of the whole list** and fetches rows by ID, so marking emails never moves or skips rows. The server works the order out once per set of filters and keeps nothing about the screen.
-- **What the person decided about each email is kept by Gmail's message ID, apart from the index.** A scan can delete and rebuild the index at any time; the decisions can't be rebuilt, so nothing in a scan or a migration may drop them.
+- **Scans, cleans, and other long jobs run in the local server, not in the browser,** so closing the web page doesn't stop them. They save their progress in the database, so they can resume after the app is closed or the connection is lost.
+- **Only one account is open at a time.** The user can't switch accounts while the app is cleaning. If a clean is only waiting, for example for the internet connection, the user can switch, and that ends the clean. The next time the account is opened, the app finishes any email that was partly done. The other emails stay marked. Before it opens another account, the app waits until the last Gmail request for the previous one has ended. Otherwise, a user could switch away and quickly back while Gmail was still adding a copy. The app would see an email that was only partly done, and could add a second copy.
+- **Every request from the web page includes a session ID.** The server creates a new ID each time it opens an account, and refuses requests that have an old one. For example, a user has the app open in two browser tabs, and switches from account A to account B in the first tab. The second tab may still show account A. Each account has its own database, and its attachments are numbered from 1, so both accounts have an attachment 5. Without the session ID, clicking attachment 5 of account A in the second tab would open attachment 5 of account B.
+- **The app ignores a Google sign-in that the user has given up on.** To add an account, the user signs in on Google's website. The user might leave that page open, go back to the app in another tab, and click **Cancel**. If the user later finishes signing in on Google's page, the app doesn't add the account. Otherwise, the app would add and open an account that the user had decided not to add.
+- **The user's marks are stored in a separate table from the list of emails.** A scan can delete and rebuild the list, because everything in it can be read from Gmail again. The marks exist only in the app, and can't be recovered if they are lost. A scan never touches them. If you write a database migration, make sure that it keeps them.
+- **The app keeps a permanent record of the files it has read or cleaned, and of how much it has downloaded.** For each file, this includes the type and size, and the new size if it was downsized. The record stays on the user's computer. A developer can print totals from their own copy with `uv run --project backend report`, to check the size estimates or investigate a problem with Gmail's limits.
 
-## Gmail access
+## Reading Gmail
 
-- **First principle:** the app must never get the person's account throttled, limited or blocked, because they could lose access to their email. It stays well within Google's documented limits, uses only documented features, and stops and tells the person when Google signals that it is slowing the account down.
-- **IMAP for reading, the Gmail API for changing.** IMAP returns sizes, labels and attachment details for thousands of messages per request without downloading attachments, and can download just part of a message. The API inserts the rebuilt copies, trashes, deletes and changes labels. When a message is processed, its exact labels and date come from the API, because IMAP doesn't show categories and its dates can differ by minutes. Both use one sign-in with full Gmail access (`https://mail.google.com/`).
-- **Why not the API for reading:** it allows 6,000 quota units per user per minute ([quotas](https://developers.google.com/workspace/gmail/api/guides/quotas)). Reading a message with its attachment details costs 60, so at most 100 messages a minute. Going over returns 403 `rateLimitExceeded`. Google is moving projects to new quota tiers; each person's project shows its own limits in the Cloud console.
-- **Gmail's IMAP allowance is undocumented.** Past it, Gmail marks replies `[THROTTLED]` and slows the account for an hour to a day, longer if a client keeps going. For Workspace accounts Google gives 2,500 MB a day down and 500 MB up ([bandwidth](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits)); it gives nothing for personal ones. The test account was throttled while mail apps on a Mac and an iPhone were also downloading it, so what set it off isn't known. People will have mail apps connected too, sharing the same allowance, so the app must expect it at any time. So:
-  - **One connection per account, shared by everything that reads Gmail**, one request at a time, with what the person is looking at first.
-  - **Few, large requests.** Re-scans ask only for what changed since the last scan (CONDSTORE).
-  - **Gmail is read for what the person is about to see,** not the whole mailbox. Filling in ahead while they're idle is bounded, and thumbnails stop after 1,500 MB in 24 hours, until some of that is a day old. Most photos have a small preview in their first 64 KB, which is all that is read. A picture over 1 MB without one is downloaded whole only when it can be seen on screen and scrolling has stopped, because a mailbox can hold more of these than a day's allowance.
-  - **Otherwise, whole files download only when the person asks.**
-  - **At the first `[THROTTLED]` reply everything stops** for a pause that grows to every 12 hours. The pause is saved, so it survives sleep and restarts, and nothing in the app can cut it short.
-  - **If throttling comes back** with these measures in place, stop and raise it with the owner before going on. The log records what each scan and each batch of previews downloaded.
-- **The API has its own limits, separate from IMAP's:** the quota units above, and a daily bandwidth "equal to, but independent of, IMAP" ([errors](https://developers.google.com/workspace/gmail/api/guides/handle-errors)). The app counts the published cost of every API request before sending it, stays under 5,000 units in any 60 seconds, sends one at a time, and moves at most 1,500 MB down (500 MB in an hour) and 250 MB up in 24 hours. When a clean has used a day's allowance it ends, and a new one carries on when there is allowance again, so nothing else is blocked for days. If the app was closed at that time, it asks first. Automatic runs are always at least 15 minutes apart, so a wrong estimate can never have them start each other over and over.
-- **Attachments are never downloaded to remove them,** unless the person asks to save them first. Only the parts being kept are read, so cleaning an email costs a few KB each way.
-- **Emails to downsize, or whose files are saved first, are fetched whole over the API.** That is about a third more data than fetching file by file, but Google doesn't document how the API numbers an email's parts, and a wrong match would damage an email. Whole files use the API's allowance so that they don't take from the one that mail apps share.
+**The app must never cause Google to throttle, limit, or block an account.** The user could lose access to their email. This rule comes before speed and features.
+
+### Why the app uses both IMAP and the Gmail API
+
+**The app reads over IMAP because it is much faster.** IMAP returns the details of thousands of emails in one request, and can download part of an email. With the Gmail API, reading the details of one email costs 60 units of a [quota](https://developers.google.com/workspace/gmail/api/guides/quotas) of 6,000 units a minute. That is 100 emails a minute, so listing a large mailbox would take hours.
+
+**The app makes changes through the API,** because the API lets it choose which conversation the copy goes in. IMAP doesn't.
+
+**The app also reads an email's labels and date from the API just before it cleans that email.** The copy must have the same labels and date as the original. IMAP doesn't list Gmail's categories, such as Promotions, and its dates can be wrong by a few minutes.
+
+### Limits on IMAP
+
+Google publishes [limits for Workspace accounts](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits): 2,500 MB of downloads and 500 MB of uploads a day. We found no published limits for personal accounts. When an account goes over its limit, Gmail adds `[THROTTLED]` to its replies and slows the account down for an hour to a day, or longer if requests continue.
+
+The user's mail apps count toward the same limit, so an account can be throttled even when this app downloads very little. Our test account was throttled once, when this app and two mail apps were all downloading email from it. We don't know which one caused it.
+
+- **The app uses one IMAP connection for each account, and sends one request at a time.** Requests for the emails on the screen go first.
+- **The app makes a few large requests instead of many small ones.** After the first scan, it asks only for what has changed.
+- **The app loads thumbnails only for emails on or near the screen, not for the whole mailbox.** It downloads at most 1,500 MB for this in any 24 hours, which leaves room for scans and the user's mail apps. After that, a thumbnail loads only when the user clicks its picture.
+- **The app usually downloads only the first 64 KB of a photo to make its thumbnail,** because cameras and phones store a small preview there. If there is no preview, the app has to download the whole picture. It does this right away for pictures up to 1 MB. For a larger one, it waits until the picture is on the screen and the user has stopped scrolling, or until the user clicks it.
+- **If Gmail throttles the account, the app stops all IMAP requests.** Scans, thumbnails, and cleaning all wait. The first pause is 1 hour, and later ones grow to 12 hours if throttling continues. The pause is saved, so restarting the app doesn't end it. The user can stop a clean that is waiting, unless an email is partly done, but can't shorten the pause. Don't add a way to do that.
+
+### Limits on the Gmail API
+
+Google also has a daily limit on how much an app can download and upload through the API. It says that this limit is [equal to the one for IMAP, but counted separately](https://developers.google.com/workspace/gmail/api/guides/handle-errors).
+
+- **The app adds up the quota cost of its requests before sending them,** and stays under 5,000 of the 6,000 units a minute.
+- **The app downloads at most 1,500 MB and uploads at most 250 MB in any 24 hours.** It also downloads at most 500 MB in an hour. A clean that reaches the hourly limit waits, and then continues.
+- **A clean that reaches the 24-hour limit ends, and the app starts a new clean later for the emails that are left.** Only one clean or undo can run at a time, so a clean that waited all day would prevent the user from undoing anything. If the app was closed when the new clean was due, the app asks the user before starting it.
+- **The app chooses when to start the new clean by estimating how much the remaining emails will download.** It waits until the 24-hour limit has room for all of them, or for nearly a full day's downloads if there are more. If the estimate is too low, the new clean soon reaches the limit again. The app always waits at least 15 minutes between these cleans, so a bad estimate can't make it start one after another without a break.
+
+### What the app downloads to clean an email
+
+- **When the app removes files, it doesn't download them.** It downloads only the parts of the email that it keeps, such as the text, over IMAP. These are usually a few KB.
+- **When the app downsizes or saves files, it downloads the whole email through the API.** Downloading only the files would use about a quarter less data, but neither way of doing that is good enough:
+  - Over IMAP, the downloads would count toward the limit that the user's mail apps share.
+  - Through the API, the app couldn't be sure that it had the right file. It identifies files by their IMAP part numbers, and Google doesn't document how those match the numbers that the API uses. Replacing the wrong part would damage the email.
 
 ## Changing emails
 
-- **Nothing is lost at any interruption.** Each step is recorded before the next begins, the copy is read back and compared before the original goes to Trash, and files to be saved are on the disk, and checked, before that too.
-- **The download is kept until its email is done, not the finished copy.** The copy is built from it, always the same, so one file serves for building, comparing and saving. Videos made smaller are kept beside it, because making one again takes minutes.
-- **Videos keep their codec** (H.265 stays H.265, with its HDR), because converting HDR to ordinary color looked wrong. ffmpeg makes the picture and sound, but its date, place and camera information isn't readable by Apple's software, so the app copies the original's bytes in (`mp4.py`). Each new video is played through and compared with the original before it is used.
-- **ffmpeg reads files from strangers,** so it is told the format and may open only that one file.
-- **Of pictures, only JPEG and HEIC are made smaller,** because only those can be shrunk simply and reliably. All photo information is carried over as the original bytes, not rewritten, since a library drops what it doesn't understand. A picture that wouldn't come out at least 20% smaller, or whose information can't all be kept, is left as it is.
-- **Open question for a later stage:** re-scans could use the API's `history.list`, Google's recommended way to keep a local copy in sync, to keep routine re-scans off IMAP.
+- **An interruption never loses an email.** The app records each step before it starts the next one. After it adds the copy to Gmail, it downloads that copy from Gmail, and checks that it is the same as the one it built. Only then does it move the original to Trash. If the user chose to save the files, the app first checks that the saved files are there.
+- **The app checks that it is changing the right mailbox.** Before its first change after opening an account, it asks Gmail which address the saved sign-in belongs to. If that isn't the address of the open account, it stops. This should never happen, but if a bug ever mixed up two sign-ins, the app would change the wrong person's email.
+- **The app copies the original's header lines, such as From, Subject, and Date, without changing a byte.** Don't write them with Python's email library, which can change their line breaks and encoding. Only the headers that describe the email's contents, such as Content-Type, may be different in the copy. The app also adds one header of its own, `X-Gmail-Attachment-Cleaner`, so that it can recognize its copies.
+- **When the app downloads a whole email, it keeps the download on disk until that email is done.** After an interruption, it doesn't have to download the email again. It doesn't keep the copy that it builds, because it can build an identical one from the download at any time. It does keep any videos that it made smaller, because making them again can take minutes.
 
-## Signing in and stored secrets
+### Photos and videos
 
-- Google's flow for desktop apps with PKCE, redirecting back to the running server. Each person makes their own OAuth client in Google's Personal mode; the README walks them through it.
-- **The refresh token is kept in a file only the user can read**, as gcloud keeps its sign-ins, not in the system keychain. macOS asks for a password whenever the program reading the keychain changes, which happens every time uv updates Python.
-- App data lives in the platform's app-data folder (`platformdirs`). `GAC_DATA_DIR` overrides it for development and tests.
+- **The app makes only JPEG and HEIC photos smaller,** because other picture formats are harder to shrink reliably, including preservation of metadata.
+- **The app copies a photo's metadata without interpreting it.** An image library would drop anything that it doesn't recognize. If some metadata can't be kept, the app does not modify the photo at all.
+- **An H.265 video stays H.265, and everything else becomes H.264.** HDR videos from phones use H.265. Converting them to H.264 would mean removing the HDR, and the colors looked wrong when we tried it.
+- **The app copies a video's date, place, and camera from the original file with its own code** (`mp4.py`). ffmpeg can write this information too, but it stores it in a way that Apple's software doesn't read.
+- **The app decodes each new video from start to end** to check that it isn't damaged. It also checks that the length and number of frames match the original closely, and that the sound is still there.
 
-## Local server security
+### Undocumented Gmail behavior
 
-The server listens on `127.0.0.1` only, but any website the person visits could still try to reach it. So:
+We found these with a test account:
 
-- Every request must name this server as its `Host`, which stops other websites reaching it by pointing their own name at 127.0.0.1.
-- The start command opens the app with a one-time token, which the server swaps for an HttpOnly, SameSite=Strict cookie that every API request needs.
-- Requests that change anything must come from the app's own page (`Origin`).
-- Google's redirect back can't carry the cookie, so the OAuth `state` value is checked there instead.
-- **Attachments are untrusted.** Only pictures, videos and sounds are shown inside the app, sandboxed. Anything else, HTML and SVG included, opens in the computer's own app, because a page served by the app could act as the app. Files opened that way are marked as downloaded from the internet, as browsers mark them, so macOS and Windows check a program or script before it runs. An email's HTML is never shown as a page.
+- **Gmail sometimes puts the copy in a new conversation,** even when the app gives the ID of the correct conversation. The app moves that copy to Trash and tries once more. If it happens again, the app reports that the email couldn't be cleaned.
+- **Phones show a notification when an unread email is added,** even if the email is years old. The app adds every copy flagged as read. If the original was unread the app then marks the copy as unread as a second step after checking it. This flow prevents any notifications on mobile devices.
+- **The copy of a snoozed or muted email isn't snoozed or muted,** and the API has no way to change those flags. The app finds these emails with the searches `in:snoozed` and `is:muted`, and doesn't clean them.
+- **Taking an email out of Trash doesn't put it back in the Inbox.** During an undo, the app gives the original the same labels that the copy has at that moment. This also keeps any changes that the user made after the clean. For example, if the user archived the copy, the original comes back archived.
 
-## Developing
+## The list of emails
 
-- Commands are in `backend/pyproject.toml` and `frontend/package.json`. Run `npm` through the pinned Node: `fnm exec --using=frontend/.node-version -- npm …`.
-- Google and Gmail sit behind small interfaces, so tests use fakes. The whole-app tests (Playwright) drive the real app against fake servers from `backend/tests/e2e_server.py`.
-- **The test Gmail account:** `backend/tests/live/mailbox.py` fills it with realistic messages, changes them, checks the app's index against them, and clears them. It stops unless the app is closed and signed in to the account named in `scratch/test-mailbox/config.json`, and what is in the mailbox fits a test account. Tests against it are marked `live` and are run only with the owner's approval. Avoid repeated full scans of it.
+- **The interface calculates the height of every row before it loads any thumbnails or text,** so the list doesn't jump as they arrive. The heights are calculated in `display.ts`, and `rows.css` must match them.
+- **The interface keeps the IDs of all the emails in the list, in order, and asks the server for rows by ID, not by position.** The list normally shows only emails that aren't marked yet. When the user marks one, the server no longer counts it in that list, and every email after it moves up one position. If the interface asked for rows 101 to 200 at that point, it would miss the email that had just moved from 101 to 100.
 
-## To check early
+## Security
 
-- Installing on an Intel Mac and on Windows, including the start command running `npm.cmd` through fnm on Windows.
+Any website that the user visits could try to send requests to the local server, and any email could contain a harmful file.
+
+- **The server accepts connections only from the user's own computer.** It also checks the `Host` header of every request. Without that check, another website could point its own domain name at 127.0.0.1 and reach the server.
+- **The start command opens the app with a secret token in the address,** and the server replaces the token with a cookie. Every API request needs the cookie. A request that changes something must also have the app's own address in its `Origin` header.
+- **When Google sends the user back to the app after a sign-in, the browser doesn't include the cookie,** because the request comes from another website. Instead, the server checks the OAuth `state` value. This is a random value that the app created when the sign-in started, and that Google sends back, so it proves that the app started this sign-in.
+- **Only pictures, videos, and sounds open inside the app's web page.** When the user clicks any other attachment, such as a PDF or an Office document, the app downloads it and opens it in the computer's default program for that type of file. This is because some files, such as web pages and SVG pictures, can contain code. If one opened inside the app's web page, its code could use the app to read and change the user's email. The app marks the files that it opens in other programs as downloaded from the internet, so macOS and Windows check them before running anything.
+- **The app tells ffmpeg to read every video as an MP4 or MOV file, whatever it looks like.** Some other formats contain a list of more files to open. Without this rule, a harmful file that pretended to be a video could make ffmpeg read other files on the computer.
+- **The app stores the token that Google gives it after a sign-in in a file that only the user can read,** instead of the system keychain. macOS asks for a password when a different program reads a keychain item, and it treats Python as a different program every time uv updates it.
+
+## Testing with a real account
+
+Most tests replace Google and Gmail with fakes. Tests marked `live` use a real test account instead. `backend/tests/live/mailbox.py` fills that account with realistic emails and clears it again. It refuses to run unless the app is signed in to the address in `scratch/test-mailbox/config.json`, which each developer creates.

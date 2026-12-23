@@ -1,15 +1,18 @@
 # Gmail Attachment Cleaner — Feature list
 
+This is the spec that the app was built from. It is updated when the app's features change.
+
 ## Purpose
 A local web app for freeing Google storage. It lets the user page through Gmail messages that have attachments, preview the attachments visually, decide what to do with each message over one or more sessions, and then remove or shrink the attachments while keeping each message's text and metadata.
 
 ## Audience and distribution
-- Published as a public GitHub repo for anyone to use, including non-technical people such as elderly parents. Their path is to tell their Claude to "set this up and run it for me" from the repo.
+- Published as a public GitHub repo for anyone to use, including non-technical people. Their path is to tell their Claude to "set this up and run it for me" from the repo.
 - Runs on macOS and Windows (Linux is a nice-to-have).
 - **Repo contents for setup:**
-  - `README.md`: a regular GitHub README, written for a developer: what the app does, with screenshots, requirements, install commands, and creating the Personal mode Google OAuth client. It links to other projects' own install instructions instead of repeating them. Someone who isn't a developer is helped by the app's setup page, or by an AI assistant that reads the README.
+  - `README.md`: a regular GitHub README, written for a developer: what the app does, with screenshots, requirements, install commands, and creating the Personal mode Google OAuth client. It links to other projects' own install instructions instead of repeating them.
+  - `docs/user-guide.md`: for people who aren't developers. It explains what the app does to their email, how to get it installed, and how to use it.
   - Single-command install and start.
-- **In-app setup page:** on first run, the app checks prerequisites and the OAuth configuration and explains in plain words anything that is missing.
+- **In-app setup page:** on first run, the app shows the steps for creating the Google key and signing in, and explains in plain words what to do if one of them fails.
 - When the Google sign-in expires, the app shows a clear "Sign in again" prompt.
 
 ## Constraints
@@ -25,8 +28,8 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
 - Sign in with Google. Show the connected account and allow sign-out. More than one account can be added (section 12).
 
 ### 2. Indexing
-- Scan messages matching a Gmail query (default: `has:attachment`).
-- Keep a local index of message metadata (date, sender, subject, size, labels, thread), attachment metadata (filename, type, size) and review status.
+- Scan messages matching the Gmail query `has:attachment`.
+- Keep a local index of message metadata (date, sender, subject, size, labels, thread) and attachment metadata (filename, type, size). Review statuses are stored separately, so a new scan never loses them.
 - Fetch picture thumbnails and the start of each message's text for what is on screen and just ahead, and keep them locally within set limits. Videos show a tile with a play symbol.
 - Scans show progress, can be resumed after interruption, and re-scan incrementally (only new or changed messages).
 
@@ -37,19 +40,19 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
   3. **Cleaned:** what has been cleaned and the space it frees (section 12).
 - **Header:** the steps, Help (how it works, the keyboard shortcuts, and saving a problem report) and the account switcher (section 12).
 - **Above the list on Choose emails:** how many emails match and their size, when Gmail was last checked, the search box, and the active filters as removable chips with **Show all emails**.
-- **Ready to clean is never filtered:** it always shows exactly the work that Clean will do. During a clean it shows the progress, and under it only what has been marked for next time. Going back to Choose emails restores its filters, sort order and scroll position.
+- **Ready to clean is never filtered:** it always shows exactly the work that Clean will do. During a clean it shows the progress, and under it only what has been marked for next time. Going back to Choose emails restores its filters, sort order, and scroll position.
 - **Messages never move the page:** a clean's progress and result are a card in the bottom right corner, a choice just made is confirmed at the bottom left with **Undo**, and only a limit or something that needs the person takes a banner under the header.
 
 ### 4. Message list
 - A Gmail-style list with one row per message. Each row shows:
   - a checkbox, and buttons to keep or remove its files
-  - sender, subject and the start of the message text. For an email the person sent, the recipients ("To: Pat Doe and 2 others") and a **Sent** badge instead of the sender. Sent emails are often the best to clean, because the person already has the originals.
+  - sender, subject, and the start of the message text. For an email the person sent, the recipients ("To: Pat Doe and 2 others") and a **Sent** badge instead of the sender. Sent emails are often the best to clean, because the person already has the originals.
   - date and total size
-  - its files: picture thumbnails and video tiles, plus tiles with the name and size for PDF, Office and other files. They sit beside the text where there's room, and under it otherwise. When there are more than fit, the last tile says how many more, and the preview shows them all. An attachment that also appears in another message of the same conversation is marked as a repeat.
+  - its files: picture thumbnails and video tiles, plus tiles with the name and size for PDF, Office, and other files. They sit beside the text where there's room, and under it otherwise. When there are more than fit, the last tile says how many more, and the preview shows them all. An attachment that also appears in another message of the same conversation is marked as a repeat.
 - **Picture size** setting: small (the default) or large.
 - Pressing the row's text shows the whole message, with an **Open in Gmail** link to its thread in the Gmail website.
 - Sorted biggest first by default. The list can also be sorted by date or sender.
-- A bar that stays above the list as it scrolls: select all, sort and picture size. With emails selected, it shows their number and size, and what to do with them.
+- A bar that stays above the list as it scrolls: select all, sort, and picture size. With emails selected, it shows their number and size, and what to do with them.
 - Scrolling is smooth at any speed: rows never jump, every attachment shows its name and size at once, and thumbnails are fetched ahead of the scroll, filled in while the app is idle, and kept on the computer. The list handles thousands of messages without paging.
 
 - **Large pictures without a built-in preview** are downloaded for their thumbnails only when they are on screen and scrolling has stopped, with a spinner on the tile meanwhile. Clicking a picture whose thumbnail hasn't loaded loads it in its place, and clicking a loaded one opens it. When the day's allowance for thumbnails is used up, they load only by clicking.
@@ -74,7 +77,7 @@ Each panel lists its values together with a message count and total size. The co
   - video in a player (the full file is downloaded only when it plays)
   - next/previous navigation through the message's attachments
 - The email can be marked from the lightbox, by button or with the same keys as in the list. The button says how many files it covers ("Remove all 5 files"), because a choice always applies to the whole email.
-- Clicking a PDF, Office or other file tile opens the file in the system's default app.
+- Clicking a PDF, Office, or other file tile opens the file in the system's default app.
 
 ### 7. Decisions and Ready to clean
 - Each message has a status:
@@ -84,13 +87,13 @@ Each panel lists its values together with a message count and total size. The co
   - **Downsize**
   - **Couldn't be cleaned.** The row says why, and it can be tried again.
 - Marking a message only records a decision. Nothing changes in Gmail until the person presses Clean.
-- Statuses persist across sessions. The app also remembers the last filters, sort order and scroll position, so returning later picks up where the user left off.
+- Statuses persist across sessions. The app also remembers the last filters, sort order, and scroll position, so returning later picks up where the user left off.
 - **Ready to clean:** the message list showing only messages marked Remove files or Downsize. Above it are how many there are, the space they will free, about how long cleaning takes, whether to save the files to the computer first, and the **Clean** button. The **X** button removes a message from the list, so it isn't cleaned. A message marked Downsize shows its settings, which can be changed there.
 - **Downsize asks for its settings,** offering those used last, and says about how much space it frees. Each message keeps its own.
 - After each mark, a brief message says what happened and offers **Undo**. For Remove or Downsize it gives the new total in Ready to clean.
 - In Choose emails, a marked message folds to one line in its place, with its own Undo, until the filters or view change.
 - **When a whole list is marked at once,** it is replaced by what was done and what to do next: go to Ready to clean, or show all emails. Coming back to a person with nothing left to decide says what became of their emails.
-- A mark that can't apply, such as Downsize on a message with no large photos, or Remove attachments on a draft or a signed or encrypted message, leaves the message's status as it was, and the app says so.
+- A mark that can't apply, such as Downsize on a message with no large photos, or Remove files on a draft or a signed or encrypted message, leaves the message's status as it was, and the app says so.
 - Any status can be changed back to Undecided at any time before cleaning.
 
 ### 8. Selection and marking
@@ -104,13 +107,13 @@ Each panel lists its values together with a message count and total size. The co
 For each message in Ready to clean:
 1. Optionally, save the original attachments to the computer, in a folder for each sender inside `Gmail Attachments` in the home folder, which can be changed. This is off by default. One file can also be saved from its preview.
 2. Build a copy of the message with all original headers unchanged:
-   - **Remove attachments:** drop every attachment, including inline images, and add a short note to the body listing each removed file's name and size.
-   - **Downsize:** replace each JPEG and HEIC photo with a smaller JPEG, and each MP4, MOV, M4V and 3GP video with a smaller one of the same kind, keeping their information (date, place, camera). Settings, chosen for the emails being marked: for photos, megapixels and quality; for videos, same size, 1080p or 720p, and one of three qualities. Everything else stays unchanged. The note lists what was made smaller and the size before and after.
+   - **Remove files:** drop every attachment, including inline images, and add a short note to the body listing each removed file's name and size.
+   - **Downsize:** replace each JPEG and HEIC photo with a smaller JPEG, and each MP4, MOV, M4V, and 3GP video with a smaller one of the same kind, keeping their information (date, place, camera). Settings, chosen for the emails being marked: for photos, megapixels and quality; for videos, the size (same, 1080p, or 720p) and one of three qualities. Everything else stays unchanged. The note lists what was made smaller and the size before and after.
 3. Insert the copy into Gmail so that it keeps:
    - the original date (internal date taken from the `Date` header), so date-range searches still find it
    - the original thread
    - all labels, including Inbox, Sent, Starred, Important, categories, read/unread, and user labels
-4. Check that the copy exists with the same date, thread and labels, then move the original to Trash.
+4. Check that the copy exists with the same date, thread, and labels, then move the original to Trash.
 
 Before running, show a confirmation with the number of messages, the space freed, and a plain-words summary of what will happen. During the run, show progress. Stop finishes the message in progress and leaves the rest in Ready to clean, so they can be cleaned later. Messages that couldn't be cleaned are listed with the reason and can be tried again.
 
@@ -123,8 +126,8 @@ Removing attachments without saving them never downloads them, so it is quick an
 - Originals go to Trash, and the app never permanently deletes them. If it ever makes a mistake, the original is still there. Storage is freed when Gmail deletes them after 30 days, or sooner if the person empties Trash in Gmail. The Cleaned page links to it and warns that this deletes everything in Trash and ends undo.
 - **Undo:** for one message or a whole run, while the original is still in Trash: restore it, with any label changes made since, and move the cleaned copy to Trash.
 - A persistent local log of every processed message: original ID, new ID, action, files affected, space freed, and where the attachments were saved, if they were.
-- Handles Gmail API rate limits with automatic retry and backoff.
-- **Problem report:** a button in Help, and on the pages for an unexpected error, saves a text file to attach to a GitHub issue: version, system, the latest log, and counts and sizes. Email addresses, file names and quoted text are removed from the log. The app sends it nowhere.
+- Stays under Google's published limits. If Gmail asks the app to slow down, the app pauses and says until when.
+- **Problem report:** a button in Help, and on the pages for an unexpected error, saves a text file to attach to a GitHub issue: version, system, the latest log, and counts and sizes. Email addresses, file names, and quoted text are removed from the log. The app sends it nowhere.
 
 ### 11. Keyboard controls
 | Key | Action |
@@ -167,7 +170,7 @@ Removing attachments without saving them never downloads them, so it is quick an
 - It stays in its original thread with the same labels and read state.
 - Its headers (From, To, Cc, Subject, Date, Message-ID) match the original's.
 - Its body text is intact, and the note lists the changes.
-- Review statuses, filters and scroll position survive an app restart.
+- Review statuses, filters, and scroll position survive an app restart.
 - Space-saved totals and history are kept separately for each account and are correct after switching accounts.
 - A non-technical user can complete setup by following `README.md` with an AI assistant.
 

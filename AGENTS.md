@@ -13,8 +13,8 @@ This file is for developing the app. If the user wants to install or use it, fol
 - Never probe Google's limits or try undocumented behaviour by sending requests. Research first: read Google's current documentation (quotas, costs, limits) before writing any code that sends many requests, and use the documented numbers. Any test against a real Google endpoint stays well under those limits, sends no more requests than it needs, and is explained to the user and approved before it runs.
 - The spare test Gmail account may be changed freely during development. Every developer tool or test that writes to Gmail first checks that it is signed in to the test account, and stops if it isn't.
 - The app must work on macOS and Windows.
+- If Gmail throttles an account during development, stop and raise it with the user before going on.
 - Text in the app is for non-technical people: plain words, no jargon.
-
 ## Testing
 
 - **While editing,** run only the tests for the files being changed.
