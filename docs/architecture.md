@@ -98,7 +98,3 @@ Any website that the user visits could try to send requests to the local server,
 - **Only pictures, videos, and sounds open inside the app's web page.** When the user clicks any other attachment, such as a PDF or an Office document, the app downloads it and opens it in the computer's default program for that type of file. This is because some files, such as web pages and SVG pictures, can contain code. If one opened inside the app's web page, its code could use the app to read and change the user's email. The app marks the files that it opens in other programs as downloaded from the internet, so macOS and Windows check them before running anything.
 - **The app tells ffmpeg to read every video as an MP4 or MOV file, whatever it looks like.** Some other formats contain a list of more files to open. Without this rule, a harmful file that pretended to be a video could make ffmpeg read other files on the computer.
 - **The app stores the token that Google gives it after a sign-in in a file that only the user can read,** instead of the system keychain. macOS asks for a password when a different program reads a keychain item, and it treats Python as a different program every time uv updates it.
-
-## Testing with a real account
-
-Most tests replace Google and Gmail with fakes. Tests marked `live` use a real test account instead. `backend/tests/live/mailbox.py` fills that account with realistic emails and clears it again. It refuses to run unless the app is signed in to the address in `scratch/test-mailbox/config.json`, which each developer creates.
