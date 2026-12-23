@@ -124,12 +124,18 @@ function GetKey() {
         corner.
       </li>
       <li>
-        For the application type, choose <strong>Desktop app</strong>. Accept
-        the terms and click <strong>Continue</strong>.
+        Keep <strong>Create a new project</strong>. For the application type,
+        choose <strong>Desktop app</strong>. For the name, enter anything you'll
+        recognize, such as <code>attachment-cleaner-app</code>.
       </li>
       <li>
-        Click <strong>Download JSON</strong>. Google shows this only once. Keep
-        the file private.
+        Leave <strong>Use this client for an AI-powered agent</strong>{" "}
+        unchecked. Agree to Google's policy and click <strong>Continue</strong>.
+      </li>
+      <li>
+        When Google shows <strong>OAuth client created</strong>, click{" "}
+        <strong>Download JSON</strong>. Google shows this only once. Keep the
+        file private.
       </li>
       <li>
         Open the{" "}

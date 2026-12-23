@@ -14,6 +14,7 @@ from gmail_attachment_cleaner.imap import (
     parse,
     parse_details,
     parse_outline,
+    readable_details,
     uid_set,
 )
 
@@ -196,6 +197,32 @@ def test_an_outline_names_the_groups_and_the_pictures_in_the_text():
     assert [t.part for t in outline.text_parts] == ["1.1", "1.2.1"]
     assert [a.part for a in outline.attachments] == ["1.2.2", "2"]
     assert outline.content_ids == {"1.2.2": "logo@x"}
+
+
+EMPTY_GROUP = b'("ALTERNATIVE" ("BOUNDARY" "e") NIL NIL)'
+
+
+def test_an_empty_group_of_parts_is_skipped_but_still_counted():
+    structure = mixed(EMPTY_GROUP, PHOTO)
+    assert [a.part for a in attachments(structure)] == ["2"]
+    outline = parse_outline(_values(response(structure)))
+    assert outline.groups == {"": "mixed", "1": "alternative"}
+    assert attachments(EMPTY_GROUP) == []
+
+
+def test_an_email_that_cant_be_read_doesnt_hide_the_others_or_reach_the_log(caplog):
+    odd = response(b'("IMAGE" ' + b'"private.jpg")')
+    found = readable_details([odd, response(PHOTO)])
+    assert [a.name for d in found for a in d.attachments] == ["a (1).jpg"]
+    assert "Left out an email" in caplog.text
+    assert "private" not in caplog.text
+
+
+def test_answers_that_are_all_unreadable_stop_the_scan_instead_of_showing_an_empty_mailbox():
+    odd = response(b'("IMAGE")')
+    assert readable_details([odd]) == []
+    with pytest.raises(IndexError):
+        readable_details([odd] * 100)
 
 
 def test_an_outline_describes_attachments_as_the_index_does():

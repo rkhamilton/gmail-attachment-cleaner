@@ -6,6 +6,7 @@ IMAP is far faster than the Gmail API for this: one request returns the details 
 import base64
 import contextlib
 import imaplib
+import logging
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -14,8 +15,11 @@ from email.header import decode_header, make_header
 from typing import Protocol
 from urllib.parse import unquote
 
+log = logging.getLogger(__name__)
+
 HOST = "imap.gmail.com"
 TIMEOUT = 60
+ALL_UNREADABLE = 100  # this many emails at once, with none readable, isn't about the emails
 DETAILS = "(UID X-GM-MSGID X-GM-THRID X-GM-LABELS FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE)"
 LABELS = "(UID X-GM-LABELS FLAGS)"
 
@@ -213,7 +217,7 @@ class ImapMailbox:
         return [int(uid) for uid in data[0].split()] if data and data[0] else []
 
     def details(self, uids: list[int]) -> list[MessageDetails]:
-        return [parse_details(response) for response in self._fetch(uid_set(uids), DETAILS)]
+        return readable_details(self._fetch(uid_set(uids), DETAILS))
 
     def label_states(self, uids: list[int]) -> dict[int, LabelState]:
         return _label_states(self._fetch(uid_set(uids), LABELS))
@@ -360,6 +364,37 @@ def _label_state(values: dict) -> LabelState:
     )
 
 
+def readable_details(responses: list[bytes]) -> list[MessageDetails]:
+    """The messages the app can make sense of. One odd email must not keep the person from all the others.
+
+    One left out isn't listed, so it is never changed.
+    """
+    found, problem = [], None
+    for response in responses:
+        try:
+            found.append(parse_details(response))
+        except Exception as error:
+            problem = error
+            log.warning("Left out an email that couldn't be read: %r, %s", error, _shape(response))
+    if problem and not found and len(responses) >= ALL_UNREADABLE:
+        raise problem  # it isn't the emails: Gmail's answers have changed, or the app is wrong about them
+    return found
+
+
+def _shape(response: bytes) -> str:
+    """How an email is built, to log without anything it says."""
+
+    def shape(value) -> str:
+        if isinstance(value, list):
+            return "(" + " ".join(map(shape, value)) + ")"
+        return "NIL" if value is None else "x"
+
+    try:
+        return shape(_values(response).get(b"BODYSTRUCTURE"))
+    except Exception:
+        return "not in the usual form"
+
+
 def parse_details(response: bytes) -> MessageDetails:
     values = _values(response)
     envelope = values[b"ENVELOPE"]
@@ -398,7 +433,7 @@ def parse_outline(values: dict) -> Outline:
     content_ids: dict[str, str] = {}
 
     def look(body: list, section: str) -> None:
-        if isinstance(body[0], list):
+        if _is_group(body):
             end = next((i for i, part in enumerate(body) if not isinstance(part, list)), len(body))
             groups[section] = body[end].decode().lower()
             for number, child in enumerate(body[:end], 1):
@@ -422,9 +457,14 @@ def _address(address: list) -> str:
     return f"{mailbox}@{host}" if host else mailbox
 
 
+def _is_group(body: list) -> bool:
+    """Whether this is a group of parts. An empty one starts with its subtype, then its parameters."""
+    return isinstance(body[0], list) or isinstance(body[1], list)
+
+
 def _parts(body: list, section: str):
     """The message's attachments and the parts holding its text, in order."""
-    if isinstance(body[0], list):
+    if _is_group(body):
         # Parts come first, then the subtype and other details about the group.
         end = next((i for i, part in enumerate(body) if not isinstance(part, list)), len(body))
         for number, child in enumerate(body[:end], 1):

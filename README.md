@@ -26,10 +26,18 @@ The app needs its own key to your Gmail, called an OAuth client. You create it o
 
 1. In your web browser, sign in to Google with **the Gmail account you want to clean up**. If you have several accounts, check the picture in the top right corner.
 2. Open [Google's personal setup page](https://console.cloud.google.com/auth/overview/personal).
-3. For the application type, choose **Desktop app**. Accept the terms and click **Continue**.
-4. Click **Download JSON** and keep the file somewhere you can find it. Google shows this only once. Keep the file private.
+3. Fill in the page as shown here, then click **Continue**:
+   - **Select Project:** keep **Create a new project**.
+   - **Application type:** choose **Desktop app**.
+   - **Name:** anything you'll recognize, such as `attachment-cleaner-app`.
+   - **Use this client for an AI-powered agent:** leave this unchecked.
+   - **I agree to the Google API Services: User Data Policy:** check this.
+
+   <img src="docs/images/google-setup.png" width="430" alt="Google's Personal mode onboarding page, with Create a new project, Desktop app, a name, and the policy box selected">
+
+4. When Google shows **OAuth client created**, click **Download JSON** and keep the file somewhere you can find it. Google shows this only once. Keep the file private, and don't share a picture of this page, because it shows the client secret.
 5. Open the [Gmail API page](https://console.cloud.google.com/apis/library/gmail.googleapis.com). Check that the project named at the top is the one you just created, then click **Enable**. Without this step, the app can't read your email.
-6. Optional: give the app a clearer name. When you sign in, Google calls it "personal-mode-app". To change that, open the [Branding page](https://console.cloud.google.com/auth/branding), set **App name** to something you'll recognize, such as `attachment-cleaner-app`, and save.
+6. Optional: change the name Google shows when you sign in, which is "personal-mode-app" whatever you entered in step 3. To change it, open the [Branding page](https://console.cloud.google.com/auth/branding), set **App name** to something you'll recognize, such as `attachment-cleaner-app`, and save.
 
 ### 2. Install and start the app
 
@@ -203,3 +211,7 @@ cd backend && uv run pytest        # backend tests, which never contact Google
 ```
 
 For the interface, run `fnm use` in `frontend/`, then `npm ci`, `npm test` and `npm run lint`.
+
+## License
+
+[MIT](LICENSE)
