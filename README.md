@@ -4,7 +4,11 @@ Free up Google storage by removing or shrinking old email attachments, while kee
 
 ![The Choose emails page: a list of emails with previews of their attachments, and filters beside it](docs/images/choose-emails.png)
 
-**Not a developer?** Start with the [user guide](docs/user-guide.md). It explains in plain words what the app does to your email, how to use it, and how to have an AI assistant install it for you.
+**Not a developer?** Start with the [user guide](docs/user-guide.md). It explains in plain words what the app does to your email and how to use it.
+
+An AI assistant that can run commands on your computer, such as Claude Code or Codex, can install the app for you. Give it this message:
+
+> Install Gmail Attachment Cleaner on this computer, following the README at https://github.com/rkhamilton/gmail-attachment-cleaner. Put it in my home folder, not in a temporary folder. Tell me what else needs to be installed before you install it. When everything is installed, walk me through opening a separate terminal window and starting the app there myself, so that it keeps running outside this chat. Then walk me through the Google setup and sign-in. Once installed, I will use the app and choose which emails to clean. Don't access my Google key file or the app's data folder.
 
 ## What it does
 
@@ -38,9 +42,22 @@ Google counts Trash as storage, so the space is freed when Gmail deletes the ori
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs Python and the backend's packages
 - [fnm](https://github.com/Schniz/fnm#installation), which installs Node.js to build the interface
 
+On Windows, you can install all three in PowerShell:
+
+```powershell
+winget install --id Git.Git -e
+winget install --id astral-sh.uv -e
+winget install --id Schniz.fnm -e
+```
+
+Then open a new PowerShell window, because windows that were already open can't find the new tools.
+
 ## Install
 
+These commands put the app in your home folder. On Windows, don't install it deep inside other folders: if the path of the app's folder is longer than about 170 characters, Windows can't load some of its components, and the app won't start.
+
 ```sh
+cd ~
 git clone https://github.com/rkhamilton/gmail-attachment-cleaner.git
 cd gmail-attachment-cleaner
 uv run --project backend start
@@ -49,6 +66,12 @@ uv run --project backend start
 The first start installs the pinned versions of the required components, which takes a few minutes. The app then opens in your browser, at `http://127.0.0.1:8765` or the next free port.
 
 The app runs until you press Ctrl+C or close the terminal. To open it again, run the same `uv run --project backend start` command in the same folder.
+
+### If you are an AI assistant installing the app
+
+- Install the app in the user's home folder, not in a temporary or scratch folder that belongs to your session.
+- Once everything is installed, walk the user through opening a separate terminal window and starting the app there. Don't start it from your own shell, because it may stop when your session ends. On Windows, the Claude desktop app also redirects new folders that its assistant's shell creates in `%LOCALAPPDATA%` to a private place. The app's sign-in and history would be stored there, and would seem to be missing when the user opens the app normally.
+- Don't open the user's Google key file or the app's data folder.
 
 ## Connect a Gmail account
 

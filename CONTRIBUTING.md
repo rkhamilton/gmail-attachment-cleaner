@@ -15,9 +15,10 @@ Install the [requirements](README.md#requirements), then set up the interface:
 ```sh
 cd frontend
 fnm install
-fnm use
-npm ci
+fnm exec --using=.node-version -- npm ci
 ```
+
+On Windows, write `npm.cmd` instead of `npm` in this command and the ones below, because fnm can't find `npm` there.
 
 uv installs the backend's packages the first time you run a command in `backend/`.
 
@@ -27,7 +28,7 @@ This runs the app with 3,000 made-up emails. It needs no Google account and neve
 
 ```sh
 cd frontend
-npm run build
+fnm exec --using=.node-version -- npm run build
 cd ../backend
 uv run python -m tests.e2e_server --port 8798 --signed-in
 ```
@@ -44,8 +45,17 @@ uv run ruff check .
 
 ```sh
 cd frontend
-npm test
-npm run lint
+fnm exec --using=.node-version -- npm test
+fnm exec --using=.node-version -- npm run lint
+```
+
+The whole-app tests run the built interface in a browser, which Playwright downloads the first time:
+
+```sh
+cd frontend
+fnm exec --using=.node-version -- npm exec playwright install chromium
+fnm exec --using=.node-version -- npm run build
+fnm exec --using=.node-version -- npm run test:e2e
 ```
 
 These never contact Google. Tests marked `live` do, and are left out unless you ask for them. Use them only with a spare Gmail account.

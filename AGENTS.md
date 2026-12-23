@@ -22,7 +22,7 @@ Before designing or building a feature, read:
 
 ## Commands
 
-Run `npm` through fnm, which uses the version of Node that the project pins.
+Run `npm` through fnm, which uses the version of Node that the project pins. On Windows, write `npm.cmd` instead of `npm` in these commands, because fnm can't find `npm` there.
 
 | Task | Folder | Command |
 |---|---|---|
@@ -33,6 +33,7 @@ Run `npm` through fnm, which uses the version of Node that the project pins.
 | Interface tests | `frontend/` | `fnm exec --using=.node-version -- npm test` |
 | Check the interface code | `frontend/` | `fnm exec --using=.node-version -- npm run lint` |
 | Build the interface | `frontend/` | `fnm exec --using=.node-version -- npm run build` |
+| Install the browser for the whole-app tests, once | `frontend/` | `fnm exec --using=.node-version -- npm exec playwright install chromium` |
 | Whole-app tests, after building the interface | `frontend/` | `fnm exec --using=.node-version -- npm run test:e2e` |
 | Update the interface's types after changing the server's API | `frontend/` | `fnm exec --using=.node-version -- npm run api-types` |
 

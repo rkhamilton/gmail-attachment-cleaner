@@ -5,7 +5,7 @@ description = "Frees Google storage by removing or shrinking Gmail attachments w
 authors = [
     { name = "Ryan Hamilton", email = "rkhamilton@users.noreply.github.com" }
 ]
-requires-python = ">=3.14"
+requires-python = ">=3.14.4"  # before it, base64 with padding in the middle was cut short without an error
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.168.4",

@@ -90,7 +90,7 @@ def pixels(data: bytes) -> int:
 
 
 def saved_files(folder: Path) -> dict[str, bytes]:
-    return {str(p.relative_to(folder)): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
 
 
 # Downsizing
@@ -398,6 +398,14 @@ def test_removed_files_are_saved(saving_app, folder):
     day = MAILBOX[0].date.astimezone().strftime("%Y-%m-%d")
     assert saved_files(folder) == {f"Pat/{day} dog.jpg": PHOTO, f"Pat/{day} a.pdf": PDF}
     assert history.emails(saving_app.engine, 1, 0).emails[0].saved
+
+
+def test_a_file_encoded_in_several_pieces_is_saved_whole(start_app, folder):
+    pieces = stored(PDF[:7]) + b"\r\n" + stored(PDF[7:])  # the first ends with padding
+    app = start_app(MAILBOX, CONTENTS | {1: {"2": stored(PHOTO), "3": pieces}})
+    app.marks.options.set(Options(save=True, folder=str(folder)))
+    assert app.clean(A).done == 1
+    assert sorted(saved_files(folder).values()) == sorted([PHOTO, PDF])
 
 
 def test_only_the_photos_that_change_are_saved_when_downsizing(saving_app, folder):

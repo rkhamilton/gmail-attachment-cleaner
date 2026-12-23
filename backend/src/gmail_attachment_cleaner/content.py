@@ -36,17 +36,14 @@ def decode(data: bytes, encoding: str, complete: bool = True) -> bytes:
     match encoding.lower():
         case "base64":
             compact = re.sub(rb"[^A-Za-z0-9+/=]", b"", data)
-            if not complete or len(compact.rstrip(b"=")) % 4 == 1:
-                # Cut where a download ended, or a stray last character that can't encode a byte.
-                compact = compact.rstrip(b"=")
-                compact = compact[: len(compact) // 4 * 4] if not complete else compact[:-1]
-            try:
-                return base64.b64decode(compact + b"=" * (-len(compact) % 4))
-            except binascii.Error:
-                # Several encoded pieces one after another, each with its own ending.
-                pieces = re.findall(rb"[A-Za-z0-9+/]+", compact)
-                whole = [p[:-1] if len(p) % 4 == 1 else p for p in pieces]
-                return b"".join(base64.b64decode(p + b"=" * (-len(p) % 4)) for p in whole)
+            # Usually one piece, but there may be several one after another, each with its own ending. Some
+            # versions of Python stop at the first ending without an error, so each is decoded by itself.
+            pieces = [piece for piece in compact.split(b"=") if piece]
+            if pieces and not complete:
+                pieces[-1] = pieces[-1][: len(pieces[-1]) // 4 * 4]  # cut where the download ended
+            # A stray last character can't encode a byte.
+            whole = [p[:-1] if len(p) % 4 == 1 else p for p in pieces]
+            return b"".join(base64.b64decode(p + b"=" * (-len(p) % 4)) for p in whole)
         case "quoted-printable":
             if not complete:
                 data = re.sub(rb"=[0-9A-Fa-f]?$", b"", data)  # a code cut in half

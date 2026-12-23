@@ -1,0 +1,2 @@
+# The same line endings on every computer: Git for Windows would otherwise change them, and Prettier objects.
+* text=auto eol=lf

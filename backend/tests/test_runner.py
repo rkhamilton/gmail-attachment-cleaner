@@ -854,7 +854,7 @@ def test_waiting_is_left_out_of_the_time_left(app, monkeypatch):
     times = []
     app.runner.on_change = lambda: app.runner.progress and times.append(app.runner.progress.seconds_left)
     monkeypatch.setattr(runner, "BACKOFF", (1,))
-    monkeypatch.setattr("gmail_attachment_cleaner.plan.SECONDS_EACH", 0.01)
+    monkeypatch.setattr("gmail_attachment_cleaner.plan.SECONDS_EACH", 0.1)
     app.mail.api_failures = [NetworkError()]
     app.clean(A, B, C, D)
     assert app.runner._waited >= 1
