@@ -139,8 +139,8 @@ class FakeServer {
     row(3, {
       from_me: true,
       recipients: [
-        { name: "Ann Lee", address: "ann@x.org" },
-        { name: "Bo", address: "bo@x.org" },
+        { name: "Ann Lee", address: "ann@example.org" },
+        { name: "Bo", address: "bo@example.org" },
       ],
       recipient_count: 3,
     }),

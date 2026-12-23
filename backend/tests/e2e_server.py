@@ -36,13 +36,13 @@ DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 MB = 1_000_000
 
 PEOPLE = [
-    ("Mom", "linda@familymail.com"),
-    ("Lakeside Photo Club", "share@lakesidephoto.org"),
-    ("Coach Rivera", "coach@westvalleysoccer.org"),
-    ("Sarah Chen", "sarah.chen@gmail.com"),
-    ("Greenway Realty", "docs@greenwayrealty.com"),
-    ("Uncle Jim", "jim.porter@gmail.com"),
-    ("Harbor Insurance", "statements@harborins.com"),
+    ("Mom", "linda@family.example"),
+    ("Lakeside Photo Club", "share@lakesidephoto.example"),
+    ("Coach Rivera", "coach@westvalleysoccer.example"),
+    ("Sarah Chen", "sarah.chen@mail.example"),
+    ("Greenway Realty", "docs@greenwayrealty.example"),
+    ("Uncle Jim", "jim.porter@mail.example"),
+    ("Harbor Insurance", "statements@harborins.example"),
     ("", "noreply@school.example.org"),
 ]
 ME = ("Pat Example", ADDRESS)
