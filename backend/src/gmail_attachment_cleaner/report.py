@@ -14,8 +14,8 @@ from datetime import datetime
 from pathlib import Path, PurePath
 from urllib.parse import quote
 
-from sqlalchemy import Engine, create_engine, select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import Engine, create_engine, event, select
+from sqlalchemy.exc import DatabaseError
 from sqlalchemy.orm import Session
 
 from .database import Attachment, Cleaned, FileFacts, Message, PushBack, Run, Transfer
@@ -32,23 +32,33 @@ _EXTENSIONS = {".heic": "image/heic", ".heif": "image/heif", ".webp": "image/web
 
 
 def main() -> None:
-    accounts = sorted((Storage(default_data_dir()).root / "accounts").glob("*/index.sqlite3"))
-    if not accounts:
-        print("No account has signed in yet.")
-    for number, path in enumerate(accounts, 1):
-        print(f"Account {number}\n")
+    print(all_accounts(Storage(default_data_dir()).root))
+
+
+def all_accounts(root: Path) -> str:
+    said = []
+    for number, path in enumerate(sorted((root / "accounts").glob("*/index.sqlite3")), 1):
+        said.append(f"Account {number}\n")
         engine = _read_only(path)
         try:
             with Session(engine) as session:
-                print(report(session))
-        except OperationalError:
-            print("Its data is from an older version, or damaged. Open this account in the app first.\n")
-        engine.dispose()
+                said.append(report(session))
+        except DatabaseError:
+            said.append("Its data is from an older version, or damaged. Open the account in the app first.\n")
+        finally:
+            engine.dispose()
+    return "\n".join(said or ["No account has signed in yet."])
 
 
 def _read_only(path: Path) -> Engine:
-    """The database as it is: the app may be using it, and changing its structure is up to the app."""
-    return create_engine(f"sqlite:///file:{quote(path.as_posix())}?mode=ro&uri=true")
+    """The database as it is: the app may be using it, and changing its structure is up to the app.
+
+    Not opened with mode=ro, which can't read one that the app has closed: SQLite must first make the files
+    it shares between programs.
+    """
+    engine = create_engine(f"sqlite:///file:{quote(path.as_posix())}?mode=rw&uri=true", hide_parameters=True)
+    event.listen(engine, "connect", lambda connection, _: connection.execute("PRAGMA query_only=ON"))
+    return engine
 
 
 @dataclass(frozen=True)

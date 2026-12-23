@@ -82,6 +82,8 @@ class Estimate(BaseModel):
     untouched: list[Literal["picture", "video"]]  # kinds they hold, of which none can be made smaller
     frees: int  # bytes, about
     photo_size: int  # about how many bytes a photo made smaller has
+    seconds: int  # about how long cleaning them takes, as in Queue
+    days: int
 
 
 class _Decided(NamedTuple):
@@ -238,6 +240,7 @@ class Marks:
                     func.sum(plan.shrinking_frees(settings)),
                 ).where(among(Attachment.message_id, emails))
             ).one()
+        work = plan.downsizing(self.engine, emails, settings, self.options.get())
         return Estimate(
             emails=len(emails),
             photos=photos,
@@ -248,6 +251,8 @@ class Marks:
             ],
             frees=round(freed or 0),
             photo_size=settings.photo_size(),
+            seconds=plan.seconds(work),
+            days=plan.days(work),
         )
 
     def mark(self, ids: list[str], status: Choice, settings: DownsizeSettings | None = None) -> Marked:

@@ -390,7 +390,11 @@ def among(column, ids: Iterable[str]) -> ColumnElement[bool]:
 def open_database(path: Path) -> Engine:
     """Open an account's database, creating it or bringing its structure up to date."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    engine = create_engine(f"sqlite:///{path}", connect_args={"check_same_thread": False})
+    engine = create_engine(
+        f"sqlite:///{path}",
+        connect_args={"check_same_thread": False},
+        hide_parameters=True,  # or an error in the log would quote names and subjects
+    )
 
     @event.listens_for(engine, "connect")
     def _configure(connection, _record):

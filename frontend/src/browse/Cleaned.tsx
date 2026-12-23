@@ -23,9 +23,12 @@ import { Icon } from "../components/Icon";
 import { count, day, shortDate, size, took, when } from "../format";
 import { Checked } from "./Banner";
 import { Folder } from "./CleaningOptions";
+import { LongWarning } from "./LongWarning";
 import { emails, PROBLEMS } from "./marks";
 import { diskProblem, returnText } from "./runs";
 import { WhereItGoes } from "./WhereItGoes";
+
+const SECONDS_TO_UNDO = 1.5; // for each email: QUICKEST in the backend's runner.py
 
 /** What has been cleaned, when its space comes back, and undoing it while the originals are in Trash. */
 export function Cleaned({
@@ -213,6 +216,13 @@ export function Cleaned({
                 ? `The other ${count(undoing.in_trash - undoing.can_undo)} were cleaned again later. To restore those, undo the later cleaning first.`
                 : `The ${size(undoing?.waiting ?? 0)} will not be freed.`}
             </p>
+            <LongWarning
+              what="Undo"
+              time={{
+                seconds: (undoing?.can_undo ?? 0) * SECONDS_TO_UNDO,
+                days: 1,
+              }}
+            />
             <div className="dialog-actions">
               <Button onPress={() => setUndoing(null)}>Cancel</Button>
               <Button

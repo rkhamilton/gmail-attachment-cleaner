@@ -7,10 +7,8 @@ import {
   openFolder,
   saveFirst,
 } from "../api/client";
-import { count, size } from "../format";
+import { size } from "../format";
 import { diskProblem } from "./runs";
-
-const PER_DAY = "1.5 GB"; // what the app downloads at most, to stay well within Google's limits
 
 /** On Ready to clean: whether files are saved to the computer first, and what that takes. */
 export function CleaningOptions({
@@ -40,12 +38,10 @@ export function CleaningOptions({
         folder={state.save_folder ?? ""}
         attempt={attempt}
       />
-      {queue.days > 1 ? (
+      {downloads && (
         <p className="small">
-          {downloads && `${size(queue.download)} to download. `}
-          Cleaning takes about {count(queue.days)} days, because the app
-          downloads up to {PER_DAY} a day to stay within Google's limits.
-          {options.save && (
+          {size(queue.download)} to download.
+          {queue.days > 1 && options.save && (
             <>
               {" "}
               To back up all your email instead, use{" "}
@@ -61,10 +57,6 @@ export function CleaningOptions({
             </>
           )}
         </p>
-      ) : (
-        downloads && (
-          <p className="small">{size(queue.download)} to download.</p>
-        )
       )}
       {failed && (
         <p className="problem" role="alert">

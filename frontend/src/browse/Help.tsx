@@ -5,6 +5,7 @@ import {
   Modal,
   ModalOverlay,
 } from "react-aria-components";
+import { ProblemReport } from "../components/ProblemReport";
 import { WhereItGoes } from "./WhereItGoes";
 
 const SHORTCUTS: [string, string][] = [
@@ -59,6 +60,8 @@ export function Help({
               K, R, D and U apply to every selected email, or to the current one
               if none is selected.
             </p>
+            <h3>Report a problem</h3>
+            <ProblemReport />
             <div className="dialog-actions">
               <Button onPress={() => onOpen(false)}>Close</Button>
             </div>

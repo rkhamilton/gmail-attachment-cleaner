@@ -75,6 +75,23 @@ export function FilterPanels({
           </label>
         </section>
       )}
+      {(!!facets?.repeated.messages || filters.repeated) && (
+        <section className="panel" aria-label="Repeated files">
+          <FacetList
+            values={facets ? [facets.repeated] : []}
+            chosen={filters.repeated ? ["repeated"] : []}
+            onPick={() =>
+              onFilters({ ...filters, repeated: !filters.repeated })
+            }
+          />
+          {filters.repeated && (
+            <p className="panel-hint">
+              Every file in these emails is also in an earlier email in the same
+              conversation. The earliest copy is not listed, so it is kept.
+            </p>
+          )}
+        </section>
+      )}
       <PeoplePanel
         facets={facets}
         chosen={filters.people ?? []}

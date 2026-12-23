@@ -41,6 +41,15 @@
   color: #5f3a00;
 }
 
+.long-warning {
+  display: flex;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--amber-pale);
+  color: #5f3a00;
+}
+
 .option > legend {
   float: left; /* so it sits inside the border, like the other option's title */
   padding: 0;

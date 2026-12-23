@@ -1,5 +1,6 @@
 import { Button } from "react-aria-components";
 import { type ScanProgress, checkForNewEmails } from "../api/client";
+import { ProblemReport } from "../components/ProblemReport";
 import { when } from "../format";
 
 /** What stopped a scan, if anything, and a way to try again where that's safe. */
@@ -31,9 +32,12 @@ export function ScanProblem({ progress }: { progress: ScanProgress | null }) {
       );
     case "failed":
       return (
-        <Problem action="Try again">
-          An unexpected error occurred while checking your emails.
-        </Problem>
+        <>
+          <Problem action="Try again">
+            An unexpected error occurred while checking your emails.
+          </Problem>
+          <ProblemReport />
+        </>
       );
     default:
       return null;

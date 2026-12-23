@@ -11,11 +11,17 @@ import {
 import { count, day, duration, size, timeLeft, took, when } from "../format";
 import { emails } from "./marks";
 
-/** How long cleaning takes: "about 6 minutes", or "about 4 days" if it is spread over several. */
-export function takes(queue: Queue): string {
-  return queue.days > 1
-    ? `about ${count(queue.days)} days`
-    : duration(queue.seconds);
+/** How long something is expected to take. The seconds count only if it's done within a day. */
+export type Time = Pick<Queue, "seconds" | "days">;
+
+/** "about 6 minutes", or "about 4 days" if it is spread over several. */
+export function takes({ seconds, days }: Time): string {
+  return days > 1 ? `about ${count(days)} days` : duration(seconds);
+}
+
+/** Whether to warn about how long it takes. */
+export function isLong({ seconds, days }: Time): boolean {
+  return days > 1 || seconds > 3600;
 }
 
 /** "86 of 206. About 3 minutes left." */

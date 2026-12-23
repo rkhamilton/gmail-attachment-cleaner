@@ -12,6 +12,7 @@ import {
   estimateDownsize,
 } from "../api/client";
 import { size } from "../format";
+import { LongWarning } from "./LongWarning";
 import { emails, VIDEO_QUALITIES, VIDEO_SIZES } from "./marks";
 
 const MEGAPIXELS = [1, 2, 4] as const;
@@ -109,6 +110,12 @@ export function DownsizeDialog({
                 </p>
               ))}
               <p aria-live="polite">{known && <Result estimate={known} />}</p>
+              {known && known.frees > 0 && (
+                <LongWarning
+                  what={`Cleaning ${n === 1 ? "this email" : "these emails"}`}
+                  time={known}
+                />
+              )}
               <p className="small">
                 {photos &&
                   "Downsized photos look the same on a phone or laptop, but have less detail when zoomed in or printed. Motion photos become still photos. "}

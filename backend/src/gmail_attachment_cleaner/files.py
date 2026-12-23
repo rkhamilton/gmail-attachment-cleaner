@@ -322,7 +322,7 @@ def _unlink(path: Path) -> int:
         path.unlink(missing_ok=True)
         return 1
     except OSError as error:
-        log.info("Couldn't remove %s: %r", path.name, error)
+        log.info("Couldn't remove a file: %r", error)
         return 0
 
 
@@ -374,4 +374,4 @@ def mark_as_downloaded(path: Path) -> None:
             with open(f"{path}:Zone.Identifier", "w") as stream:
                 stream.write("[ZoneTransfer]\r\nZoneId=3\r\n")
     except (OSError, subprocess.CalledProcessError) as error:
-        log.warning("Couldn't mark %s as downloaded: %r", path.name, error)
+        log.warning("Couldn't mark a file as downloaded: %r", error)

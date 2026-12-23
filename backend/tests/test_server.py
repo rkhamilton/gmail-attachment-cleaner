@@ -48,6 +48,14 @@ def test_api_needs_the_session_from_the_start_command(client):
     assert client.get("/api/state").json()["view"] == "setup"
 
 
+def test_a_problem_report_can_be_saved_before_any_account_is_open(client):
+    assert client.get("/api/problem-report").status_code == 401
+    open_session(client)
+    report = client.get("/api/problem-report")
+    assert "attachment" in report.headers["content-disposition"]
+    assert "Page: setup" in report.text
+
+
 def test_changes_must_come_from_the_apps_own_page(client):
     open_session(client)
     files = {"file": ("client_secret.json", KEY_FILE, "application/json")}

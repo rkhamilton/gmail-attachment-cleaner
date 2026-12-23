@@ -768,6 +768,10 @@ export interface components {
       frees: number;
       /** Photo Size */
       photo_size: number;
+      /** Seconds */
+      seconds: number;
+      /** Days */
+      days: number;
     };
     /**
      * Facets
@@ -800,6 +804,7 @@ export interface components {
       sizes: components["schemas"]["Count"][];
       /** Labels */
       labels: components["schemas"]["Count"][];
+      repeated: components["schemas"]["Count"];
     };
     /** FacetsRequest */
     FacetsRequest: {
@@ -811,6 +816,7 @@ export interface components {
        *       "kinds": [],
        *       "sizes": [],
        *       "labels": [],
+       *       "repeated": false,
        *       "search": ""
        *     }
        */
@@ -874,6 +880,11 @@ export interface components {
        */
       labels: string[];
       /**
+       * Repeated
+       * @default false
+       */
+      repeated: boolean;
+      /**
        * Search
        * @default
        */
@@ -922,6 +933,7 @@ export interface components {
        *       "kinds": [],
        *       "sizes": [],
        *       "labels": [],
+       *       "repeated": false,
        *       "search": ""
        *     }
        */
@@ -1113,6 +1125,7 @@ export interface components {
        *       "kinds": [],
        *       "sizes": [],
        *       "labels": [],
+       *       "repeated": false,
        *       "search": ""
        *     }
        */

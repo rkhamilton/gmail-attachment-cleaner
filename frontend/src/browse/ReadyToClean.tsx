@@ -16,11 +16,13 @@ import {
 import { Icon } from "../components/Icon";
 import { day, size } from "../format";
 import { CleaningOptions, Folder } from "./CleaningOptions";
+import { LongWarning } from "./LongWarning";
 import { emails, queued } from "./marks";
 import { RunBar, StopButton } from "./RunCard";
 import {
   carryOnText,
   diskProblem,
+  isLong,
   progressText,
   progressTitle,
   takes,
@@ -97,7 +99,7 @@ export function ReadySummary({
           <p>
             {undoing
               ? "You can clean these emails after the current undo finishes."
-              : `No changes have been made in Gmail yet. Cleaning takes ${takes(queue)}.`}
+              : `No changes have been made in Gmail yet.${isLong(queue) ? "" : ` Cleaning takes ${takes(queue)}.`}`}
           </p>
         </div>
         <button
@@ -109,6 +111,7 @@ export function ReadySummary({
           Clean {emails(n)}
         </button>
       </div>
+      <LongWarning what="Cleaning" time={queue} />
       <CleaningOptions state={state} queue={queue} />
       <Confirm
         state={state}
@@ -158,6 +161,7 @@ function Confirm({
       <Modal className="react-aria-Modal wide">
         <Dialog role="alertdialog">
           <Heading slot="title">{question(queue)}</Heading>
+          <LongWarning what="Cleaning" time={queue} />
           <WhereItGoes />
           <ul className="points">
             <li>
@@ -197,9 +201,7 @@ function Confirm({
             <li>
               <Icon name="clock" size={20} />
               <span>
-                Cleaning takes {takes(queue)}.{" "}
-                {queue.days > 1 &&
-                  "It resumes automatically each day if the app is open and the computer is awake. "}
+                {!isLong(queue) && `Cleaning takes ${takes(queue)}. `}
                 You can stop at any time. The remaining emails will not be
                 changed.
               </span>

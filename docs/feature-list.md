@@ -7,7 +7,7 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
 - Published as a public GitHub repo for anyone to use, including non-technical people such as elderly parents. Their path is to tell their Claude to "set this up and run it for me" from the repo.
 - Runs on macOS and Windows (Linux is a nice-to-have).
 - **Repo contents for setup:**
-  - `README.md`: the landing page for people and for AI assistants helping them use the app. It explains what the app does, with screenshots, and gives step-by-step setup and run instructions in plain language. It covers checking and installing prerequisites, walking the user through creating their own Personal mode Google OAuth client in the Google Cloud console (one action at a time, telling the user exactly what to click), starting the app, and opening it in the browser.
+  - `README.md`: a regular GitHub README, written for a developer: what the app does, with screenshots, requirements, install commands, and creating the Personal mode Google OAuth client. It links to other projects' own install instructions instead of repeating them. Someone who isn't a developer is helped by the app's setup page, or by an AI assistant that reads the README.
   - Single-command install and start.
 - **In-app setup page:** on first run, the app checks prerequisites and the OAuth configuration and explains in plain words anything that is missing.
 - When the Google sign-in expires, the app shows a clear "Sign in again" prompt.
@@ -35,7 +35,7 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
   1. **Choose emails:** the message list (section 4), with the filters beside it (section 5).
   2. **Ready to clean:** the emails whose files will be removed, how much space that frees, and the **Clean** button. The step shows how many there are. It is the only place cleaning starts.
   3. **Cleaned:** what has been cleaned and the space it frees (section 12).
-- **Header:** the steps, Help (how it works, and the keyboard shortcuts) and the account switcher (section 12).
+- **Header:** the steps, Help (how it works, the keyboard shortcuts, and saving a problem report) and the account switcher (section 12).
 - **Above the list on Choose emails:** how many emails match and their size, when Gmail was last checked, the search box, and the active filters as removable chips with **Show all emails**.
 - **Ready to clean is never filtered:** it always shows exactly the work that Clean will do. During a clean it shows the progress, and under it only what has been marked for next time. Going back to Choose emails restores its filters, sort order and scroll position.
 - **Messages never move the page:** a clean's progress and result are a card in the bottom right corner, a choice just made is confirmed at the bottom left with **Undo**, and only a limit or something that needs the person takes a banner under the header.
@@ -56,9 +56,10 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
 Each panel lists its values together with a message count and total size. The counts reflect the other active filters, so the panels always describe what the list could show. Each value has a checkbox, so several can be chosen in one panel. The last four are under **More filters**.
 
 - **Couldn't be cleaned:** at the top, only when there are any.
+- **Repeated files:** only when there are any. Emails whose every file is also in an earlier email of the same conversation, by name and size. The earlier email must be keeping its files: one in Ready to clean, or a draft, doesn't count. So removing the files of everything listed always leaves a copy of each file.
 - **Sender:** sorted by total size, with a toggle to group by company (domain) and a type-to-find box. With only Sent by you chosen below, it lists the people the emails were sent to.
 - **Type of file:** pictures, videos, documents, other files.
-- **Year:** a small bar chart of storage by year. Clicking a year narrows the list to that year and breaks the chart down by month. A range can be chosen by dragging across bars, or from two menus.
+- **Year:** a small bar chart of storage by year. Clicking a year narrows the list to that year and breaks the chart down by month. A range can be chosen by dragging across bars, or from two menus. The year or month under the mouse, and its size, are shown beside the title.
 - **Size of email:** over 25 MB, 10 to 25 MB, 5 to 10 MB, 1 to 5 MB, under 1 MB.
 - **Sent or received.**
 - **Your decision:** undecided (the default), keeping, or all.
@@ -111,6 +112,8 @@ For each message in Ready to clean:
 
 Before running, show a confirmation with the number of messages, the space freed, and a plain-words summary of what will happen. During the run, show progress. Stop finishes the message in progress and leaves the rest in Ready to clean, so they can be cleaned later. Messages that couldn't be cleaned are listed with the reason and can be tried again.
 
+**Anything expected to take more than an hour gets a warning** with the estimate, before it starts: in the Downsize dialog, on Ready to clean, and when confirming a clean or an undo.
+
 Removing attachments without saving them never downloads them, so it is quick and light on Google's limits. Downsizing and saving do download them, up to 1.5 GB a day. A larger clean resumes automatically the next day while the app is open.
 
 ### 10. Safety and history
@@ -119,6 +122,7 @@ Removing attachments without saving them never downloads them, so it is quick an
 - **Undo:** for one message or a whole run, while the original is still in Trash: restore it, with any label changes made since, and move the cleaned copy to Trash.
 - A persistent local log of every processed message: original ID, new ID, action, files affected, space freed, and where the attachments were saved, if they were.
 - Handles Gmail API rate limits with automatic retry and backoff.
+- **Problem report:** a button in Help, and on the pages for an unexpected error, saves a text file to attach to a GitHub issue: version, system, the latest log, and counts and sizes. Email addresses, file names and quoted text are removed from the log. The app sends it nowhere.
 
 ### 11. Keyboard controls
 | Key | Action |

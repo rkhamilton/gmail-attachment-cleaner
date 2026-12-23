@@ -1736,6 +1736,14 @@
           "photo_size": {
             "type": "integer",
             "title": "Photo Size"
+          },
+          "seconds": {
+            "type": "integer",
+            "title": "Seconds"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days"
           }
         },
         "type": "object",
@@ -1745,7 +1753,9 @@
           "videos",
           "untouched",
           "frees",
-          "photo_size"
+          "photo_size",
+          "seconds",
+          "days"
         ],
         "title": "Estimate",
         "description": "What marking emails Downsize would do, for the person to see while choosing the settings."
@@ -1827,6 +1837,9 @@
             },
             "type": "array",
             "title": "Labels"
+          },
+          "repeated": {
+            "$ref": "#/components/schemas/Count"
           }
         },
         "type": "object",
@@ -1843,7 +1856,8 @@
           "months",
           "kinds",
           "sizes",
-          "labels"
+          "labels",
+          "repeated"
         ],
         "title": "Facets",
         "description": "What choosing each value in each filter panel would show, counting the other active filters."
@@ -1859,6 +1873,7 @@
               "kinds": [],
               "sizes": [],
               "labels": [],
+              "repeated": false,
               "search": ""
             }
           },
@@ -1978,6 +1993,11 @@
             "title": "Labels",
             "default": []
           },
+          "repeated": {
+            "type": "boolean",
+            "title": "Repeated",
+            "default": false
+          },
           "search": {
             "type": "string",
             "title": "Search",
@@ -2071,6 +2091,7 @@
               "kinds": [],
               "sizes": [],
               "labels": [],
+              "repeated": false,
               "search": ""
             }
           },
@@ -2529,6 +2550,7 @@
               "kinds": [],
               "sizes": [],
               "labels": [],
+              "repeated": false,
               "search": ""
             }
           },

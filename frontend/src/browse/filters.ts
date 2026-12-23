@@ -9,6 +9,7 @@ export const noFilters: Filters = {
   kinds: [],
   sizes: [],
   labels: [],
+  repeated: false,
   search: "",
 };
 
@@ -73,6 +74,12 @@ export function chips(filters: Filters, names: Record<string, string>): Chip[] {
         all: "Decided or not",
       }[filters.status ?? "all"],
       remove: (f) => ({ ...f, status: "unreviewed" }),
+    });
+  if (filters.repeated)
+    result.push({
+      key: "repeated",
+      label: "Repeated files",
+      remove: (f) => ({ ...f, repeated: false }),
     });
   for (const who of filters.who ?? [])
     result.push({

@@ -258,6 +258,49 @@ def test_an_estimate_covers_the_emails_that_can_be_downsized_and_marks_none(mark
     assert set(statuses(index).values()) == {"unreviewed"}
 
 
+def test_an_estimate_gives_the_time_that_ready_to_clean_then_shows(marks, engine):
+    add_messages(engine, [message(9, size=1990 * MB, files=[photo()])])
+    estimate = marks.estimate(["90"], FOUR)
+    assert estimate.days == 8  # 1,989 MB to upload, at 250 MB a day
+    marks.mark(["90"], "downsize", FOUR)
+    queue = review(engine).queue
+    assert (estimate.seconds, estimate.days) == (queue.seconds, queue.days)
+
+
+def test_the_last_copy_of_a_file_is_never_among_the_repeated(engine, index):
+    marks = Marks(engine)
+    file = ("plan.pdf", "application/pdf", MB)
+    day = datetime(2020, 1, 1, tzinfo=UTC)
+
+    def email(uid, thread, files=(file,), **about):
+        return message(uid, thread=thread, date=day.replace(day=uid), files=list(files), **about)
+
+    add_messages(
+        engine,
+        [
+            email(1, 7),
+            email(2, 7),
+            email(3, 7, [file, photo()]),  # the photo is only here
+            email(4, 8),  # the same file, in another conversation
+            email(5, 9, labels=["\\Draft"]),  # a draft can still be changed or deleted
+            email(6, 9),
+        ],
+    )
+
+    def repeated():
+        filters = Filters(repeated=True, status="all")
+        assert index.facets(FacetsRequest(filters=Filters(status="all"))).repeated.messages == len(
+            index.list(ListRequest(filters=filters)).ids
+        )
+        return index.list(ListRequest(filters=filters)).ids
+
+    assert repeated() == ["20"]
+    marks.mark(["10"], "remove")  # so the copy in the second email is the one to keep
+    assert repeated() == []
+    marks.mark(["10"], "keep")
+    assert repeated() == ["20"]
+
+
 @pytest.fixture
 def filmed(marks, engine):
     add_messages(engine, [message(8, size=8 * MB, files=[photo(), ("a.mov", "video/quicktime", 5 * MB)])])

@@ -92,7 +92,10 @@ def main() -> None:
     # An open page keeps its event stream open forever, so stopping must not wait for it to close.
     server = uvicorn.Server(
         uvicorn.Config(
-            create_app(core, config, broadcaster), log_level="warning", timeout_graceful_shutdown=2
+            create_app(core, config, broadcaster),
+            log_config=None,  # its errors go to the app's log, not only to the window it was started in
+            log_level="warning",
+            timeout_graceful_shutdown=2,
         )
     )
 

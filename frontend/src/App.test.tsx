@@ -311,6 +311,9 @@ describe("an account that can't be used", () => {
     expect(
       screen.getByRole("heading", { name: "This account couldn't be opened" }),
     ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Save problem report" }),
+    ).toBeVisible();
     reply(204);
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(fetchMock).toHaveBeenCalledWith(

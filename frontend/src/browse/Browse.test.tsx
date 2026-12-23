@@ -122,6 +122,7 @@ const facets: Facets = {
   ],
   sizes: [count("over_25", "Over 25 MB", 3)],
   labels: [count("\\Inbox", "Inbox", 2), count("Family", "Family", 1)],
+  repeated: count("repeated", "Repeated files", 1),
 };
 
 interface Mark {
@@ -154,6 +155,7 @@ class FakeServer {
   others: Row[] = []; // in conversations, but not matching any list
   cleaned = 0; // emails already cleaned from the people chosen
   runs: PastRun[] = [];
+  time = { seconds: 60, days: 1 }; // what cleaning is expected to take
   past: PastEmail[] = []; // in every run, two at a time
   result: { text: string | null; problem: string | null } = {
     text: "Dear Pat,\n\n[Attachments removed:\nphoto10.jpg (2.4 MB)]",
@@ -268,6 +270,7 @@ class FakeServer {
           : ["picture"],
         frees: (n * 1_000_000) / settings.megapixels,
         photo_size: settings.megapixels * 100_000,
+        ...this.time,
       });
     }
     if (path === "/api/marks/7/undo") {
@@ -332,8 +335,7 @@ class FakeServer {
       downsize: n("downsize"),
       frees: (n("remove") + n("downsize")) * 1_000_000,
       download: 0,
-      seconds: 60,
-      days: 1,
+      ...this.time,
     };
   }
 
@@ -366,6 +368,7 @@ function noFilters(): Filters {
     kinds: [],
     sizes: [],
     labels: [],
+    repeated: false,
     search: "",
   };
 }
@@ -534,6 +537,17 @@ describe("filters", () => {
     );
   });
 
+  it("lists only repeated files, says what is kept, and lists the rest again", async () => {
+    await open();
+    await user.click(await facet(/^Repeated files/));
+    await waitFor(() => expect(server.lastFilters().repeated).toBe(true));
+    expect(screen.getByText(/The earliest copy is not listed/)).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Remove filter: Repeated files" }),
+    );
+    await waitFor(() => expect(server.lastFilters().repeated).toBe(false));
+  });
+
   it("searches as the person types", async () => {
     await open();
     await user.type(screen.getByRole("searchbox"), "beach");
@@ -575,6 +589,16 @@ describe("timeline", () => {
       await screen.findByRole("button", { name: /^March 2019:/ }),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "All years" })).toBeVisible();
+  });
+
+  it("shows the year under the mouse beside the title, until the mouse leaves", async () => {
+    await open();
+    const bar = await screen.findByRole("button", { name: /^2019:/ });
+    const title = screen.getByRole("heading", { name: "Year" }).parentElement!;
+    await user.hover(bar);
+    expect(title).toHaveTextContent("Year2019 2 KB");
+    await user.unhover(bar);
+    expect(title).toHaveTextContent(/^Year$/);
   });
 
   it("chooses a range with Shift-click", async () => {
@@ -1210,6 +1234,9 @@ describe("keyboard", () => {
     ).toBeVisible();
     await user.keyboard("k");
     expect(server.marks()).toEqual([]);
+    expect(
+      screen.getByRole("link", { name: "Save problem report" }),
+    ).toHaveAttribute("href", "/api/problem-report");
   });
 });
 
@@ -1244,6 +1271,16 @@ describe("Downsize", () => {
       ]),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("warns when cleaning the emails would take more than an hour", async () => {
+    canDownsize(server.rows[0]);
+    server.time = { seconds: 7200, days: 1 };
+    await open();
+    await user.keyboard("{ArrowDown}d");
+    expect(
+      await screen.findByText(/^Cleaning this email will take about 2 hours/),
+    ).toBeVisible();
   });
 
   it("asks only about videos if that is what the email holds", async () => {
@@ -1448,14 +1485,24 @@ describe("cleaning", () => {
       ...saving,
       ...reviewed({ remove: 2, download: 4_300_000_000, days: 3 }),
     });
-    expect(screen.getByText(/4.3 GB to download/)).toHaveTextContent(
-      "about 3 days, because the app downloads up to 1.5 GB a day",
+    expect(screen.getByText(/4.3 GB to download/)).toBeVisible();
+    expect(
+      screen.getByText("Cleaning will take about 3 days.").parentElement,
+    ).toHaveTextContent(
+      "downloads up to 1.5 GB and uploads up to 250 MB a day",
     );
     expect(screen.getByRole("link", { name: "Google Takeout" })).toBeVisible();
     await user.click(button("Clean 2 emails"));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
-      "if the app is open and the computer is awake",
+      "Cleaning will take about 3 days.",
     );
+  });
+
+  it("warns only when cleaning takes more than an hour", async () => {
+    await openReady({ ...saving, ...reviewed({ remove: 2, seconds: 3600 }) });
+    expect(screen.queryByText(/^Cleaning will take/)).toBeNull();
+    send({ ...saving, ...reviewed({ remove: 2, seconds: 3601 }) });
+    expect(screen.getByText(/^Cleaning will take about 1 hour/)).toBeVisible();
   });
 
   it("says why the files can't be saved", async () => {
@@ -1760,6 +1807,17 @@ describe("Cleaned", () => {
       "3 emails, took 13 minutes. 1 couldn't be cleaned",
     );
     expect(screen.getByText(/^Can undo until Apr/)).toBeVisible();
+  });
+
+  it("warns before an undo that takes more than an hour", async () => {
+    await openCleaned();
+    server.runs[0].can_undo = server.runs[0].in_trash = 4800;
+    send({ savings: { ...savings, emails: 4800 } });
+    await user.click(await screen.findByRole("button", { name: /^Undo/ }));
+    // 1.5 seconds each.
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "Undo will take about 2 hours.",
+    );
   });
 
   it("lists a run's emails, with what was removed and what failed", async () => {

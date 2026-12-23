@@ -21,7 +21,7 @@ The Downsize dialog shows photo settings, video settings or both, depending on w
 
 - They are kept with each email beside the photo settings, and remembered in the same way.
 - 1080p and 720p are the length of the short side, so an upright video works the same. Nothing is enlarged.
-- What the app chooses by itself (format, encoder, quality numbers, sound) is in the [README](../../../README.md#making-photos-and-videos-smaller), agreed after looking at samples and measuring eight clips.
+- What the app chooses by itself (format, encoder, quality numbers, sound) is in the [README](../../../README.md#photo-and-video-settings), agreed after looking at samples and measuring eight clips.
 
 ## Which videos
 

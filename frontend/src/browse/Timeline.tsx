@@ -25,6 +25,7 @@ export function Timeline({
 }) {
   const bars = year ? allMonths(year, months) : years;
   const [focus, setFocus] = useState(0);
+  const [pointed, setPointed] = useState<string | null>(null); // the bar under the mouse, or in focus
   const anchor = useRef<string | null>(null);
   const dragging = useRef(false);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
@@ -79,11 +80,17 @@ export function Timeline({
   if (bars.length === 0) return null;
   const label = (bar: Count) =>
     bar.value.length === 4 ? bar.value : monthName(bar.value, "short");
+  const shown = bars.find((bar) => bar.value === pointed);
 
   return (
     <section className="panel" aria-labelledby="timeline-title">
       <div className="panel-head">
         <h2 id="timeline-title">{year ? `Months of ${year}` : "Year"}</h2>
+        {shown && (
+          <span className="timeline-pointed" aria-hidden="true">
+            <strong>{label(shown)}</strong> {size(shown.size)}
+          </span>
+        )}
         {year && (
           <button type="button" className="link small" onClick={onAllYears}>
             All years
@@ -95,7 +102,11 @@ export function Timeline({
         role="group"
         aria-label={`Storage by ${year ? "month" : "year"}. ${period ? periodLabel(period) : "All years"}`}
         onPointerUp={() => (dragging.current = false)}
-        onPointerLeave={() => (dragging.current = false)}
+        onPointerLeave={() => {
+          dragging.current = false;
+          setPointed(null);
+        }}
+        onBlur={() => setPointed(null)}
       >
         {bars.map((bar, index) => (
           <button
@@ -108,13 +119,14 @@ export function Timeline({
             tabIndex={index === Math.min(focus, bars.length - 1) ? 0 : -1}
             aria-pressed={chosen(bar.value)}
             aria-label={`${year ? `${monthName(bar.value)} ${year}` : bar.value}: ${size(bar.size)} in ${count(bar.messages)} ${bar.messages === 1 ? "email" : "emails"}`}
-            title={`${label(bar)}: ${size(bar.size)}`}
+            onFocus={() => setPointed(bar.value)}
             onPointerDown={(event) => {
               if (event.button !== 0) return;
               dragging.current = true;
               if (!event.shiftKey) anchor.current = bar.value;
             }}
             onPointerEnter={() => {
+              setPointed(bar.value);
               if (
                 dragging.current &&
                 anchor.current &&

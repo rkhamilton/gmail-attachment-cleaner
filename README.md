@@ -1,141 +1,89 @@
 # Gmail Attachment Cleaner
 
-Free up Google storage by removing or shrinking old email attachments, while keeping the emails themselves. The app runs on your own Mac or Windows computer.
+Free up Google storage by removing or shrinking old email attachments, while keeping the emails themselves. It is a web app that runs locally on macOS and Windows.
 
-![The Ready to clean page, listing three emails, the space they use, and the Clean button](docs/images/ready-to-clean.png)
+![The Choose emails page: a list of emails with previews of their attachments, and filters beside it](docs/images/choose-emails.png)
 
-> **Status: in development.** The app isn't ready for everyday use yet. The features below work, but have been tried only on a test Gmail account, and only on a Mac. Using several accounts hasn't been tried with real accounts yet.
-
-**Contents:** [What it does](#what-it-does) · [Setup](#setup) · [Updating and removing the app](#updating-and-removing-the-app) · [Privacy](#privacy) · [Google's limits](#googles-limits) · [Photo and video settings](#photo-and-video-settings) · [For AI assistants](#for-ai-assistants) · [For developers](#for-developers)
+> **Status: in development.** Cleaning and undo have been tested on one Gmail account, on macOS. Installing on Windows and on Intel Macs hasn't been tested yet.
 
 ## What it does
 
-1. **Choose emails.** The app lists your emails that have attachments, biggest first, with previews. For each one, or for many at once, you choose to remove the files, downsize the photos and videos, or keep the files.
-2. **Clean them.** Nothing changes in Gmail until you click **Clean**. The app then replaces each original email with a cleaned copy that has the same text, date, sender, labels and place in its conversation. A short note in the copy lists what changed. You can save the files to your computer first.
-3. **Undo, if you need to.** The originals go to Gmail's Trash. You can undo while they are there, which is up to 30 days.
+1. **Choose emails.** The app lists the emails that have attachments, biggest first, with previews. Filter them by sender, type of file, year, size or label, or list only the emails that repeat files from earlier in the same conversation. Then remove the files, downsize the photos and videos, or keep them.
+2. **Clean.** Nothing changes in Gmail until you click **Clean**. The files can be saved to your computer first.
+3. **Undo.** A cleaned email can be restored while the original is in Gmail's Trash, which is up to 30 days.
 
-**When the space is freed:** Google counts emails in Trash as storage, so the space is freed when Gmail deletes the originals after 30 days, or sooner if you empty Trash in Gmail. After that, you can't undo, and files you didn't save are permanently deleted. The app itself never permanently deletes an email.
+![The Ready to clean page: three emails, the space they use, and the Clean button](docs/images/ready-to-clean.png)
 
-## Setup
+### How an email is cleaned
 
-You need a Mac or Windows computer and a Gmail account. You can follow these steps yourself, or ask an AI assistant that can run commands on your computer, such as Claude Code, to "set this up and run it for me" and give it this page.
+Gmail doesn't allow an email to be edited. Instead, the app:
 
-### 1. Create your Google key
+1. creates a new email with the same content, headers, date, labels and conversation, with the attachments removed or downsized, and a short note listing what changed
+2. checks the new email in Gmail
+3. moves the original to Trash
 
-The app needs its own key to your Gmail, called an OAuth client. You create it once, it's free, and it works only for the account that creates it.
+Google counts Trash as storage, so the space is freed when Gmail deletes the original after 30 days, or when you empty Trash. After that, the cleaning can't be undone, and files you didn't save are gone. The app itself never permanently deletes an email.
 
-1. In your web browser, sign in to Google with **the Gmail account you want to clean up**. If you have several accounts, check the picture in the top right corner.
-2. Open [Google's personal setup page](https://console.cloud.google.com/auth/overview/personal).
-3. Fill in the page as shown here, then click **Continue**:
-   - **Select Project:** keep **Create a new project**.
-   - **Application type:** choose **Desktop app**.
-   - **Name:** anything you'll recognize, such as `attachment-cleaner-app`.
-   - **Use this client for an AI-powered agent:** leave this unchecked.
-   - **I agree to the Google API Services: User Data Policy:** check this.
+## Requirements
 
-   <img src="docs/images/google-setup.png" width="430" alt="Google's Personal mode onboarding page, with Create a new project, Desktop app, a name, and the policy box selected">
+- macOS or Windows
+- [git](https://git-scm.com/downloads)
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs Python and the backend's packages
+- [fnm](https://github.com/Schniz/fnm#installation), which installs Node.js to build the interface
 
-4. When Google shows **OAuth client created**, click **Download JSON** and keep the file somewhere you can find it. Google shows this only once. Keep the file private, and don't share a picture of this page, because it shows the client secret.
-5. Open the [Gmail API page](https://console.cloud.google.com/apis/library/gmail.googleapis.com). Check that the project named at the top is the one you just created, then click **Enable**. Without this step, the app can't read your email.
-6. Optional: change the name Google shows when you sign in, which is "personal-mode-app" whatever you entered in step 3. To change it, open the [Branding page](https://console.cloud.google.com/auth/branding), set **App name** to something you'll recognize, such as `attachment-cleaner-app`, and save.
+## Install
 
-### 2. Install and start the app
+```sh
+git clone <repository URL> gmail-attachment-cleaner
+cd gmail-attachment-cleaner
+uv run --project backend start
+```
 
-Type the commands in Terminal on a Mac, or PowerShell on Windows.
+The first start installs the pinned versions of everything else, which takes a few minutes. The app then opens in your browser, at `http://127.0.0.1:8765` or the next free port. If the app is already running, the same command opens it again. Press Ctrl+C to stop it.
 
-1. Install these three free tools, skipping any you already have. **git** downloads the app. **uv** and **fnm** install what it runs on.
+## Connect a Gmail account
 
-   On a Mac:
+The app signs in with your own Google OAuth client, so there is no shared service between you and Google. Google's Personal mode makes this free and quick, and the client works only for the account that created it.
 
-   ```sh
-   xcode-select --install
-   curl -LsSf https://astral.sh/uv/install.sh | sh
-   curl -fsSL https://fnm.vercel.app/install | bash -s -- --force-no-brew
-   ```
+1. Signed in to Google with the account you want to clean up, open [Personal mode setup](https://console.cloud.google.com/auth/overview/personal).
+2. Fill in the form as shown and click **Continue**. Leave **Use this client for an AI-powered agent** unchecked.
 
-   The first command installs git. It opens a window: click **Install** and wait until it finishes before you run the other two.
+   <img src="docs/images/google-setup.png" width="430" alt="Google's Personal mode page, with Create a new project, Desktop app, a name, and the policy box selected">
 
-   On Windows:
+3. Click **Download JSON**. Google shows this only once. Keep the file private.
+4. Open the [Gmail API page](https://console.cloud.google.com/apis/library/gmail.googleapis.com), check that the new project is selected, and click **Enable**.
+5. Optional: Google's sign-in page calls the app "personal-mode-app". To change that, set **App name** on the [Branding page](https://console.cloud.google.com/auth/branding).
+6. In the app, choose the JSON file, then sign in with the same account.
 
-   ```powershell
-   winget install --id Git.Git -e
-   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-   winget install --id Schniz.fnm -e
-   ```
+   <img src="docs/images/setup.png" width="540" alt="The app's setup page, with the steps for the Google key and the Choose file button">
 
-2. Close the window and open a new one, so that it finds the new tools.
-3. Download the app. On this repository's GitHub page, click **Code** and copy the HTTPS address, then use it here in place of `ADDRESS`:
+The app then lists your emails with attachments, which takes a few minutes for a large mailbox.
 
-   ```sh
-   git clone ADDRESS gmail-attachment-cleaner
-   cd gmail-attachment-cleaner
-   ```
-
-4. Start the app:
-
-   ```sh
-   uv run --project backend start
-   ```
-
-   The first time takes a few minutes. Then the app opens in your web browser.
-
-Keep the window open while you use the app. To stop the app, press Ctrl+C in that window. To start it again, open a new window, go to the same folder with `cd gmail-attachment-cleaner`, and run the start command.
-
-### 3. Sign in
-
-The app's setup page shows these steps:
-
-1. **Add your Google key:** click **Choose file** and pick the file you downloaded in part 1. Its name starts with `client_secret`.
-2. **Sign in to Google:** click **Sign in with Google** and use the same Gmail account. Google asks to let the app read, change and delete your email. Allow all of it. The app needs this to replace emails with cleaned copies.
-3. The app then finds your emails with attachments. This takes a few minutes for a large mailbox. If you close the app before it finishes, it resumes the next time you open it.
-
-For your first time, clean a few emails, look at them in Gmail, and try **Undo** on the Cleaned page.
-
-### Adding another account
-
-Click your account in the top right corner, then **Add another account**. Each account needs its own key, so follow part 1 again, signed in to Google with the other account. The app keeps each account's emails, choices and history separate.
-
-### If something goes wrong
-
-| Problem | What to do |
-|---|---|
-| `git`, `uv` or `fnm` is "not found" or "not recognized" | Open a new window and try again. If that doesn't help, install that tool again. |
-| The app says the Gmail API isn't enabled | Do step 5 of part 1, wait a few minutes, then try again in the app. |
-| You closed the browser page | Run the start command again in a new window. It opens the running app. |
-| The app asks you to sign in again | Sign in with the same account. Your choices and history are kept. |
-| Anything else | Look at the end of the log file, `logs/app.log`, in the app's [data folder](#privacy). |
-
-## Updating and removing the app
-
-**To update:** stop the app, run `git pull` in its folder, then start it again.
-
-**To remove it:** stop the app, then delete its folder and its [data folder](#privacy). Deleting the data folder also deletes the app's history, so you can no longer undo in the app. To cancel its access to your Gmail, remove it from [your Google Account's connections](https://myaccount.google.com/connections). Files you saved are in `Gmail Attachments` in your home folder, unless you chose another one, and are not deleted.
+To add another account, open the account menu in the top right corner. Each account needs its own OAuth client, and its emails, choices and history are kept separately.
 
 ## Privacy
 
 Your email goes only between your computer and Google. The app has no server of its own and sends nothing to its developers.
 
-It keeps these in a data folder on your computer: your Google key and sign-in, a list of your emails with attachments, small pictures of your photos, and a record of what it cleaned and how much it downloaded.
+The app keeps its data in one folder: the OAuth client and sign-in, an index of your emails with attachments, thumbnails, the history of what was cleaned, and logs. Anyone with this folder can read and change your email, so keep it private.
 
 | | Data folder |
 |---|---|
-| Mac | `~/Library/Application Support/Gmail Attachment Cleaner` |
+| macOS | `~/Library/Application Support/Gmail Attachment Cleaner` |
 | Windows | `%LOCALAPPDATA%\Gmail Attachment Cleaner` |
-
-Keep this folder private. Anyone who has the key and sign-in from it can read and change your email.
 
 ## Google's limits
 
-Google limits how much email any app can download or upload in a day, and slows down or briefly locks an account that goes over. Google publishes [limits for paid Workspace accounts](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits). We haven't found any for personal accounts. The app stays well below the published ones, and waits if Google asks it to.
+Google limits how much email an app can transfer in a day, and slows down or briefly locks an account that goes over. It publishes [limits for Workspace accounts](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits), but we haven't found any for personal accounts. The app stays well below the published ones, and pauses if Google asks it to.
 
 - **Removing files** without saving them doesn't download them, so it uses very little.
-- **Downsizing, or saving files first,** does download them. The app downloads up to 1.5 GB a day and uploads up to 250 MB a day. If there is more, it resumes when the limit allows, while the app is open.
+- **Downsizing, or saving files first,** downloads them. The app downloads up to 1.5 GB and uploads up to 250 MB a day. A larger job continues the next day, while the app is open.
 
-If you want a copy of all your email, use [Google Takeout](https://takeout.google.com/) instead.
+To back up a whole mailbox, use [Google Takeout](https://takeout.google.com/) instead.
 
 ## Photo and video settings
 
-You choose the size and quality each time you click **Downsize**. The app never enlarges anything, and leaves a file as it is unless the new one is at least 20% smaller. Downsizing always loses some detail, so save the originals first if you may want them later.
+Size and quality are chosen each time you click **Downsize**. The app never enlarges a file, and leaves it unchanged unless the new one is at least 20% smaller.
 
 | | Photos | Videos |
 |---|---|---|
@@ -143,10 +91,10 @@ You choose the size and quality each time you click **Downsize**. The app never 
 | Size | 1, **2** or 4 megapixels | Same size, **1080p** or 720p |
 | Quality | 60, 70, **80** or 90% | Best quality, **balanced** or smaller file |
 | Result | JPEG | The same name and kind of file |
-| Kept | Date, place, camera and other information | Date, place and camera |
+| Kept | Date, place, camera and other metadata | Date, place and camera |
 | Not kept | HDR, and the video inside a motion photo | See the details below |
 
-**Bold** is what the app offers the first time. Other files, such as PNG pictures and AVI videos, are left as they are. Each video can take a few minutes.
+**Bold** is the default. Other files, such as PNG pictures and AVI videos, are not changed.
 
 For example, a 5-second 4K HDR video from an iPhone 17 Pro Max went from 23.5 MB to 6.3 MB at the same size and balanced quality, and to 3.2 MB at 1080p.
 
@@ -176,41 +124,32 @@ The quality number (CRF) depends on the size of the new video, because each pixe
 
 </details>
 
-## For AI assistants
+## Reporting a problem
 
-This section is for helping someone install and use the app. To change its code, go to [For developers](#for-developers).
+In the app, open **Help** and click **Save problem report**, then attach the file to a GitHub issue. It contains the app's version, recent log entries, and counts and sizes of emails and files. The app removes email addresses, file names and quoted text from the log entries, but read the file before you attach it, because issues are public.
 
-**Division of work.** You can check and install the tools, download the app and start it. The person does everything in the browser: creating the key, signing in to Google, choosing emails and clicking **Clean**. Give them one step at a time and say exactly what to click.
+## Development
 
-**Commands**
+The backend is Python (FastAPI, SQLite) in `backend/`, and the interface is React and TypeScript in `frontend/`.
 
-- Check the tools first with `git --version`, `uv --version` and `fnm --version`, and install only what is missing. After installing, use a new shell, or the tools won't be found.
-- On a Mac, `xcode-select --install` opens a window that the person must answer. Wait for it to finish.
-- Don't install Python, Node or any libraries yourself. The start command installs the right versions.
-- Run `uv run --project backend start` from the repository's folder. It keeps running until the app is stopped, so run it in the background. The first start takes a few minutes.
-- It has started when it prints `Gmail Attachment Cleaner is running at http://127.0.0.1:8765`. The port is different if 8765 is taken. It opens the browser itself, already connected. If the page doesn't open, run the same command again: it opens the running app.
-- For problems, read `logs/app.log` in the [data folder](#privacy).
-
-**Rules**
-
-- Don't open, print, copy or upload the `client_secret` file, or `key.json` and `sign-in.json` in the data folder. They give access to the person's email.
-- Don't click **Clean** or empty Gmail's Trash for the person. Make sure they know that files they don't save are permanently deleted once the originals leave Trash.
-- Don't edit or delete anything in the data folder unless the person asks to remove the app. It holds the history that undo needs.
-
-## For developers
-
-Python (FastAPI, SQLite) in `backend/`, and React with TypeScript in `frontend/`. uv and fnm install the pinned versions.
-
-- [CLAUDE.md](CLAUDE.md): the rules for working on this project, for people and AI agents. Read it first, especially the rules about Google's limits and real mailboxes.
+- [CLAUDE.md](CLAUDE.md): the project's rules, including those about Google's limits and real mailboxes. Read it first.
 - [Architecture](docs/architecture.md): how the app is built, and why.
-- [Feature list](docs/feature-list.md) and [roadmap](docs/roadmap.md): what the app does and what is next.
+- [Feature list](docs/feature-list.md) and [roadmap](docs/roadmap.md).
 
 ```sh
-uv run --project backend report    # counts and sizes from the app's record, with no names, addresses or subjects
-cd backend && uv run pytest        # backend tests, which never contact Google
+cd backend
+uv run pytest        # never contacts Google
+uv run ruff check .
+uv run report        # counts and sizes from the local data, with no names, addresses or subjects
 ```
 
-For the interface, run `fnm use` in `frontend/`, then `npm ci`, `npm test` and `npm run lint`.
+```sh
+cd frontend
+fnm use
+npm ci
+npm test
+npm run lint
+```
 
 ## License
 

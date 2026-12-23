@@ -82,6 +82,7 @@ class Filters(BaseModel):
     kinds: list[Kind] = []
     sizes: list[SizeRange] = []
     labels: list[str] = []
+    repeated: bool = False  # only emails whose every file is in an earlier email of the conversation too
     search: str = ""
 
 
@@ -173,6 +174,7 @@ class Facets(BaseModel):
     kinds: list[Count]
     sizes: list[Count]
     labels: list[Count]
+    repeated: Count
 
 
 class NamedView(BaseModel):
@@ -227,6 +229,8 @@ class Index:
             conditions.append(or_(*(_size_condition(name) for name in filters.sizes)))
         if leave_out != "labels" and filters.labels:
             conditions.append(_has(MessageLabel, MessageLabel.label.in_(filters.labels)))
+        if filters.repeated:
+            conditions.append(~_has(Attachment, ~_in_an_earlier_email(kept=True)))
         if leave_out != "search":
             conditions += [_search_condition(word) for word in filters.search.split()]
         return conditions
@@ -397,6 +401,7 @@ class Index:
             statuses = {value: (n, size) for value, n, size in counts(_STATUS, "status")}
             statuses["all"] = tuple(map(sum, zip((0, 0), *statuses.values(), strict=True)))
             who = {value: self._who_count(session, filters, value) for value in ("others", "me")}
+            repeated = self._total(session, filters.model_copy(update={"repeated": True}))
 
             people, more = self._people_counts(session, request)
             queued, cleaning = self._queued(session, filters)
@@ -472,6 +477,7 @@ class Index:
                 (Count(value=v, label=SYSTEM_LABELS.get(v, v), messages=n, size=s) for v, n, s in labels),
                 key=lambda c: (_SYSTEM_ORDER.get(c.value, len(_SYSTEM_ORDER)), c.label.lower()),
             ),
+            repeated=_count("repeated", "Repeated files", {"repeated": repeated}),
         )
 
     def _who_count(self, session: Session, filters: Filters, value: str) -> tuple[int, int]:
@@ -480,8 +486,12 @@ class Index:
         chosen = filters.model_copy(update={"who": [value]})
         if _sent_to(chosen) != _sent_to(filters):
             chosen = chosen.model_copy(update={"people": []})
+        return self._total(session, chosen)
+
+    def _total(self, session: Session, filters: Filters) -> tuple[int, int]:
+        """How many emails match, and their size."""
         messages, size = session.execute(
-            select(func.count(), func.coalesce(func.sum(Message.size), 0)).where(*self._conditions(chosen))
+            select(func.count(), func.coalesce(func.sum(Message.size), 0)).where(*self._conditions(filters))
         ).one()
         return messages, size
 
@@ -688,24 +698,36 @@ def _repeats(session: Session, message_ids: Sequence[str]) -> set[int]:
     """Attachments that an earlier email in the same conversation also carries (same name and size)."""
     if not message_ids:
         return set()
-    earlier, earlier_attachment = aliased(Message), aliased(Attachment)
     return set(
         session.scalars(
             select(Attachment.id)
             .join(Message, Attachment.message_id == Message.id)
-            .where(
-                Message.id.in_(message_ids),
-                exists().where(
-                    earlier.thread_id == Message.thread_id,
-                    earlier.date < Message.date,
-                    earlier_attachment.message_id == earlier.id,
-                    earlier_attachment.name == Attachment.name,
-                    earlier_attachment.size == Attachment.size,
-                    Attachment.name != "",
-                ),
-            )
+            .where(Message.id.in_(message_ids), _in_an_earlier_email())
         )
     )
+
+
+def _in_an_earlier_email(kept: bool = False) -> ColumnElement[bool]:
+    """An earlier email of the conversation has the attachment too, by name and size.
+
+    With `kept`, only one that will still have it: not a draft, and not in Ready to clean. So removing the
+    files of every email this finds never removes the last copy of a file.
+    """
+    earlier, same = aliased(Message), aliased(Attachment)
+    conditions = [
+        earlier.thread_id == Message.thread_id,
+        earlier.date < Message.date,
+        same.message_id == earlier.id,
+        same.name == Attachment.name,
+        same.size == Attachment.size,
+        Attachment.name != "",
+    ]
+    if kept:
+        conditions += [
+            earlier.id.not_in(select(Decision.message_id).where(Decision.status.in_(QUEUED))),
+            earlier.id.not_in(select(MessageLabel.message_id).where(MessageLabel.label == DRAFT)),
+        ]
+    return exists().where(*conditions).correlate(Message, Attachment)
 
 
 def _count(value: str, label: str, found: dict[str, tuple[int, int]]) -> Count:

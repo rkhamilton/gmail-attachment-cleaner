@@ -18,7 +18,13 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, TypeAdapter
 
@@ -44,6 +50,7 @@ from .imap import AllMailHidden, Throttled
 from .marks import CantUndo, Choice, Estimate, Marked, Reason
 from .options import DownsizeSettings
 from .previews import Preview, Window
+from .problem_report import problem_report
 from .reader import OpenFailed, Paused, ReaderClosed
 from .runner import CantRun
 from .saving import DiskProblem
@@ -276,6 +283,15 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
 
         return StreamingResponse(
             stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+        )
+
+    @app.get("/api/problem-report", include_in_schema=False)
+    def save_problem_report() -> PlainTextResponse:
+        """For any page: what went wrong may have kept an account from opening."""
+        name = f"gmail-attachment-cleaner-report-{datetime.now():%Y-%m-%d-%H%M}.txt"
+        return PlainTextResponse(
+            problem_report(core.storage, core.state()),
+            headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"},
         )
 
     @app.post("/api/key")

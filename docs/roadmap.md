@@ -49,7 +49,8 @@ Each stage ends with something usable and gets a short spec before work starts. 
 
 ## To check on a real mailbox
 
-`uv run --project backend report` answers both, from what the app records (step 1 of stage 5).
+Measured on the owner's mailbox on 2026-12-22, from the index alone: 8,269 emails with attachments, 12.8 GB.
 
-- **Whether shrinking PNGs is worth building,** from how much space each format takes in the index. Stage 5 starts with JPEG and HEIC only.
-- **Whether repeated files are worth a feature of their own.** Once the owner's mailbox is scanned, measure from the index alone (no requests to Google) how much space goes on files that an earlier email in the same conversation also has, by name and size, and how much of that is in emails where every file is a repeat. At several percent of attachment storage, plan a "Repeated files" filter for those emails, which must never let the last copy of a file be removed. Under 1%, keep only the badge.
+- **Repeated files: worth it, and built** as a filter. In 1,452 emails (2.2 GB, 17%), every file is in an earlier email of the same conversation.
+- **The same small picture in many emails, such as a logo: not worth it for space.** Small files repeated across conversations take 7 MB.
+- **Shrinking PNGs: worth looking into.** PNGs over 0.5 MB take 1.2 GB, or 0.7 GB without repeats. Many seem to be screenshots that contain photos, which would shrink well as JPEG, while text and drawings would not. Next: look at samples, to find how to tell them apart.

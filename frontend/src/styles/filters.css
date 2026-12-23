@@ -126,6 +126,17 @@
   touch-action: none;
 }
 
+.timeline-pointed {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.timeline-pointed strong {
+  color: var(--ink);
+}
+
 .timeline-bar {
   flex: 1;
   align-items: flex-end;

@@ -1,5 +1,6 @@
 import { Button } from "react-aria-components";
 import { switchAccount } from "../api/client";
+import { ProblemReport } from "../components/ProblemReport";
 
 /** For an account whose data on this computer can't be read. The menu still offers the others. */
 export function CantOpen({ account }: { account: string }) {
@@ -17,6 +18,7 @@ export function CantOpen({ account }: { account: string }) {
       >
         Try again
       </Button>
+      <ProblemReport />
     </>
   );
 }

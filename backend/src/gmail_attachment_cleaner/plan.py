@@ -100,6 +100,30 @@ def queued(
     return sorted(work, key=lambda w: (w.whole, -w.frees / w.download if w.whole else -w.size, w.id))
 
 
+def downsizing(
+    engine: Engine, ids: Iterable[str], settings: DownsizeSettings, options: Options
+) -> list[Work]:
+    """What downsizing these emails would take, whatever has been decided about them."""
+    frees = shrinking_frees(settings)
+    with Session(engine) as session:
+        found = session.execute(
+            select(
+                Message.id,
+                Message.size,
+                func.sum(frees),
+                func.sum(case((Attachment.video, 0), else_=frees)),
+                func.sum(case((Attachment.video, Attachment.size), else_=0)),
+            )
+            .join(Attachment, Attachment.message_id == Message.id)
+            .where(among(Message.id, ids))
+            .group_by(Message.id)
+        ).all()
+    return [
+        _work(options, message_id, "downsize", size, freed, without_videos, None, videos)
+        for message_id, size, freed, without_videos, videos in found
+    ]
+
+
 def _work(
     options: Options,
     message_id: str,
