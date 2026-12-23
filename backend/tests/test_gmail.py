@@ -252,6 +252,15 @@ def test_a_missing_email_is_none_and_other_refusals_say_so(google):
     assert gmail.paused_until is None
 
 
+def test_a_whole_email_is_read_exactly_or_not_at_all(google):
+    google.answers = [ok({**FOUND, "raw": raw}) for raw in ("_-8", "_-8=", "YQ==Yg==", "YWJj!!!!")]
+    gmail = google.open()
+    assert [gmail.raw("a", 10)[1] for _ in range(2)] == [b"\xff\xef"] * 2
+    for _ in range(2):  # Python would return other bytes for these, and no error
+        with pytest.raises(ValueError):
+            gmail.raw("a", 10)
+
+
 def test_trash_is_listed_page_by_page(google):
     google.answers = [
         ok({"messages": [{"id": "a"}, {"id": "b"}], "nextPageToken": "2"}),

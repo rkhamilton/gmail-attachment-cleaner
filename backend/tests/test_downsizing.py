@@ -4,6 +4,7 @@ import errno
 import io
 import json
 from base64 import encodebytes
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from email import message_from_bytes
 from pathlib import Path
@@ -20,6 +21,7 @@ from gmail_attachment_cleaner.gmail import LimitReached
 from gmail_attachment_cleaner.google import NetworkError
 from gmail_attachment_cleaner.options import DownsizeSettings, Options
 from gmail_attachment_cleaner.reader import ReaderClosed
+from gmail_attachment_cleaner.rebuild import without_attachments
 from gmail_attachment_cleaner.runner import CantRun
 from gmail_attachment_cleaner.saving import DiskProblem
 from gmail_attachment_cleaner.scan import add_messages
@@ -408,6 +410,54 @@ def test_a_file_encoded_in_several_pieces_is_saved_whole(start_app, folder):
     app.marks.options.set(Options(save=True, folder=str(folder)))
     assert app.clean(A).done == 1
     assert sorted(saved_files(folder).values()) == sorted([PHOTO, first + second])
+
+
+@pytest.mark.parametrize(
+    ("encoding", "contents", "reason"),
+    [
+        ("base64", b"See attached:\r\n\r\n" + stored(PDF), "damaged"),
+        ("base64", stored(PDF) + b"\r\n____\r\nTo leave the list, write to Pat", "damaged"),
+        ("x-uuencode", b"begin 644 a.pdf\r\n#0V%T\r\n`\r\nend", "damaged"),
+        ("quoted-printable", b"%PDF-1.4=\ra contract\r\nof sale", "damaged"),
+        ("base64", b"", "unreadable"),
+    ],
+)
+def test_a_file_that_may_not_be_read_right_is_neither_saved_nor_removed(
+    start_app, folder, encoding, contents, reason
+):
+    email = message(1, size=SIZE, files=[("a.pdf", "application/pdf", 500_000)])
+    email.attachments[0] = replace(email.attachments[0], encoding=encoding)
+    app = start_app([email], {1: {"2": contents}})
+    app.marks.options.set(Options(save=True, folder=str(folder)))
+    assert app.clean(A).failed == 1
+    [row] = app.rows(A)
+    assert row.problem == reason
+    assert "TRASH" not in app.mail.stored[A].labels and not app.copies(A)
+    assert saved_files(folder) == {}
+
+
+def test_a_photo_with_other_text_inside_it_is_not_downsized(start_app):
+    lines = stored(PHOTO).split(b"\r\n")
+    damaged = b"\r\n".join([*lines[:500], b"junk", *lines[500:]])
+    files = [("dog.jpg", "image/jpeg", 2_000_000), ("cat.jpg", "image/jpeg", 2_000_000)]
+    app = start_app([message(1, size=SIZE, files=files)], {1: {"2": damaged, "3": stored(PHOTO)}})
+    app.marks.last_downsize.set(ONE_MEGAPIXEL)
+    assert app.downsize(A).done == 1
+    [copy] = app.copies(A)
+    assert damaged in copy.raw
+    assert pixels(files_in(copy)["cat.jpg"]) == pytest.approx(1_000_000, rel=0.01)
+
+
+def test_nothing_changes_in_gmail_if_the_copy_would_lose_something(app, monkeypatch):
+    def forgetful(outline, parts, mark):
+        built = without_attachments(outline, parts, mark)
+        return replace(built, raw=built.raw.replace(b"Subject:", b"X-Subject:"))
+
+    monkeypatch.setattr(copies, "without_attachments", forgetful)
+    assert app.clean(A).failed == 1
+    [row] = app.rows(A)
+    assert row.problem == "check"
+    assert "TRASH" not in app.mail.stored[A].labels and not app.copies(A)
 
 
 def test_only_the_photos_that_change_are_saved_when_downsizing(saving_app, folder):

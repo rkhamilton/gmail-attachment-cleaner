@@ -88,8 +88,8 @@ def test_sign_in_callback_needs_a_state_the_app_issued(client):
 
 
 @pytest.fixture
-def signed_in(tmp_path):
-    """A client signed in to a fake account with an indexed photo, web page and drawing."""
+def gmail():
+    """An account with a photo, web page and drawing."""
     photo = jpeg(40, 30)
     gmail = FakeGmail(
         [
@@ -104,8 +104,19 @@ def signed_in(tmp_path):
         ]
     )
     gmail.contents = {
-        1: {"1": b"Hi", "2": base64.b64encode(photo), "3": b"<script>alert(1)</script>", "4": b"<svg/>"}
+        1: {
+            "1": b"Hi",
+            "2": base64.b64encode(photo),
+            "3": base64.b64encode(b"<b>"),
+            "4": base64.b64encode(b"<svg/>"),
+        }
     }
+    return gmail
+
+
+@pytest.fixture
+def signed_in(tmp_path, gmail):
+    """A client signed in to that account, with its emails in the index."""
     core = Core(Storage(tmp_path), FakeGoogle(), gmail.open, gmail.send)
     app = create_app(core, ServerConfig(port=PORT, token=TOKEN), Broadcaster())
     with TestClient(app, base_url=ORIGIN) as client:
@@ -180,6 +191,14 @@ def test_pictures_are_shown_but_files_that_could_run_code_are_not(signed_in):
     assert response.headers["x-content-type-options"] == "nosniff"
     assert signed_in.get(f"/api/attachments/{html}").status_code == 403
     assert signed_in.get(f"/api/attachments/{svg}").status_code == 403
+
+
+def test_a_file_that_may_not_be_read_right_is_not_offered(signed_in, gmail):
+    gmail.contents[1]["2"] += b"\r\nSent from a mailing list"
+    photo = first_row(signed_in)["attachments"][0]["id"]
+    assert signed_in.get(f"/api/attachments/{photo}").status_code == 422
+    saved = signed_in.post(f"/api/attachments/{photo}/save", headers={"origin": ORIGIN})
+    assert saved.status_code == 422
 
 
 def test_thumbnails_are_cached_by_the_browser(signed_in):

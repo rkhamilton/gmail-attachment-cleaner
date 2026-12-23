@@ -7,15 +7,17 @@ to.
 
 import base64
 import binascii
+import codecs
 import html
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from email import message_from_bytes, policy
 from email.message import Message
 from typing import Literal
 
-from .content import message_text
+from .content import decode_exactly, encoding_name, message_text
 from .files import unnamed
 from .imap import Outline, Section, TextPart
 
@@ -33,7 +35,7 @@ _PARSE = policy.compat32.clone(linesep="\r\n", max_line_length=None, mangle_from
 _CONTENT_HEADERS = {b"content-type", b"content-transfer-encoding", b"content-disposition", b"content-id"}
 _PLAIN = b'Content-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: base64\r\n'
 
-type Reason = Literal["signed", "nothing", "unreadable"]
+type Reason = Literal["signed", "nothing", "unreadable", "damaged"]
 
 
 class CannotRebuild(Exception):
@@ -121,7 +123,7 @@ def agrees(outline: Outline, parts: dict[Section, bytes]) -> bool:
 
 def without_attachments(outline: Outline, parts: dict[Section, bytes], mark: str) -> Built:
     """The message without its attachments, with a note of what was removed. `mark` goes in its header."""
-    _check(outline)
+    _check(outline, parts)
     if any(section not in parts for section in sections(outline)):
         raise CannotRebuild("unreadable")
     return _Builder(outline, parts, "Attachments removed:").build(mark)
@@ -131,7 +133,7 @@ def with_smaller(
     outline: Outline, parts: dict[Section, bytes], smaller: dict[str, Smaller], mark: str
 ) -> Built:
     """The message with some of its pictures and videos replaced, by part number. Needs every part of it."""
-    _check(outline)
+    _check(outline, parts)
     if "" not in outline.groups or not smaller or not agrees(outline, parts):
         raise CannotRebuild("unreadable")
     kinds = {new.video for new in smaller.values()}
@@ -139,12 +141,29 @@ def with_smaller(
     return _Builder(outline, parts, f"{what} made smaller:", smaller).build(mark)
 
 
-def _check(outline: Outline) -> None:
+def contents(parts: dict[Section, bytes], part: str, encoding: str) -> bytes | None:
+    """What a part contains, or None if that isn't certain. Its own header must agree with Gmail."""
+    header = _parsed(parts.get(Section(f"{part}.MIME"), parts[HEADER]))
+    said = {encoding_name(str(value)) for value in header.get_all("Content-Transfer-Encoding", [""])}
+    return decode_exactly(parts[Section(part)], encoding) if said == {encoding_name(encoding)} else None
+
+
+def _check(outline: Outline, parts: dict[Section, bytes]) -> None:
     if not outline.attachments:
         raise CannotRebuild("nothing")
     signed = {"signed", "encrypted"} & set(outline.groups.values())
     if signed or any(a.content_type in SIGNATURES for a in outline.attachments):
         raise CannotRebuild("signed")
+    # A line ending cut in half. Programs disagree about where such a line ends, so the copy could lose it.
+    headers = [stored for section, stored in parts.items() if section.part.endswith(("HEADER", ".MIME"))]
+    if any(re.search(rb"\r(?!\n)", header) for header in headers):
+        raise CannotRebuild("damaged")
+    for text in outline.text_parts:
+        if text.size and parts.get(Section(text.part)) == b"":
+            raise CannotRebuild("unreadable")
+        header = parts.get(Section(f"{text.part}.MIME"))
+        if header is not None and _parsed(header).get_content_type() != f"text/{text.subtype}":
+            raise CannotRebuild("unreadable")
 
 
 class _Builder:
@@ -174,11 +193,10 @@ class _Builder:
             if part in names and not smaller
         }
         self.decoded = {
-            text.part: _decoded(parts.get(Section(text.part), b""), text.encoding)
-            for text in outline.text_parts
+            text.part: _decoded(parts, text) for text in outline.text_parts if Section(text.part) in parts
         }
         self.noted = self._where_the_note_goes()
-        if any(self.decoded[part] is None for part in self.noted):
+        if any(self.decoded.get(part) is None for part in self.noted):
             self.noted = set()  # it can't be changed safely, so the note goes in a part of its own
         self.edited: dict[str, bytes] = {}  # the text parts changed, decoded
 
@@ -219,7 +237,7 @@ class _Builder:
             return None
         if group == "" and not self.noted:
             if self.outline.groups[""] != "mixed":
-                raise CannotRebuild("unreadable")  # a part of its own could hide the others
+                raise CannotRebuild("damaged")  # a part of its own could hide the others
             pieces.append(_PLAIN + b"\r\n" + _base64(self._plain_note().encode()))
         boundary = _parsed(self.parts[Section(f"{group}.MIME") if group else HEADER]).get_boundary()
         if not boundary:
@@ -327,20 +345,15 @@ class _Builder:
         return "\n\n".join(filter(None, said))
 
 
-def _decoded(stored: bytes, encoding: str) -> bytes | None:
+def _decoded(parts: dict[Section, bytes], text: TextPart) -> bytes | None:
     """A text part's bytes, or None if they aren't certain: changing a misread part would ruin it."""
-    match encoding.lower():
-        case "" | "7bit" | "8bit" | "binary":
-            return stored
-        case "quoted-printable":
-            return binascii.a2b_qp(stored)
-        case "base64":
-            try:
-                return base64.b64decode(b"".join(stored.split()), validate=True)
-            except binascii.Error:
-                return None
-        case _:
+    if encoding_name(text.encoding) == "base64":
+        # In one whole piece. Mail programs may show only the first of several.
+        try:
+            base64.b64decode(b"".join(parts[Section(text.part)].split()), validate=True)
+        except binascii.Error:
             return None
+    return contents(parts, text.part, text.encoding)
 
 
 def _as_jpg(name: str) -> str:
@@ -359,7 +372,7 @@ def size_text(size: int) -> str:
 
 
 def _edit(data: bytes, charset: str, change: Callable[[str], str]) -> tuple[bytes, str]:
-    """Change a text part's words, leaving every other byte as it was. Returns its new character set too."""
+    """Add to a text part's words, leaving every byte of them as it was. Returns its new character set too."""
     try:
         text = data.decode(charset or "ascii")
         exact = text.encode(charset or "ascii") == data
@@ -372,7 +385,25 @@ def _edit(data: bytes, charset: str, change: Callable[[str], str]) -> tuple[byte
     try:
         return changed.encode(charset or "ascii"), charset
     except UnicodeEncodeError:
-        return changed.encode("utf-8"), "utf-8"
+        if text.encode("utf-8") == data:  # plain English letters, the same bytes in both
+            return changed.encode("utf-8"), "utf-8"
+        # Converting what the person's email says could garble it, because old programs often named the wrong
+        # character set. So the note does without the characters this one lacks.
+        return changed.encode(charset or "ascii", "nearest"), charset
+
+
+def _nearest(error: UnicodeEncodeError) -> tuple[str, int]:
+    """Plain letters for characters that a character set lacks: "e" for "é", a space for a special one."""
+
+    def plain(character: str) -> str:
+        if unicodedata.combining(character):
+            return ""  # an accent, stored apart from its letter
+        return unicodedata.normalize("NFKD", character).encode("ascii", "ignore").decode() or "?"
+
+    return "".join(map(plain, error.object[error.start : error.end])), error.end
+
+
+codecs.register_error("nearest", _nearest)
 
 
 def _escape(text: str) -> str:
@@ -388,12 +419,13 @@ def _replace_pictures(markup: str, pictures: dict[str, str]) -> str:
         name = pictures.get(source.group(1)) if source else None
         return f"[Picture removed: {_escape(name)}]" if name else match.group(0)
 
-    return re.sub(r"<img\b[^>]*>", swap, markup, flags=re.I) if pictures else markup
+    return re.sub(r"<img\b[^<>]*>", swap, markup, flags=re.I) if pictures else markup
 
 
 def _add_html_note(markup: str, note: str) -> str:
-    end = markup.lower().rfind("</body>")
-    return markup[:end] + note + markup[end:] if end >= 0 else markup + note
+    # Not found in markup.lower(), where some letters, such as the Turkish İ, become two and move the rest.
+    ends = [match.start() for match in re.finditer("</body>", markup, re.I)]
+    return markup[: ends[-1]] + note + markup[ends[-1] :] if ends else markup + note
 
 
 def _lines(header: bytes) -> list[bytes]:

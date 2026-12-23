@@ -475,7 +475,8 @@ def as_sent(size: int) -> int:
 
 
 def _decoded(encoded: str) -> bytes:
-    return base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+    """Raises ValueError for anything but base64. Python would otherwise skip it, or return wrong bytes."""
+    return base64.b64decode(encoded + "=" * (-len(encoded) % 4), altchars=b"-_", validate=True)
 
 
 def _info(message: dict) -> Info:

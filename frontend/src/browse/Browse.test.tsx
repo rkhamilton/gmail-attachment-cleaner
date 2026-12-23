@@ -157,6 +157,7 @@ class FakeServer {
   runs: PastRun[] = [];
   time = { seconds: 60, days: 1 }; // what cleaning is expected to take
   offline = false; // files can't be downloaded
+  damaged = false; // or can't be read
   past: PastEmail[] = []; // in every run, two at a time
   result: { text: string | null; problem: string | null } = {
     text: "Dear Pat,\n\n[Attachments removed:\nphoto10.jpg (2.4 MB)]",
@@ -280,6 +281,8 @@ class FakeServer {
     }
     if (path.startsWith("/api/attachments/") && this.offline)
       return json({ detail: "offline" }, 503);
+    if (path.startsWith("/api/attachments/") && this.damaged)
+      return json({ detail: "damaged" }, 422);
     if (/^\/api\/attachments\/\d+\/(open|thumbnail)$/.test(path))
       return new Response(null, { status: 204 });
     if (path.startsWith("/api/attachments/") && path.endsWith("/save"))
@@ -724,6 +727,27 @@ describe("preview", () => {
         (a) => a.path === "/api/attachments/7/open" && a.method === "POST",
       ),
     ).toBe(true);
+  });
+
+  it("says when a file is damaged, instead of to try again", async () => {
+    server.damaged = true;
+    await open();
+    await user.click(screen.getByRole("button", { name: /photo10.jpg/ }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      await within(dialog).findByRole("button", {
+        name: "Open in default app",
+      }),
+    );
+    expect(
+      await within(dialog).findByText(/^This file is damaged/),
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(within(dialog).getAllByText(/^This file is damaged/)).toHaveLength(
+        2,
+      ),
+    );
   });
 });
 

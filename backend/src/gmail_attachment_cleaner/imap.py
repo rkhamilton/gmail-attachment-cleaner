@@ -11,6 +11,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from email.errors import HeaderParseError
 from email.header import decode_header, make_header
 from typing import Protocol
 from urllib.parse import unquote
@@ -517,12 +518,16 @@ def _decoded_size(size: int, encoding: bytes) -> int:
 def _parameters(pairs) -> dict[str, str]:
     """Parameter names to values, including the extended and split forms of RFC 2231."""
     pieces: dict[str, list] = {}
+    plain: dict[str, bytes] = {}  # those in the simple form. Many programs send a name in both.
     for i in range(0, len(pairs or []) - 1, 2):
         raw = pairs[i] or b""
-        key, _, rest = raw.decode("ascii", "replace").lower().partition("*")
+        key, star, rest = raw.decode("ascii", "replace").lower().partition("*")
+        if not star:
+            plain.setdefault(key, pairs[i + 1] or b"")
+            continue
         extended = rest.endswith("*") or (not rest and raw.endswith(b"*"))
         pieces.setdefault(key, []).append((int(rest.rstrip("*") or 0), extended, pairs[i + 1] or b""))
-    result = {}
+    result = {key: _text(value) for key, value in plain.items()}
     for key, parts in pieces.items():
         parts.sort(key=lambda part: part[0])
         value = b"".join(part[2] for part in parts)
@@ -543,7 +548,7 @@ def _text(value: bytes | None) -> str:
     text = value.decode("utf-8", "replace")
     try:
         return str(make_header(decode_header(text)))
-    except LookupError, UnicodeError, ValueError:
+    except LookupError, UnicodeError, ValueError, HeaderParseError:
         return text
 
 

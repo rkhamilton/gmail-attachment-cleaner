@@ -9,6 +9,7 @@ import struct
 from collections.abc import Iterator
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from itertools import pairwise
 
 import pillow_heif
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -31,9 +32,71 @@ def encoded_length(decoded: int, encoding: str) -> int:
     return decoded
 
 
+class Uncertain(ValueError):
+    """What a file really contains can't be told, because it is stored in a damaged or unusual way."""
+
+
+def encoding_name(encoding: str) -> str:
+    """A Content-Transfer-Encoding in the usual form, with the four that change nothing as ""."""
+    name = encoding.partition(";")[0].strip(" \t\"'").lower()
+    return "" if name in ("7bit", "8bit", "binary") else name
+
+
+def decode_exactly(data: bytes, encoding: str) -> bytes | None:
+    """Undo a whole part's Content-Transfer-Encoding, or None unless it is certain what the part contains.
+
+    For anything that stays after the original is gone. A wrong guess there would lose what was in it.
+    """
+    match encoding_name(encoding):
+        case "":
+            return data
+        case "base64":
+            return _exact_base64(data)
+        case "quoted-printable":
+            # Each "=" begins a byte's code, or ends a line that goes on, maybe with spaces added on the way.
+            if re.search(rb"=(?![0-9A-Fa-f]{2}|[ \t]*(?:\r?\n|\Z))", data):
+                return None
+            return re.sub(
+                rb"=(?:([0-9A-Fa-f]{2})|[ \t]*(?:\r?\n|\Z))",
+                lambda code: bytes.fromhex(code[1].decode()) if code[1] else b"",
+                data,
+            )
+        case _:
+            return None
+
+
+def _exact_base64(data: bytes) -> bytes | None:
+    lines = [line for each in data.splitlines() if (line := each.strip())]
+    compact = b"".join(lines)
+    if not re.fullmatch(rb"[A-Za-z0-9+/=]*", compact):
+        return None
+    # A word that got in between the lines can look like base64 too. But every line has the same length, until
+    # the last one before an ending.
+    width = None
+    for line, following in pairwise(lines):
+        if line.endswith(b"="):
+            width = None
+        elif len(line) != (width or len(line)) or len(following) > len(line):
+            return None
+        else:
+            width = len(line)
+    # Several pieces may come one after another, each with its own ending. Only a single one may lack it.
+    pieces = re.findall(rb"([^=]*)(=*)", compact)[:-1]  # without the empty match at the end
+    decoded = []
+    for piece, ending in pieces:
+        missing = -len(piece) % 4
+        if missing == 3 or (len(ending) != missing and (ending or len(pieces) > 1)):
+            return None
+        decoded.append(base64.b64decode(piece + b"=" * missing, validate=True))
+    return b"".join(decoded)
+
+
 def decode(data: bytes, encoding: str, complete: bool = True) -> bytes:
-    """Undo a part's Content-Transfer-Encoding. `complete` is False when only its start was downloaded."""
-    match encoding.lower():
+    """Undo a part's Content-Transfer-Encoding as well as it can be, to show it.
+
+    `complete` is False when only its start was downloaded.
+    """
+    match encoding_name(encoding):
         case "base64":
             compact = re.sub(rb"[^A-Za-z0-9+/=]", b"", data)
             # Usually one piece, but there may be several one after another, each with its own ending. Given

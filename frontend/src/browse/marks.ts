@@ -27,7 +27,9 @@ export const PROBLEMS: Record<Reason, string> = {
   nothing: "This email has no attachments to remove.",
   changed: "This email has changed in Gmail since the app last checked it.",
   date: "This email's date doesn't match the date Gmail received it, so the cleaned copy would appear in the wrong place.",
-  unreadable: "Gmail didn't return the text of this email.",
+  unreadable: "Gmail didn't return all of this email.",
+  damaged:
+    "This email is damaged or stored in an unusual way. The app can't be sure to keep everything in it, so it left the email alone.",
   refused: "Gmail didn't accept the change.",
   check:
     "The cleaned copy didn't match the original, so the copy was discarded.",

@@ -122,6 +122,7 @@ Before running, show a confirmation with the number of messages, the space freed
 Removing attachments without saving them never downloads them, so it is quick and light on Google's limits. Downsizing and saving do download them, up to 1.5 GB a day. A larger clean resumes automatically the next day while the app is open.
 
 ### 10. Safety and history
+- **Damaged emails and files:** if the app can't be sure to read an email or a file correctly, it leaves the original as it was and says why. A photo or video like this stays unchanged when the others in its email are downsized. A file like this can't be opened or saved from its preview, and the app suggests opening it in Gmail.
 - **See the result first:** pressing the text of a message in Ready to clean shows it as it will be, with the note, without changing anything.
 - Originals go to Trash, and the app never permanently deletes them. If it ever makes a mistake, the original is still there. Storage is freed when Gmail deletes them after 30 days, or sooner if the person empties Trash in Gmail. The Cleaned page links to it and warns that this deletes everything in Trash and ends undo.
 - **Undo:** for one message or a whole run, while the original is still in Trash: restore it, with any label changes made since, and move the cleaned copy to Trash.

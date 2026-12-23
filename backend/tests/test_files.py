@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from gmail_attachment_cleaner import files as files_module
+from gmail_attachment_cleaner.content import Uncertain
 from gmail_attachment_cleaner.database import Attachment, Message
 from gmail_attachment_cleaner.files import Files, NotFound, clear_opened_files
 from gmail_attachment_cleaner.reader import GmailReader, PauseFile
@@ -131,6 +132,16 @@ def test_a_file_is_downloaded_once_and_kept(setup):
     assert (download.media_type, download.name) == ("application/pdf", "report.pdf")
     setup.files.attachment(setup.ids["report.pdf"])
     assert len(setup.gmail.part_requests) == 1
+
+
+@pytest.mark.parametrize("stored", [b"", base64.b64encode(PDF) + b"\r\nSent from a mailing list"])
+def test_a_file_that_may_not_be_read_right_is_not_kept(setup, stored):
+    whole = setup.gmail.contents[1]["3"]
+    setup.gmail.contents[1]["3"] = stored
+    with pytest.raises(Uncertain):
+        setup.files.original(setup.ids["report.pdf"])
+    setup.gmail.contents[1]["3"] = whole
+    assert setup.files.original(setup.ids["report.pdf"]).path.read_bytes() == PDF
 
 
 def test_a_picture_loaded_for_its_thumbnail_is_not_downloaded_again_to_open_it(setup):

@@ -3,6 +3,7 @@ from email import message_from_bytes
 
 import pytest
 
+from gmail_attachment_cleaner.compare import lost
 from gmail_attachment_cleaner.imap import Section
 from gmail_attachment_cleaner.rebuild import (
     MARKER,
@@ -21,7 +22,9 @@ from .emails import HEADERS, INLINE, MIXED, PDF, as_imap, crlf
 def clean(raw: bytes):
     outline, parts = as_imap(raw)
     wanted = {section: parts[section] for section in sections(outline) if section in parts}
-    return without_attachments(outline, wanted, "abc")
+    built = without_attachments(outline, wanted, "abc")
+    assert lost(outline, wanted, built) is None
+    return built
 
 
 def texts(raw: bytes, content_type: str) -> list[str]:
@@ -141,12 +144,65 @@ def test_text_in_a_wrong_character_set_keeps_its_bytes(charset, body):
     assert (part.get_param("charset") or "") == charset
 
 
-def test_a_name_the_text_cannot_spell_changes_its_character_set():
+def test_a_name_the_text_cannot_spell_changes_the_character_set_of_plain_english():
     raw = in_mixed("Content-Type: text/plain; charset=us-ascii\n\nHi")
     outline, parts = as_imap(raw)
     outline.attachments[0].name = "日本.pdf"
     [text] = texts(without_attachments(outline, parts, "abc").raw, "text/plain")
     assert "日本.pdf" in text and text.startswith("Hi")
+
+
+@pytest.mark.parametrize(
+    ("charset", "body"),
+    [
+        (
+            "iso-8859-1",
+            b"It\x92s \x8050 \x96 see \x93menu\x94",
+        ),  # really Windows' own, which readers allow for
+        ("shift_jis", "日本 http://example.com/~pat".encode("cp932")),
+    ],
+)
+def test_a_name_the_text_cannot_spell_never_changes_what_it_says(charset, body):
+    about = f"Content-Type: text/plain; charset={charset}\nContent-Transfer-Encoding: 8bit\n\n@@"
+    outline, parts = as_imap(in_mixed(about).replace(b"@@", body))
+    outline.attachments[0].name = "Re\u0301sume\u0301 3.00\u202fPM \u20bf.pdf"  # as a Mac may name it
+    built = without_attachments(outline, parts, "abc")
+    [part] = [p for p in message_from_bytes(built.raw).walk() if not p.is_multipart()]
+    note = b"\r\n\r\n[Attachments removed:\r\nResume 3.00 PM ?.pdf (1 KB)]\r\n"
+    assert part.get_payload(decode=True) == body + note
+    assert part.get_param("charset") == charset
+    assert lost(outline, parts, built) is None
+
+
+def test_the_note_goes_inside_html_with_letters_that_grow_in_lower_case():
+    raw = in_mixed("Content-Type: text/html; charset=utf-8\n\n<body><p>@@</p></body>")
+    [markup] = texts(clean(raw.replace(b"@@", "İİİ".encode())).raw, "text/html")
+    assert markup.startswith("<body><p>İİİ</p><div ") and markup.endswith("</div></body>")
+
+
+@pytest.mark.parametrize(
+    ("part", "stored", "reason"),
+    [
+        ("1", b"", "unreadable"),  # Gmail said how long it is
+        ("1.MIME", b"\r\n", "unreadable"),  # and that it is HTML
+        ("1.MIME", b"Content-Type: text/html\r\r\n\r\n", "damaged"),
+        ("HEADER", b"Subject: Lunch\r\r\nMIME-Version: 1.0\r\n\r\n", "damaged"),
+    ],
+)
+def test_an_email_that_did_not_come_whole_is_refused(part, stored, reason):
+    outline, parts = as_imap(in_mixed("Content-Type: text/html; charset=utf-8\n\n<p>Hi</p>"))
+    with pytest.raises(CannotRebuild) as refused:
+        without_attachments(outline, parts | {Section(part): stored}, "abc")
+    assert refused.value.reason == reason
+
+
+def test_text_that_gmail_and_its_own_header_describe_differently_is_left_alone():
+    outline, parts = as_imap(in_mixed(f"Content-Type: text/plain\n\n{b64encode(b'Dear Pat').decode()}"))
+    parts[Section("1.MIME")] = b"Content-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+    built = without_attachments(outline, parts, "abc")
+    first, note = message_from_bytes(built.raw).get_payload()
+    assert first.get_payload(decode=True) == b"Dear Pat"
+    assert b"menu.pdf" in note.get_payload(decode=True)
 
 
 def test_html_in_an_old_character_set_can_name_any_file():
@@ -254,7 +310,9 @@ NEW = Smaller(b"\xff\xd8 a smaller picture", 2_400_000)
 
 def shrunk(raw: bytes, *pictures: str) -> bytes:
     outline, _ = as_imap(raw)
-    return with_smaller(outline, split(raw), dict.fromkeys(pictures, NEW), "abc").raw
+    built = with_smaller(outline, split(raw), dict.fromkeys(pictures, NEW), "abc")
+    assert lost(outline, split(raw), built) is None
+    return built.raw
 
 
 def picture(name: str, kind="image/jpeg", more="") -> str:
@@ -346,7 +404,10 @@ ONE, TWO = b64encode(b"Dear Pat,\r\nhello").decode(), b64encode(b"See you on Sun
         ("base64", f"{ONE}\n-- \nA mailing list's footer", False),
         ("base64", ONE.rstrip("="), False),
         ("x-uuencode", "begin 644 x\n#2&5L\n`\nend", False),
-        ("quoted-printable", "Dear Pat,=20\nCaf=E9 =ZZ=\n soft", True),
+        ("quoted-printable", "Dear Pat,=20\nCaf=E9 =\n soft", True),
+        ("quoted-printable", "Dear Pat,=20\nCaf=E9 =ZZ=\n soft", False),
+        ("quoted-printable", "Dear Pat\n========\nsee a==b", False),  # never encoded, whatever it says
+        ("quoted-printable", "Dear Pat,=\rsee you\non Sunday", False),  # Python drops the middle of this
         ("8bit", "Dear Pat, caf\xe9", True),
         ("", "Dear Pat", True),
     ],
@@ -367,6 +428,7 @@ def test_the_text_is_never_lost_however_it_is_encoded(encoding, stored, whole):
         assert after[0].items() == before.items()
         assert b"menu.pdf" in after[1].get_payload(decode=True)
     assert built.text.endswith("menu.pdf (1 KB)]")
+    assert lost(*as_imap(raw), built) is None
 
 
 def test_unreadable_versions_of_the_text_are_refused_rather_than_hidden():
@@ -378,4 +440,4 @@ def test_unreadable_versions_of_the_text_are_refused_rather_than_hidden():
     )
     with pytest.raises(CannotRebuild) as refused:
         without_attachments(*as_imap(raw), "m")
-    assert refused.value.reason == "unreadable"
+    assert refused.value.reason == "damaged"

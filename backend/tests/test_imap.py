@@ -157,11 +157,19 @@ def test_attachment_without_a_name_is_kept():
         b'("FILENAME*" "UTF-8\'\'R%C3%A9sum%C3%A9.pdf")',
         b'("FILENAME*0*" "UTF-8\'\'R%C3%A9" "FILENAME*1*" "sum%C3%A9.pdf")',
         b'("FILENAME" "=?UTF-8?Q?R=C3=A9sum=C3=A9=2Epdf?=")',
+        # Many programs send both forms, for readers that know only the first.
+        b'("FILENAME" "Resume.pdf" "FILENAME*" "ISO-8859-1\'\'R%E9sum%E9.pdf")',
+        b'("FILENAME*" "UTF-8\'\'R%C3%A9sum%C3%A9.pdf" "FILENAME" "Resume.pdf")',
     ],
 )
 def test_accented_file_names_are_decoded(parameters):
     document = b'("APPLICATION" "PDF" NIL NIL NIL "BASE64" 78 NIL ("ATTACHMENT" ' + parameters + b") NIL)"
     assert attachments(document)[0].name == "Résumé.pdf"
+
+
+def test_a_name_that_is_encoded_wrongly_is_shown_as_it_is():
+    document = b'("APPLICATION" "PDF" ("NAME" "=?utf-8?B?a?=") NIL NIL "BASE64" 78 NIL NIL NIL)'
+    assert attachments(document)[0].name == "=?utf-8?B?a?="
 
 
 def test_uid_sets_use_ranges_for_runs():

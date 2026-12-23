@@ -1211,6 +1211,7 @@ export interface components {
       | "changed"
       | "date"
       | "unreadable"
+      | "damaged"
       | "refused"
       | "check"
       | "deleted"

@@ -148,6 +148,14 @@ export function Preview({
   );
 }
 
+const DAMAGED =
+  "This file is damaged or stored in an unusual way, so the app can't be sure to read it correctly. Try opening it in Gmail.";
+
+/** Whether a request failed because the app can't be sure what the file contains. Trying again won't help. */
+function isDamaged(error: unknown): boolean {
+  return error instanceof RequestFailed && error.status === 422;
+}
+
 /** Keep a copy of this one file on the computer, in the folder for saved files, and say where it went. */
 function Save({ tile }: { tile: Tile }) {
   const [saving, setSaving] = useState(false);
@@ -167,7 +175,9 @@ function Save({ tile }: { tile: Tile }) {
             diskProblem(error) ??
               (error instanceof RequestFailed && error.status === 503
                 ? pausedText(error.retryAt)
-                : "The file couldn't be saved. Try again later."),
+                : isDamaged(error)
+                  ? DAMAGED
+                  : "The file couldn't be saved. Try again later."),
           ),
       )
       .finally(() => setSaving(false));
@@ -287,8 +297,11 @@ function useDownload(tile: Tile): Load {
         if (cancelled) return;
         if (error instanceof RequestFailed && error.status === 503) {
           setLoad({ state: "paused", retryAt: error.retryAt });
-        } else if (error instanceof RequestFailed && error.status === 403) {
-          setLoad({ state: "unshowable" }); // the app won't show this kind of file in the page
+        } else if (
+          isDamaged(error) ||
+          (error instanceof RequestFailed && error.status === 403)
+        ) {
+          setLoad({ state: "unshowable" }); // the app won't show this file in the page
         } else {
           setLoad({ state: "failed" });
         }
@@ -365,7 +378,7 @@ function Player({
 
 function File({ tile, note }: { tile: Tile; note?: string }) {
   const [state, setState] = useState<
-    "idle" | "opening" | "opened" | "paused" | "failed"
+    "idle" | "opening" | "opened" | "paused" | "damaged" | "failed"
   >("idle");
   const [retryAt, setRetryAt] = useState<string | null>(null);
   const open = () => {
@@ -376,7 +389,7 @@ function File({ tile, note }: { tile: Tile; note?: string }) {
         if (error instanceof RequestFailed && error.status === 503) {
           setRetryAt(error.retryAt);
           setState("paused");
-        } else setState("failed");
+        } else setState(isDamaged(error) ? "damaged" : "failed");
       },
     );
   };
@@ -389,6 +402,7 @@ function File({ tile, note }: { tile: Tile; note?: string }) {
       </Button>
       {state === "opened" && <p>Opened in this computer's default app.</p>}
       {state === "paused" && <p>{pausedText(retryAt)}</p>}
+      {state === "damaged" && <p>{DAMAGED}</p>}
       {state === "failed" && (
         <p>The file couldn't be downloaded from Gmail. Try again later.</p>
       )}

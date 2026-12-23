@@ -31,7 +31,8 @@ type Reason = Literal[
     "nothing",  # no attachments to remove
     "changed",  # Gmail describes it differently from the index
     "date",  # its Date header isn't when Gmail says it arrived, so a copy would move
-    "unreadable",
+    "unreadable",  # Gmail didn't return all of it
+    "damaged",  # it is stored in a way that the app can't be sure to read right
     "refused",  # Gmail wouldn't take the copy
     "check",  # the copy didn't match
     "deleted",  # the person deleted one version of it before the app had finished

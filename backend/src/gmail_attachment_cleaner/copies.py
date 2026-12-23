@@ -25,7 +25,7 @@ from typing import Literal
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, selectinload
 
-from .content import decode
+from .compare import lost
 from .database import Cleaned, Message
 from .files import unnamed
 from .gmail import Gmail, Info
@@ -39,6 +39,7 @@ from .rebuild import (
     CannotRebuild,
     Smaller,
     agrees,
+    contents,
     sections,
     split,
     with_smaller,
@@ -104,7 +105,7 @@ class File:
 class _Email:
     uid: int
     size: int
-    files: list[tuple[str, str, int]]  # part, name and size of each attachment in the index
+    files: list[tuple[str, int]]  # part and size of each attachment in the index
     photos: set[str]  # the parts that Downsize is tried on
     videos: set[str]
 
@@ -159,6 +160,9 @@ class Copies:
                 built = without_attachments(outline, parts, job.mark)
         except CannotRebuild as cannot:
             raise Failure(cannot.reason) from None
+        if problem := lost(outline, parts, built):
+            log.error("A copy would have lost something of its original: %s", problem)
+            raise Failure("check")
         if job.whole:
             self._built = (job, built)
         return built
@@ -227,12 +231,15 @@ class Copies:
         for a in outline.attachments:
             if a.part not in email.photos | email.videos:
                 continue
-            data, video = _contents(a, parts), a.part in email.videos
+            video = a.part in email.videos
             make = self._video if video else self._photo
             try:
+                data = _contents(a, parts)
                 smaller[a.part] = Smaller(make(message_id, a.part, data, settings), len(data), video)
             except LeftAlone as left:
                 reasons.add(left.why)
+            except Failure as failure:  # it stays as it is, and the others are still made smaller
+                reasons.add(failure.reason)
         if not smaller:
             raise NothingSmaller("small" if reasons <= {"small"} else "unshrinkable")
         return smaller
@@ -307,7 +314,8 @@ class Copies:
     def _check(self, message_id: str, outline: Outline) -> _Email:
         """Gmail must describe the email as the index does, because that is what the person saw."""
         indexed = self._emails([message_id]).get(message_id)
-        files = [(a.part, a.name, a.size) for a in outline.attachments]
+        # Not their names: the app may have learned to read one better since.
+        files = [(a.part, a.size) for a in outline.attachments]
         if indexed is None or outline.id != message_id or files != indexed.files:
             raise Failure("changed")
         return indexed
@@ -318,7 +326,7 @@ class Copies:
                 m.id: _Email(
                     m.uid,
                     m.size,
-                    [(a.part, a.name, a.size) for a in m.attachments],
+                    [(a.part, a.size) for a in m.attachments],
                     {a.part for a in m.attachments if a.photo},
                     {a.part for a in m.attachments if a.video},
                 )
@@ -368,9 +376,11 @@ def _keep(path: Path, data: bytes) -> None:
 
 
 def _contents(attachment: Attachment, parts: Parts) -> bytes:
-    stored = parts[Section(attachment.part)]
-    data = decode(stored, attachment.encoding)
-    if stored.strip() and not data:
+    """A file as it was attached. Raises Failure unless it is certain that this is all of it."""
+    data = contents(parts, attachment.part, attachment.encoding)
+    if data is None:
+        raise Failure("damaged")
+    if attachment.size and not data:
         raise Failure("unreadable")
     return data
 

@@ -62,6 +62,7 @@ class _Info:
     uid: int
     part: str
     encoding: str
+    size: int
     kind: str
     thumbnail: str | None
     content_type: str
@@ -180,7 +181,15 @@ class Files:
                 raise NotFound()
             name = a.name or unnamed(a.content_type)
             return _Info(
-                a.message_id, a.message.uid, a.part, a.encoding, a.kind, a.thumbnail, a.content_type, name
+                message_id=a.message_id,
+                uid=a.message.uid,
+                part=a.part,
+                encoding=a.encoding,
+                size=a.size,
+                kind=a.kind,
+                thumbnail=a.thumbnail,
+                content_type=a.content_type,
+                name=name,
             )
 
     def _original(self, attachment_id: int, info: _Info) -> Path:
@@ -189,9 +198,10 @@ class Files:
 
         def download() -> bytes:
             data = self._part(info.uid, info.part)
-            decoded = content.decode(data, info.encoding)
-            if data.strip() and not decoded:
-                raise ValueError(f"part {info.part} could not be decoded")  # don't keep an empty file
+            decoded = content.decode_exactly(data, info.encoding)
+            # The person may save it and then remove the original, so a file that may be wrong isn't kept.
+            if decoded is None or (info.size and not decoded):
+                raise content.Uncertain(f"part {info.part} could not be decoded")
             if info.kind == "picture":
                 self._note(attachment_id, decoded)
             return decoded

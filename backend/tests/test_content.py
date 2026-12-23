@@ -9,6 +9,7 @@ from gmail_attachment_cleaner import content
 from gmail_attachment_cleaner.content import (
     PICTURE_START,
     decode,
+    decode_exactly,
     embedded_preview,
     encoded_length,
     html_to_text,
@@ -44,6 +45,44 @@ def test_base64_in_several_pieces_is_all_read():
     # Two endings of "==" are the ones Python itself decodes wrongly without an error.
     assert decode(b"YQ==\r\nYg==\r\n", "base64") == b"ab"
     assert decode(b"SGVsbG8=\r\nUGF0Lg==\r\nSGVsb", "base64", complete=False) == b"HelloPat.Hel"
+
+
+@pytest.mark.parametrize(
+    ("stored", "encoding", "contents"),
+    [
+        (b"SGVs\r\nbG8=\r\n", "base64", b"Hello"),
+        (b"SGVsbG8", "base64", b"Hello"),  # without its ending
+        (b"YQ==\r\nYg==\r\nSGVs\r\nbG8h", "BASE64 ", b"abHello!"),  # in three pieces
+        (b"", "base64", b""),
+        (b"a=3Db =\r\nc= \t\r\nd=", "quoted-printable", b"a=b cd"),
+        (b"begin 644 x", "8bit", b"begin 644 x"),
+    ],
+)
+def test_what_is_stored_as_it_should_be_is_decoded_exactly(stored, encoding, contents):
+    assert decode_exactly(stored, encoding) == contents
+
+
+@pytest.mark.parametrize(
+    ("stored", "encoding"),
+    [
+        (b"See attached:\r\n\r\nSGVsbG8=", "base64"),
+        (b"SGVsbG8=\r\n____\r\nTo leave the list, write to Pat", "base64"),
+        (b"SGVs\r\njunk mails\r\nbG8=", "base64"),  # without the space, it would be base64
+        (b"SGVsSGVs\r\njunk\r\nbG8=", "base64"),
+        (b"SGVs\r\njunkmail\r\nbG8=", "base64"),
+        (b"SGVsbG8=\r\nRegards", "base64"),
+        (b"SGVsbG8=Q", "base64"),
+        (b"SGVsbG8==", "base64"),
+        (b"SGVsbG=SGVs", "base64"),
+        (b"SG-_", "base64"),
+        (b"first =\rsecond\r\nthird", "quoted-printable"),
+        (b"a==3Db", "quoted-printable"),
+        (b"==\r\n41", "quoted-printable"),
+        (b"begin 644 x\r\n#0V%T\r\n`\r\nend", "x-uuencode"),
+    ],
+)
+def test_what_could_be_read_wrongly_is_not_decoded_exactly(stored, encoding):
+    assert decode_exactly(stored, encoding) is None
 
 
 def test_quoted_printable_cut_in_the_middle_of_a_code_is_decoded():

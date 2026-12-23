@@ -40,7 +40,7 @@ from .browse import (
     Row,
     RowsRequest,
 )
-from .content import BROWSER_PICTURES
+from .content import BROWSER_PICTURES, Uncertain
 from .copies import Failure
 from .core import Account, AppState, Busy, Core, NotSignedIn, UnknownAccount
 from .files import NotFound
@@ -557,6 +557,10 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
     @app.exception_handler(ReaderClosed)
     def signed_out(_request, _error) -> JSONResponse:
         return JSONResponse({"detail": "Not signed in"}, status_code=409)
+
+    @app.exception_handler(Uncertain)
+    def uncertain(_request, _error) -> JSONResponse:
+        return JSONResponse({"detail": "This file is damaged or stored in an unusual way"}, status_code=422)
 
     @app.exception_handler(OSError)
     @app.exception_handler(NetworkError)
