@@ -27,8 +27,8 @@ export function Banner({ state }: { state: AppState }) {
     return (
       <Limit>
         The app has reached its daily limit for thumbnails, which protects your
-        account. New thumbnails will not load until{" "}
-        {when(state.thumbnails_resume)}. You can still open the pictures.
+        account. New thumbnails will not load automatically until{" "}
+        {when(state.thumbnails_resume)}. To load one, click it.
       </Limit>
     );
   }

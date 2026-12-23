@@ -547,7 +547,7 @@ export function previewWindow(
   first: number,
   last: number,
   direction: "down" | "up",
-): Window {
+): Omit<Window, "pictures"> {
   const screen = order.slice(first, last + 1).slice(0, 100);
   const size = screen.length;
   const above = order

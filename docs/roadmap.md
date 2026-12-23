@@ -53,4 +53,4 @@ Measured on the owner's mailbox on 2026-12-22, from the index alone: 8,269 email
 
 - **Repeated files: worth it, and built** as a filter. In 1,452 emails (2.2 GB, 17%), every file is in an earlier email of the same conversation.
 - **The same small picture in many emails, such as a logo: not worth it for space.** Small files repeated across conversations take 7 MB.
-- **Shrinking PNGs: worth looking into.** PNGs over 0.5 MB take 1.2 GB, or 0.7 GB without repeats. Many seem to be screenshots that contain photos, which would shrink well as JPEG, while text and drawings would not. Next: look at samples, to find how to tell them apart.
+- **Shrinking PNGs: possible, but skipped for now.** PNGs over 0.5 MB take 1.2 GB, or 0.7 GB without repeats. Of 30 random ones, 18 were photos (41 of 53 MB), 3 were screenshots containing photos, and 9 were text, maps, charts or drawings. Converting only those where under 60% of pixels equal their left neighbour picked 18, taking 40 MB down to 4 MB at 2 MP, and none of the 9. The cutoff was set on the same 30, so it needs checking on others. It would free about 0.4 GB in this mailbox. Three were really JPEGs labelled PNG.

@@ -75,6 +75,7 @@ class Message(Base):
 
 
 type Kind = Literal["picture", "video", "document", "other"]
+ThumbnailState = Literal["ready", "large", "none"] | None  # see Attachment.thumbnail
 
 _PICTURES = {"jpg", "jpeg", "png", "gif", "heic", "heif", "webp", "bmp", "tif", "tiff"}
 _VIDEOS = {"mp4", "mov", "m4v", "avi", "mkv", "3gp", "webm", "wmv", "mpg", "mpeg"}
@@ -146,7 +147,8 @@ class Attachment(Base):
     size: Mapped[int]  # of the file itself
     inline: Mapped[bool]
     encoding: Mapped[str]  # Content-Transfer-Encoding, needed to unpack a download
-    # "ready" once a thumbnail is saved, "none" if one can't be made without the whole file, None until tried.
+    # "ready" once a thumbnail is saved, "large" if making one takes downloading a large file, "none" if one
+    # can't be made, None until tried.
     thumbnail: Mapped[str | None]
 
     message: Mapped[Message] = relationship(back_populates="attachments")

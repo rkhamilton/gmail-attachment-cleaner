@@ -3,6 +3,9 @@
 Only for what the person is about to see: the rows on screen first, then the next two screens in the
 direction of scrolling, then the screen behind. When they stop scrolling, it carries on a batch at a time
 through the rows that come next, so a long scroll finds them ready. Everything fetched is kept.
+
+A large picture with no preview in its start has to be downloaded whole. That is done only for the pictures
+on screen, one at a time, once they stop scrolling. Past the daily limit, only for one they click.
 """
 
 import imaplib
@@ -14,14 +17,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
 
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session, selectinload
 
 from . import content
-from .database import Message
+from .database import Attachment, Message, ThumbnailState
 from .google import NetworkError, SignInExpired
 from .imap import Section, Throttled
 from .reader import GmailReader, OpenFailed, Paused, Priority, ReaderClosed
@@ -33,6 +35,7 @@ log = logging.getLogger(__name__)
 BATCH = 10  # messages per request: small, so the rows on screen arrive first
 WARM_UP_ROWS = 200  # the most rows past the window filled in while the person isn't scrolling
 WARM_UP_AFTER = 3.0  # seconds without scrolling before warming up
+SETTLED = 1.0  # seconds without scrolling before downloading the large pictures on screen
 WARM_UP_GAP = 2.0  # seconds between warm-up batches, to read Gmail gently
 WINDOW_GAP = 0.5  # seconds between batches for rows ahead of or behind the screen (none for rows on it)
 RETRY_AFTER = 30.0  # seconds after a problem reading Gmail, doubling each time it happens again
@@ -51,6 +54,7 @@ class Window(BaseModel):
     """
 
     screen: list[str] = Field([], max_length=100)  # on screen
+    pictures: list[int] = Field([], max_length=500)  # the attachments of those that can be seen in their rows
     ahead: list[str] = Field([], max_length=200)  # the next two screens in the direction of scrolling
     behind: list[str] = Field([], max_length=100)  # the screen behind
     later: list[str] = Field([], max_length=WARM_UP_ROWS)  # what comes next, for when scrolling stops
@@ -61,7 +65,7 @@ class Preview(BaseModel):
 
     id: str
     text_start: str | None
-    thumbnails: dict[int, Literal["ready", "none"] | None]  # attachment ID to its thumbnail state
+    thumbnails: dict[int, ThumbnailState]  # by attachment ID
 
 
 @dataclass
@@ -158,6 +162,7 @@ class Previews:
         on_sign_in_expired: Callable[[], None] = lambda: None,
         busy: Callable[[], bool] = lambda: False,
         on_change: Callable[[], None] = lambda: None,
+        load: Callable[[int], None] = lambda attachment_id: None,
     ):
         self.engine = engine
         self.reader = reader
@@ -166,6 +171,7 @@ class Previews:
         self.on_sign_in_expired = on_sign_in_expired
         self.busy = busy  # whether something else needs Gmail more than warming up does
         self.on_change = on_change  # thumbnails stopped for the day, or carried on
+        self.load = load  # downloads a whole picture, and makes its thumbnail
         self.downloads = Downloads(thumbnails.with_name("thumbnail-downloads.json"))
         self._stopped = self.downloads.resume() is not None
         self._window: Window | None = None
@@ -213,6 +219,24 @@ class Previews:
             return Priority.WARM_UP, needs[:BATCH]
         return None
 
+    def _large(self) -> int | None:
+        """The next large picture on screen to download, once the person has stopped scrolling."""
+        with self._lock:
+            window, moved_at = self._window, self._moved_at
+        if window is None or not window.pictures or time.monotonic() - moved_at < SETTLED:
+            return None
+        if self.downloads.resume() is not None:
+            return None
+        with Session(self.engine) as session:
+            large = set(
+                session.scalars(
+                    select(Attachment.id).where(
+                        Attachment.id.in_(window.pictures), Attachment.thumbnail == "large"
+                    )
+                )
+            )
+        return next((picture for picture in window.pictures if picture in large), None)
+
     def _needs(self, ids: list[str]) -> list[_Need]:
         if not ids:
             return []
@@ -244,7 +268,7 @@ class Previews:
                         continue
                     jpeg = content.is_jpeg(a.content_type, a.name)
                     if not jpeg and a.size > content.WHOLE_PICTURE:
-                        a.thumbnail = "none"  # kept as a tile until opened
+                        a.thumbnail = "large"
                         continue
                     whole = a.id in self._whole or not jpeg or a.size <= content.PICTURE_START
                     need.pictures.append(_Picture(a.id, a.part, a.encoding, a.size, jpeg, whole))
@@ -263,12 +287,18 @@ class Previews:
             try:
                 self._tell_if_stopped()
                 work = self._next()
-                if work is None:
-                    self._changed.wait(WARM_UP_AFTER)
+                priority, needs = work or (None, [])
+                on_screen = priority == Priority.WINDOW and any(n.id in self._on_screen for n in needs)
+                if not on_screen and (picture := self._large()) is not None:
+                    self._load(picture)
+                    wait = RETRY_AFTER
+                    continue
+                if priority is None:
+                    settling = time.monotonic() - self._moved_at < SETTLED
+                    self._changed.wait(SETTLED if settling else WARM_UP_AFTER)
                     self._changed.clear()
                     continue
-                priority, needs = work
-                if priority == Priority.WINDOW and not any(n.id in self._on_screen for n in needs):
+                if priority == Priority.WINDOW and not on_screen:
                     # Rows ahead or behind: read Gmail a little more gently than for rows on screen.
                     gap = WINDOW_GAP - (time.monotonic() - self._fetched_at)
                     if gap > 0:
@@ -307,6 +337,15 @@ class Previews:
     def _wait_out_pause(self) -> None:
         while (until := self.reader.paused_until) and not self._stop.is_set():
             self._stop.wait(min(CLOCK_CHECK, max(0.01, until.timestamp() - time.time())))
+
+    def _load(self, picture: int) -> None:
+        before = self.reader.received
+        try:
+            self.load(picture)
+        finally:
+            received = self.reader.received - before
+            self.received += received
+            self.downloads.record(received)
 
     def _fetch(self, priority: Priority, needs: list[_Need]) -> None:
         groups: dict[frozenset[Section], list[_Need]] = {}
@@ -378,6 +417,8 @@ class Previews:
         elif picture.size <= content.WHOLE_PICTURE:
             self._whole.add(picture.id)  # no preview in its start: the whole file is small enough
             return None
+        else:
+            return "large"
         if made is None:
             return "none"
         thumbnail_file(self.thumbnails, message_id, picture.part).write_bytes(made)

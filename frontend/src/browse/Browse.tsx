@@ -463,6 +463,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
         store={store}
         account={account}
         thumbnailSize={thumbnailSize}
+        loading={!state.paused_until && !state.thumbnails_resume}
         cleaning={cleaning !== null}
         scroller={scroller}
         startAt={startAt}

@@ -1190,6 +1190,49 @@
         }
       }
     },
+    "/api/attachments/{attachment_id}/thumbnail": {
+      "post": {
+        "summary": "Load Thumbnail",
+        "description": "For a picture the person clicked: returns once its row has been sent the thumbnail.",
+        "operationId": "load_thumbnail_api_attachments__attachment_id__thumbnail_post",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/attachments/{attachment_id}": {
       "get": {
         "summary": "Attachment",
@@ -3178,7 +3221,7 @@
             "anyOf": [
               {
                 "type": "string",
-                "enum": ["ready", "none"]
+                "enum": ["ready", "large", "none"]
               },
               {
                 "type": "null"
@@ -3331,6 +3374,15 @@
             "title": "Screen",
             "default": []
           },
+          "pictures": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Pictures",
+            "default": []
+          },
           "ahead": {
             "items": {
               "type": "string"
@@ -3385,7 +3437,7 @@
             "additionalProperties": {
               "anyOf": [
                 {
-                  "enum": ["ready", "none"],
+                  "enum": ["ready", "large", "none"],
                   "type": "string"
                 },
                 {

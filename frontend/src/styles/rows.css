@@ -419,6 +419,33 @@
   object-fit: cover;
 }
 
+/* Around the picture icon, and only after a moment, or fast scrolling would be full of them. */
+.tile-spinner {
+  position: absolute;
+  inset: 0;
+  width: 40px;
+  height: 40px;
+  margin: auto;
+  border: 3px solid rgb(74 86 103 / 20%);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation:
+    tile-spin 1s linear infinite,
+    tile-appear 0.2s 0.4s backwards;
+}
+
+@keyframes tile-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@keyframes tile-appear {
+  from {
+    opacity: 0;
+  }
+}
+
 .tile-repeat {
   position: absolute;
   top: 4px;

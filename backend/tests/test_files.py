@@ -1,4 +1,5 @@
 import base64
+import imaplib
 import io
 import os
 import subprocess
@@ -130,6 +131,31 @@ def test_a_file_is_downloaded_once_and_kept(setup):
     assert (download.media_type, download.name) == ("application/pdf", "report.pdf")
     setup.files.attachment(setup.ids["report.pdf"])
     assert len(setup.gmail.part_requests) == 1
+
+
+def test_a_picture_loaded_for_its_thumbnail_is_not_downloaded_again_to_open_it(setup):
+    picture = setup.ids["photo.jpg"]
+    setup.files.load_thumbnail(picture)
+    assert setup.previews[-1].thumbnails[picture] == "ready"
+    assert setup.files.thumbnail(picture).exists()
+    setup.files.attachment(picture)
+    assert len(setup.gmail.part_requests) == 1
+
+
+def test_a_picture_that_cant_be_read_is_not_tried_again_by_itself(setup):
+    setup.gmail.contents[1]["2"] = base64.b64encode(b"not a picture")
+    setup.files.load_thumbnail(setup.ids["photo.jpg"])
+    assert setup.previews[-1].thumbnails[setup.ids["photo.jpg"]] == "none"
+
+
+def test_a_picture_whose_download_breaks_off_can_be_tried_again(setup, monkeypatch):
+    def breaks_off(*_):
+        raise imaplib.IMAP4.abort("connection lost")
+
+    monkeypatch.setattr(setup.files.reader, "call", breaks_off)
+    with pytest.raises(imaplib.IMAP4.abort):
+        setup.files.load_thumbnail(setup.ids["photo.jpg"])
+    assert setup.previews == []  # its state is as it was
 
 
 def test_opening_a_picture_whole_makes_its_thumbnail(setup):

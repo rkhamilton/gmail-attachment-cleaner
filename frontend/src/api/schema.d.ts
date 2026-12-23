@@ -564,6 +564,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/attachments/{attachment_id}/thumbnail": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Load Thumbnail
+     * @description For a picture the person clicked: returns once its row has been sent the thumbnail.
+     */
+    post: operations["load_thumbnail_api_attachments__attachment_id__thumbnail_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/attachments/{attachment_id}": {
     parameters: {
       query?: never;
@@ -1406,7 +1426,7 @@ export interface components {
       /** Size */
       size: number;
       /** Thumbnail */
-      thumbnail: ("ready" | "none") | null;
+      thumbnail: ("ready" | "large" | "none") | null;
       /** Repeat */
       repeat: boolean;
     };
@@ -1471,6 +1491,11 @@ export interface components {
        */
       screen: string[];
       /**
+       * Pictures
+       * @default []
+       */
+      pictures: number[];
+      /**
        * Ahead
        * @default []
        */
@@ -1497,7 +1522,7 @@ export interface components {
       text_start: string | null;
       /** Thumbnails */
       thumbnails: {
-        [key: string]: ("ready" | "none") | null;
+        [key: string]: ("ready" | "large" | "none") | null;
       };
     };
   };
@@ -2641,6 +2666,44 @@ export interface operations {
         content: {
           "application/json": unknown;
         };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  load_thumbnail_api_attachments__attachment_id__thumbnail_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        attachment_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
       /** @description Not Found */
       404: {

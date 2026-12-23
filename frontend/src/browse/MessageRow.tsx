@@ -32,6 +32,7 @@ export function MessageRow({
   store,
   account,
   layout,
+  loading,
   cleaning,
   position,
   count,
@@ -42,6 +43,7 @@ export function MessageRow({
   store: EmailListStore; // the list it is in: whether it's selected, current, or in an open conversation
   account: string;
   layout: RowLayout;
+  loading: boolean; // thumbnails load by themselves
   cleaning: boolean;
   position: number; // in the whole list, from 1, for screen readers
   count: number;
@@ -110,6 +112,7 @@ export function MessageRow({
           subject={subject}
           account={account}
           layout={layout}
+          loading={loading}
           onOpen={onOpen}
           onMark={onMark}
         />
@@ -174,6 +177,7 @@ function Whole({
   subject,
   account,
   layout,
+  loading,
   onOpen,
   onMark,
 }: {
@@ -183,6 +187,7 @@ function Whole({
   subject: string;
   account: string;
   layout: RowLayout;
+  loading: boolean;
   onOpen: (attachmentIndex: number) => void;
   onMark: (status: Choice) => void;
 }) {
@@ -322,6 +327,7 @@ function Whole({
                 index === tile || (cover && index === lastTile && tile > index)
               }
               more={cover && index === lastTile ? hidden : 0}
+              loading={loading}
               onOpen={() => onOpen(index)}
             />
           ))}

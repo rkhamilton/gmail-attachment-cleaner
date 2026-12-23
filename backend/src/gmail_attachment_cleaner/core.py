@@ -149,6 +149,7 @@ class Account:
             on_sign_in_expired=lambda: on_sign_in_expired(self),
             busy=lambda: self.runner.progress is not None,
             on_change=notify,
+            load=self.files.load_thumbnail,
         )
         turns = Turns()
         self._closing = threading.Event()

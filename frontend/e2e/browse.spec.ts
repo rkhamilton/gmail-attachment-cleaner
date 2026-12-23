@@ -126,6 +126,7 @@ test("open a picture full size and step through the email's files", async ({
     .getByRole("combobox", { name: "Sort" })
     .selectOption("Biggest first");
   const tile = page.locator(".tile-picture").first();
+  await expect(tile.locator("img")).toBeVisible(); // until it's loaded, a click only loads it
   await tile.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.locator(".preview-picture")).toBeInViewport();

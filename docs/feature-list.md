@@ -52,6 +52,8 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
 - A bar that stays above the list as it scrolls: select all, sort and picture size. With emails selected, it shows their number and size, and what to do with them.
 - Scrolling is smooth at any speed: rows never jump, every attachment shows its name and size at once, and thumbnails are fetched ahead of the scroll, filled in while the app is idle, and kept on the computer. The list handles thousands of messages without paging.
 
+- **Large pictures without a built-in preview** are downloaded for their thumbnails only when they are on screen and scrolling has stopped, with a spinner on the tile meanwhile. Clicking a picture whose thumbnail hasn't loaded loads it in its place, and clicking a loaded one opens it. When the day's allowance for thumbnails is used up, they load only by clicking.
+
 ### 5. Filter panels (sidebar)
 Each panel lists its values together with a message count and total size. The counts reflect the other active filters, so the panels always describe what the list could show. Each value has a checkbox, so several can be chosen in one panel. The last four are under **More filters**.
 

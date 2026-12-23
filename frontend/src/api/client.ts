@@ -281,6 +281,10 @@ export const thumbnailUrl = (attachmentId: number) =>
 export const attachmentUrl = (attachmentId: number) =>
   `/api/attachments/${attachmentId}?session=${shownSession ?? ""}`;
 
+/** Download a large picture to make its thumbnail, which then arrives like any other. */
+export const loadThumbnail = (attachmentId: number) =>
+  send<void>("POST", `/api/attachments/${attachmentId}/thumbnail`);
+
 export const getMessageText = (messageId: string) =>
   send<Schemas["MessageText"]>("GET", `/api/messages/${messageId}/text`).then(
     (result) => result.text,

@@ -73,6 +73,30 @@ def test_emails_queued_before_each_had_settings_keep_those_chosen_for_all(tmp_pa
     assert saved_options(engine).get().save == (chosen is not None)
 
 
+def test_large_pictures_given_up_on_before_get_their_thumbnails_now(tmp_path):
+    with database_at(tmp_path, "f47a0c2e81b9") as connection:
+        connection.execute(
+            text("INSERT INTO messages VALUES ('a', 1, 't', '2020-01-01', '', 'x@y', 's', 1, 0, NULL)")
+        )
+        for part, kind, size, thumbnail in [
+            ("2", "picture", 5_000_000, "none"),
+            ("3", "picture", 5_000, "none"),  # small, so it was tried whole
+            ("4", "picture", 5_000_000, "ready"),
+            ("5", "document", 5_000_000, None),
+        ]:
+            connection.execute(
+                text(
+                    "INSERT INTO attachments"
+                    " (message_id, part, name, content_type, kind, size, inline, encoding, thumbnail)"
+                    " VALUES ('a', :part, 'f', 'x/y', :kind, :size, 0, 'base64', :thumbnail)"
+                ),
+                {"part": part, "kind": kind, "size": size, "thumbnail": thumbnail},
+            )
+    with open_database(tmp_path / "index.sqlite3").connect() as connection:
+        found = connection.execute(text("SELECT thumbnail FROM attachments ORDER BY part")).scalars().all()
+    assert found == ["large", "none", "ready", None]
+
+
 def test_an_index_from_before_recipients_is_emptied_so_the_next_scan_fetches_it_again(tmp_path):
     with database_at(tmp_path, "70544bff9720") as connection:
         connection.execute(

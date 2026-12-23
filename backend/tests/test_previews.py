@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from gmail_attachment_cleaner import previews as previews_module
 from gmail_attachment_cleaner.database import Message
+from gmail_attachment_cleaner.files import Files
 from gmail_attachment_cleaner.reader import GmailReader, Pause, PauseFile, Priority
 from gmail_attachment_cleaner.scan import add_messages
 
@@ -39,6 +40,10 @@ class Setup:
     def message(self, uid) -> Message:
         with Session(self.engine) as session:
             return session.get(Message, f"{uid:x}0", options=[selectinload(Message.attachments)])
+
+    def thumbnails(self) -> list[str | None]:
+        """Of the files in the first email."""
+        return [a.thumbnail for a in self.message(1).attachments]
 
     def requested(self) -> list[list[int]]:
         return [uids for uids, _ in self.gmail.part_requests]
@@ -213,21 +218,61 @@ def test_photo_without_a_preview_under_1_mb_is_fetched_whole(engine, tmp_path):
     ]
 
 
-def test_big_photo_without_a_preview_keeps_its_tile(engine, tmp_path, monkeypatch):
-    monkeypatch.setattr(previews_module.content, "WHOLE_PICTURE", 100_000)
-    picture = photo(600, 400, preview=False, grainy=True)
-    setup = Setup(engine, tmp_path, [picture_message(1, picture)], {1: {"1": b"Hi", "2": stored(picture)}})
-    setup.run_window(screen=ids(1, 1))
-    assert setup.message(1).attachments[0].thumbnail == "none"
-    assert len(setup.gmail.part_requests) == 1
-
-
-def test_big_picture_of_another_kind_is_not_downloaded(engine, tmp_path):
+def test_big_picture_of_another_kind_is_not_downloaded_with_the_list(engine, tmp_path):
     big = message(1, files=[("scan.png", "image/png", 5 * MB)])
     setup = Setup(engine, tmp_path, [big], {1: {"1": b"Hi"}})
     setup.run_window(screen=ids(1, 1))
-    assert setup.message(1).attachments[0].thumbnail == "none"
+    assert setup.message(1).attachments[0].thumbnail == "large"
     assert all("2" not in {s.part for s in sections} for _, sections in setup.gmail.part_requests)
+
+
+@pytest.fixture
+def large(engine, tmp_path, monkeypatch):
+    """An email with two large photos that have no preview in their start, which are known to be large."""
+    monkeypatch.setattr(previews_module.content, "WHOLE_PICTURE", 100_000)
+    monkeypatch.setattr(previews_module, "SETTLED", 0)
+    picture = photo(600, 400, preview=False, grainy=True)
+    files = [(name, "image/jpeg", len(picture)) for name in ("a.jpg", "b.jpg")]
+    contents = {1: {"1": b"Hi", "2": stored(picture), "3": stored(picture)}}
+    setup = Setup(engine, tmp_path, [message(1, files=files)], contents)
+    setup.previews.load = Files(
+        engine, setup.reader, tmp_path, on_preview=setup.published.extend
+    ).load_thumbnail
+    setup.run_window(screen=ids(1, 1))
+    assert setup.thumbnails() == ["large", "large"]
+    assert len(setup.gmail.part_requests) == 1  # the starts of both
+    return setup
+
+
+def test_only_the_large_pictures_that_can_be_seen_are_downloaded(large):
+    first, _ = [a.id for a in large.message(1).attachments]
+    large.previews.start()
+    large.previews.show(previews_module.Window(screen=ids(1, 1), pictures=[first]))
+    wait_for(lambda: large.thumbnails() == ["ready", "large"])
+    wait_for(lambda: large.previews._large() is None)
+    large.reader.close()
+    large.previews.stop()
+    assert large.thumbnails() == ["ready", "large"]
+    assert large.published[-1].thumbnails[first] == "ready"
+
+
+def test_large_pictures_wait_until_scrolling_stops(large, monkeypatch):
+    pictures = [a.id for a in large.message(1).attachments]
+    monkeypatch.setattr(previews_module, "SETTLED", 60)
+    large.previews.show(previews_module.Window(screen=ids(1, 1), pictures=pictures))
+    assert large.previews._large() is None
+    large.previews._moved_at -= 61
+    assert large.previews._large() == pictures[0]
+
+
+def test_large_pictures_count_towards_the_daily_limit_and_stop_at_it(large, monkeypatch):
+    first, second = [a.id for a in large.message(1).attachments]
+    large.previews.show(previews_module.Window(screen=ids(1, 1), pictures=[first, second]))
+    used = sum(size for _, size in large.previews.downloads.recent)
+    monkeypatch.setattr(previews_module, "DOWNLOADS_PER_DAY", used + 1000)
+    large.previews._load(large.previews._large())
+    assert large.previews._large() is None
+    assert large.thumbnails() == ["ready", "large"]
 
 
 def test_small_png_gets_a_thumbnail_from_the_whole_file(engine, tmp_path):

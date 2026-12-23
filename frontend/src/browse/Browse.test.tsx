@@ -156,6 +156,7 @@ class FakeServer {
   cleaned = 0; // emails already cleaned from the people chosen
   runs: PastRun[] = [];
   time = { seconds: 60, days: 1 }; // what cleaning is expected to take
+  offline = false; // files can't be downloaded
   past: PastEmail[] = []; // in every run, two at a time
   result: { text: string | null; problem: string | null } = {
     text: "Dear Pat,\n\n[Attachments removed:\nphoto10.jpg (2.4 MB)]",
@@ -277,7 +278,9 @@ class FakeServer {
       this.rows = this.before;
       return new Response(null, { status: 204 });
     }
-    if (path.startsWith("/api/attachments/") && path.endsWith("/open"))
+    if (path.startsWith("/api/attachments/") && this.offline)
+      return json({ detail: "offline" }, 503);
+    if (/^\/api\/attachments\/\d+\/(open|thumbnail)$/.test(path))
       return new Response(null, { status: 204 });
     if (path.startsWith("/api/attachments/") && path.endsWith("/save"))
       return json({ name: "2019-03-14 photo10.jpg", folder: "Sender 1" });
@@ -451,10 +454,15 @@ describe("message list", () => {
     await waitFor(() =>
       expect(server.asked.some((a) => a.path === "/api/window")).toBe(true),
     );
-    const window = server.asked.find((a) => a.path === "/api/window")!.body as {
-      screen: string[];
-    };
-    expect(window.screen).toEqual(["m1", "m2", "m3"]);
+    // Once the rows are loaded, with the pictures that have room in them.
+    await waitFor(() =>
+      expect(
+        server.asked.findLast((a) => a.path === "/api/window")!.body,
+      ).toMatchObject({
+        screen: ["m1", "m2", "m3"],
+        pictures: [10, 11, 20, 21, 30, 31],
+      }),
+    );
   });
 
   it("sorts another way", async () => {
@@ -541,7 +549,7 @@ describe("filters", () => {
     await open();
     await user.click(await facet(/^Repeated files/));
     await waitFor(() => expect(server.lastFilters().repeated).toBe(true));
-    expect(screen.getByText(/The earliest copy is not listed/)).toBeVisible();
+    expect(screen.getByText(/you can safely remove all/)).toBeVisible();
     await user.click(
       screen.getByRole("button", { name: "Remove filter: Repeated files" }),
     );
@@ -640,6 +648,7 @@ describe("timeline", () => {
 
 describe("preview", () => {
   it("shows a picture full size and steps to the next file", async () => {
+    server.rows[0].attachments[0].thumbnail = "ready";
     await open();
     await user.click(screen.getByRole("button", { name: /photo10.jpg/ }));
     const dialog = await screen.findByRole("dialog");
@@ -1015,6 +1024,7 @@ describe("messages after a mark", () => {
   });
 
   it("can be reached while a preview is open", async () => {
+    server.rows[0].attachments[0].thumbnail = "ready";
     await open();
     await user.click(screen.getByRole("button", { name: /photo10.jpg/ }));
     const dialog = await screen.findByRole("dialog");
@@ -1190,6 +1200,52 @@ describe("keyboard", () => {
     await waitFor(() =>
       expect(server.marks().at(-1)).toEqual({ ids: ["m1"], status: "remove" }),
     );
+  });
+
+  it("loads a picture in its row at the first click, and opens it once loaded", async () => {
+    await open();
+    await user.click(
+      screen.getByRole("button", { name: /photo10.jpg.*Loads the picture/ }),
+    );
+    expect(server.asked).toContainEqual(
+      expect.objectContaining({
+        method: "POST",
+        path: "/api/attachments/10/thumbnail",
+      }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() =>
+      FakeEventSource.sendEvent("previews", [
+        { id: "m1", text_start: "Hi", thumbnails: { "10": "ready" } },
+      ]),
+    );
+    await user.click(
+      screen.getByRole("button", { name: /photo10.jpg.*Opens a preview/ }),
+    );
+    expect(await screen.findByRole("dialog")).toBeVisible();
+  });
+
+  it("opens the preview, which says why, when a picture can't be loaded", async () => {
+    await open();
+    server.offline = true;
+    await user.click(screen.getByRole("button", { name: /photo10.jpg/ }));
+    expect(await screen.findByRole("dialog")).toBeVisible();
+  });
+
+  it("shows pictures as loading only while they load by themselves", async () => {
+    await open();
+    const spinner = () =>
+      screen
+        .getByRole("button", { name: /photo10.jpg/ })
+        .querySelector(".tile-spinner");
+    expect(spinner()).not.toBeNull();
+    act(() =>
+      FakeEventSource.send({
+        ...server.state(),
+        thumbnails_resume: "2030-01-01T12:00:00Z",
+      }),
+    );
+    expect(spinner()).toBeNull();
   });
 
   it("saves the file shown from the preview, and says where", async () => {

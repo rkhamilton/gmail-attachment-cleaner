@@ -33,6 +33,7 @@ from .database import (
     Recipient,
     Remembered,
     SavedView,
+    ThumbnailState,
     among,
 )
 from .marks import QUEUED, Mark, Marks, Reason, Status, frees, is_signed, possible_marks
@@ -97,7 +98,7 @@ class Tile(BaseModel):
     content_type: str
     kind: Kind
     size: int
-    thumbnail: Literal["ready", "none"] | None  # None until the app has tried to make one
+    thumbnail: ThumbnailState  # None until the app has tried to make one
     repeat: bool  # an earlier email in the conversation carries the same file
 
 

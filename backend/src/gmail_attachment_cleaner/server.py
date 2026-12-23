@@ -476,6 +476,13 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
         path = account.files.thumbnail(attachment_id)
         return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": _YEAR})
 
+    @app.post(
+        "/api/attachments/{attachment_id}/thumbnail", status_code=204, responses={404: {"model": Problem}}
+    )
+    def load_thumbnail(account: Open, attachment_id: int) -> None:
+        """For a picture the person clicked: returns once its row has been sent the thumbnail."""
+        account.files.load_thumbnail(attachment_id)
+
     @app.get("/api/attachments/{attachment_id}", responses={403: {"model": Problem}, 404: {"model": Problem}})
     def attachment(account: Open, attachment_id: int):
         """The whole file, for the preview. Downloaded from Gmail the first time."""

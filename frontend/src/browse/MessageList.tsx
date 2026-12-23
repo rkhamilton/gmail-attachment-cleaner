@@ -9,12 +9,13 @@ import {
 } from "react";
 import type { Row, Choice, ThumbnailSize } from "../api/client";
 import { showWindow } from "../api/client";
-import { BAR, foldedHeight, rowHeight, rowLayout } from "./display";
+import { BAR, foldedHeight, rowHeight, rowLayout, tilesShown } from "./display";
 import { type EmailListStore, previewWindow } from "./list";
 import { LoadingRow, MessageRow } from "./MessageRow";
 
 const NONE: string[] = []; // while the list loads
 const WINDOW_EVERY = 150; // ms between telling the app what's on screen while scrolling
+const MOST_PICTURES = 500; // the most the app takes
 
 /**
  * The message list. Only the rows near the screen exist in the page, so thousands cost nothing; every
@@ -24,6 +25,7 @@ export function MessageList({
   store,
   account,
   thumbnailSize,
+  loading,
   cleaning,
   scroller,
   startAt,
@@ -34,6 +36,7 @@ export function MessageList({
   store: EmailListStore;
   account: string;
   thumbnailSize: ThumbnailSize;
+  loading: boolean; // thumbnails load by themselves
   cleaning: boolean; // so what is marked now waits for the next clean
   scroller: RefObject<HTMLElement | null>; // the whole page, of which the list is the last part
   startAt: string | null; // the email to start from, when the list is first shown
@@ -127,9 +130,26 @@ export function MessageList({
     };
   });
 
+  // The pictures that can be seen in the rows on screen, once those are loaded. As text, so that it changes
+  // only when they do.
+  const pictures = order
+    .slice(first, last + 1)
+    .flatMap((id) => {
+      const files = store.isFolded(id)
+        ? []
+        : (store.row(id)?.attachments ?? []);
+      return files
+        .slice(0, files.length && tilesShown(files, layout))
+        .filter((file) => file.kind === "picture");
+    })
+    .map((file) => file.id)
+    .slice(0, MOST_PICTURES)
+    .join();
+
   // Load the rows on screen, and tell the app what they are, at most every WINDOW_EVERY ms.
   const previous = useRef({
     first: -1,
+    direction: "down" as "down" | "up",
     sent: 0,
     timer: 0 as ReturnType<typeof setTimeout> | 0,
   });
@@ -137,21 +157,23 @@ export function MessageList({
     if (!order.length) return;
     store.show(first, last);
     const state = previous.current;
-    const direction = first < state.first ? "up" : "down";
+    if (first !== state.first)
+      state.direction = first < state.first ? "up" : "down";
     state.first = first;
     const send = () => {
       state.sent = Date.now();
       state.timer = 0;
-      void showWindow(previewWindow(order, first, last, direction)).catch(
-        () => {},
-      );
+      void showWindow({
+        ...previewWindow(order, first, last, state.direction),
+        pictures: pictures ? pictures.split(",").map(Number) : [],
+      }).catch(() => {});
     };
     if (state.timer) clearTimeout(state.timer);
     const wait = WINDOW_EVERY - (Date.now() - state.sent);
     if (wait <= 0) send();
     else state.timer = setTimeout(send, wait);
     onScrolled();
-  }, [first, last, order, store, onScrolled]);
+  }, [first, last, order, pictures, store, onScrolled]);
 
   // Start where the person was, once the list is known, or else at the top.
   const started = useRef(false);
@@ -201,6 +223,7 @@ export function MessageList({
                 store={store}
                 account={account}
                 layout={layout}
+                loading={loading}
                 cleaning={cleaning}
                 position={item.index + 1}
                 count={order.length}

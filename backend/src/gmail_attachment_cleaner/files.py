@@ -1,6 +1,7 @@
 """Whole files and whole messages, downloaded from Gmail only when the person asks, and the caches' limits."""
 
 import contextlib
+import imaplib
 import logging
 import mimetypes
 import os
@@ -114,6 +115,22 @@ class Files:
         _touch(path)
         return path
 
+    def load_thumbnail(self, attachment_id: int) -> None:
+        """Download a whole picture to make its thumbnail. The picture is kept too, for when it's opened."""
+        info = self._info(attachment_id)
+        if info.kind != "picture":
+            raise NotFound()
+        if info.thumbnail == "ready":
+            return
+        try:
+            made = content.thumbnail(self._original(attachment_id, info).read_bytes())
+        except imaplib.IMAP4.abort:
+            raise  # the connection failed: it can be tried again
+        except (NotFound, ValueError, imaplib.IMAP4.error) as error:
+            log.warning("A picture couldn't be downloaded for its thumbnail: %r", error)
+            made = None
+        self._save_thumbnail(made, attachment_id)
+
     # Whole files
 
     def attachment(self, attachment_id: int) -> Download:
@@ -122,7 +139,7 @@ class Files:
         path = self._original(attachment_id, info)
         if info.kind == "picture":
             if info.thumbnail != "ready":
-                self._thumbnail_from(path, attachment_id)
+                self._save_thumbnail(content.thumbnail(path.read_bytes()), attachment_id)
             if info.content_type not in content.BROWSER_PICTURES:
                 converted = path.with_name(path.name + ".jpg")
                 with contextlib.suppress(ValueError):  # not a picture Pillow can read
@@ -208,9 +225,8 @@ class Files:
                 temporary.replace(path)
         _touch(path)
 
-    def _thumbnail_from(self, path: Path, attachment_id: int) -> None:
-        """Opening a picture whose start had no preview makes its thumbnail from the whole file."""
-        made = content.thumbnail(path.read_bytes())
+    def _save_thumbnail(self, made: bytes | None, attachment_id: int) -> None:
+        """Keep and show a thumbnail made from a whole picture, or that none can be made."""
         with Session(self.engine) as session:
             attachment = session.get(Attachment, attachment_id)
             if attachment is None:
