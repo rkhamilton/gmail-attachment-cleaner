@@ -51,6 +51,27 @@ def database_at(folder, revision: str):
     engine.dispose()
 
 
+def test_an_update_cut_off_halfway_leaves_a_database_the_app_can_open(tmp_path, monkeypatch):
+    with database_at(tmp_path, "c17374af3c64"):
+        pass
+    real = command.upgrade
+
+    def cut_off(config, revision):
+        real(config, "f47a0c2e81b9")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(command, "upgrade", cut_off)
+    with pytest.raises(KeyboardInterrupt):
+        open_database(tmp_path / "index.sqlite3")
+    monkeypatch.undo()
+    engine = create_engine(f"sqlite:///{tmp_path / 'index.sqlite3'}")
+    with engine.connect() as connection:
+        version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
+    engine.dispose()
+    assert version == "c17374af3c64"
+    open_database(tmp_path / "index.sqlite3").dispose()
+
+
 @pytest.mark.parametrize(
     ("chosen", "settings"),
     [

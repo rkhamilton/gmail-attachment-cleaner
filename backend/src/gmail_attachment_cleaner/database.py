@@ -414,5 +414,8 @@ def migrate(engine: Engine) -> None:
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS))
     with engine.begin() as connection:
+        # Python's SQLite driver doesn't begin a transaction before changing tables. Without one, an update
+        # cut off halfway, such as by a power cut, would leave a database that the app can't open.
+        connection.exec_driver_sql("BEGIN")
         config.attributes["connection"] = connection
         command.upgrade(config, "head")
