@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from gmail_attachment_cleaner import copies, gmail, history, runner, saving
 from gmail_attachment_cleaner.cleanings import IN_PROGRESS
 from gmail_attachment_cleaner.copies import Failure
-from gmail_attachment_cleaner.database import FileFacts, Run
+from gmail_attachment_cleaner.database import Cleaned, FileFacts, Run
 from gmail_attachment_cleaner.gmail import LimitReached
 from gmail_attachment_cleaner.google import NetworkError
 from gmail_attachment_cleaner.options import DownsizeSettings, Options
@@ -401,6 +401,37 @@ def test_removed_files_are_saved(saving_app, folder):
     day = MAILBOX[0].date.astimezone().strftime("%Y-%m-%d")
     assert saved_files(folder) == {f"Pat/{day} dog.jpg": PHOTO, f"Pat/{day} a.pdf": PDF}
     assert history.emails(saving_app.engine, 1, 0).emails[0].saved
+
+
+def test_a_forwarded_email_is_saved_whole_with_the_files_inside_it(start_app, folder):
+    inner = b'Subject: Inner\r\nContent-Type: multipart/mixed; boundary="C"\r\n\r\n--C\r\n\r\nHi\r\n--C\r\n'
+    inner += b"Content-Type: application/pdf\r\n\r\n" + PDF + b"\r\n--C--"
+    email = message(1, size=SIZE, files=[("", "message/rfc822", len(inner))])
+    email.attachments[0] = replace(email.attachments[0], encoding="7bit")
+    app = start_app([email], {1: {"2": inner}})
+    app.marks.options.set(Options(save=True, folder=str(folder)))
+    assert app.clean(A).done == 1
+    [(name, data)] = saved_files(folder).items()
+    assert (Path(name).suffix, data) == (".eml", inner)
+
+
+def test_the_rest_are_saved_too_when_they_carry_on_the_next_day(saving_app, folder, monkeypatch):
+    app = saving_app
+    monkeypatch.setattr(gmail, "DOWNLOADS_PER_DAY", 6_500_000)
+    app.clean(A, B)
+    [left] = app.queue()
+    app.restart()
+    app.marks.options.set(Options())  # changed since, but not for the emails already confirmed
+    a_day_later(app, monkeypatch)
+    app.runner.carry_on_now()
+    assert app.done().done == 1
+    assert app.states() == {A: "cleaned", B: "cleaned"}
+    kept = {A: "dog.jpg", B: "cat.jpg"}[left]
+    # The two photos are the same, from the same person, so one file stands for both.
+    assert PHOTO in saved_files(folder).values(), kept
+    with Session(app.engine) as session:
+        saved = session.scalars(select(Cleaned.saved)).all()
+    assert all(Path(path).read_bytes() for each in saved for _, path, _ in json.loads(each))
 
 
 def test_a_file_encoded_in_several_pieces_is_saved_whole(start_app, folder):

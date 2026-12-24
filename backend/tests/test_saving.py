@@ -54,6 +54,15 @@ def test_another_file_of_the_same_name_is_numbered_and_never_replaced(options):
     assert (options.save_folder() / names[0]).read_bytes() == b"one"
 
 
+def test_names_that_a_disk_may_take_for_the_same_never_replace_each_other(options):
+    # Capitals, and an accent stored with its letter or apart from it.
+    names = ["Résumé.pdf", "résumé.pdf", "Re\u0301sume\u0301.pdf"]
+    saved = [put(options, name=name, data=name.encode()) for name in names]
+    for path, name in zip(saved, names, strict=True):
+        assert (options.save_folder() / path).read_bytes() == name.encode()
+    assert len(list((options.save_folder() / "Mom").iterdir())) == 3
+
+
 def test_the_same_file_is_saved_once_for_a_sender(options):
     assert put(options) == put(options, name="dog again.jpg")
     assert put(options, sender="Dad") != put(options)
