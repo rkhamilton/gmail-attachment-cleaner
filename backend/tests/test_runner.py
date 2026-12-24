@@ -463,6 +463,26 @@ def test_an_undo_that_is_refused_leaves_one_version(app):
     assert app.states() == {A: "cleaned"}
 
 
+@pytest.mark.parametrize("refused", ["messages.modify", "messages.trash"])
+def test_a_refused_undo_keeps_the_original_if_the_copy_was_deleted_meanwhile(app, refused):
+    app.clean(A)
+    [copy] = app.copies(A)
+    copy.labels = {"Label_Family"}  # filed since, so the original needs its labels changed
+    real = app.mail._answer
+
+    def answer(name, parts, params, request):
+        if name == refused and "TRASH" not in copy.labels:
+            copy.labels = copy.labels | {"TRASH"}  # by the person, just before
+            return Response(400)
+        return real(name, parts, params, request)
+
+    app.mail._answer = answer
+    app.runner.undo(run_id=1)
+    app.done()
+    assert "TRASH" not in app.mail.stored[A].labels
+    assert app.states() == {A: "restored" if refused == "messages.modify" else "undone"}
+
+
 def test_an_unreadable_message_id_does_not_stop_the_run(app):
     app.may_go = {A}  # the check looks for its copy by Message-ID
     header = (

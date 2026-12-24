@@ -939,20 +939,27 @@ class Runner:
         out_of_trash = original is not None and not original.in_trash
         if not out_of_trash or original.labels - FIXED_LABELS != wanted:
             if copied and out_of_trash:
-                self.gmail.trash(row.message_id)  # as it was before: the copy is the one to keep
-                out_of_trash = False
+                out_of_trash = not self._trash_again(row)
             self._advance(row, "restored" if out_of_trash else "cleaned")
             raise Failure("refused")
         if copied:
             try:
                 self.gmail.trash(row.copy_id)
             except Refused:
-                self.gmail.trash(row.message_id)  # as it was before, rather than two of it
-                raise
+                if self._trash_again(row):
+                    raise
         with Session(self.engine) as session:
             self._change(session, row, state="undone")
             session.execute(delete(Decision).where(Decision.message_id == row.copy_id))
             session.commit()
+
+    def _trash_again(self, row: Cleaned) -> bool:
+        """After an undo that failed, move the original back to Trash, rather than leave two of the email.
+        False if the person has deleted the copy since the undo began, so the original is the one to keep."""
+        if not _outside_trash(self.gmail.info(row.copy_id)):
+            return False
+        self.gmail.trash(row.message_id)
+        return True
 
     # Trash
 
