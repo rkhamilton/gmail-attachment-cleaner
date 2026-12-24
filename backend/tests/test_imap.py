@@ -1,8 +1,10 @@
+import imaplib
 from datetime import UTC, datetime
 
 import pytest
 
 from gmail_attachment_cleaner.imap import (
+    HEADER,
     LABELS,
     ImapMailbox,
     Section,
@@ -250,7 +252,7 @@ def test_an_outline_describes_attachments_as_the_index_does():
         (lambda m: m.outlines([3]), "UID FETCH 3 (UID X-GM-MSGID BODYSTRUCTURE)"),
         (
             lambda m: m.parts([3], [Section("HEADER"), Section("2", 100)]),
-            "UID FETCH 3 (UID BODY.PEEK[HEADER] BODY.PEEK[2]<0.100>)",
+            "UID FETCH 3 (UID BODY.PEEK[]<0.16384> BODY.PEEK[2]<0.100>)",
         ),
         (lambda m: m.search("has:attachment"), 'UID SEARCH X-GM-RAW "has:attachment"'),
     ],
@@ -266,6 +268,56 @@ def test_requests_go_through_pythons_library_as_written(ask, sent):
     mailbox.imap, mailbox.received = imap, 0
     ask(mailbox)
     assert commands == [sent]
+
+
+SHORT = b"Subject: Fr\xf6sche\r\n\r\n"
+LONG = b"X: " + b"x" * 200_000 + b"\r\n\r\n"
+
+
+@pytest.mark.parametrize(
+    ("raw", "header", "asked"),
+    [
+        (SHORT + b"Hi\r\n\r\nPat", SHORT, [16_384]),
+        (SHORT.replace(b"\r\n", b"\n") + b"Hi", SHORT.replace(b"\r\n", b"\n"), [16_384]),
+        # Its empty line is just cut in half, so half of it mustn't pass for the end:
+        (b"X: " + b"x" * 16_378 + b"\r\n\r\nHi", b"X: " + b"x" * 16_378 + b"\r\n\r\n", [16_384, 131_072]),
+        (LONG, LONG, [16_384, 131_072, 1_048_576]),
+        (b"Subject: cut off", None, [16_384]),
+        (b"X: " + b"x" * 2_000_000, None, [16_384, 131_072, 1_048_576]),
+    ],
+    ids=["short", "bare-line-feeds", "cut-in-its-end", "very-long", "no-end", "endless"],
+)
+def test_a_header_is_read_from_the_start_of_the_email(raw, header, asked):
+    """Gmail changes some headers if it is asked for the header alone."""
+    lengths = []
+
+    class Imap:
+        def uid(self, command, uids, fields):
+            assert "HEADER" not in fields
+            lengths.append(int(fields.partition("<0.")[2].partition(">")[0]))
+            data = raw[: lengths[-1]]
+            return "OK", [(b"1 (UID 3 BODY[]<0> {%d}" % len(data), data), b")"]
+
+    mailbox = ImapMailbox.__new__(ImapMailbox)
+    mailbox.imap, mailbox.received = Imap(), 0
+    assert mailbox.parts([3], [HEADER]) == {3: {} if header is None else {HEADER: header}}
+    assert lengths == asked
+
+
+def test_an_answer_with_an_old_uid_makes_the_reader_connect_again():
+    """As Gmail does for an email that came back from Trash with a new UID."""
+
+    class Imap:
+        def uid(self, command, uids, fields):
+            return "OK", [(b"1 (UID 3 BODY[1] {2}", b"Hi"), b")"]
+
+    mailbox = ImapMailbox.__new__(ImapMailbox)
+    mailbox.imap, mailbox.received = Imap(), 0
+    text = Section("1")
+    assert mailbox.parts([8], [text]) == {}  # a new connection: another wouldn't help
+    assert mailbox.parts([3], [text]) == {3: {text: b"Hi"}}
+    with pytest.raises(imaplib.IMAP4.abort):
+        mailbox.parts([8], [text])
 
 
 def test_an_outline_has_each_parts_exact_size():

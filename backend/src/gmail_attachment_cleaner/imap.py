@@ -102,7 +102,7 @@ class Outline:
 class Section:
     """A part of a message to download: its IMAP part number, and how many bytes, or all of it.
 
-    "HEADER" is the message's own header, and "2.MIME" the header of part 2.
+    "HEADER" is the message's own header, and "2.MIME" the header of part 2. "" is the whole message.
     """
 
     part: str
@@ -114,6 +114,17 @@ class Section:
     def answer(self) -> bytes:
         """How Gmail names it in the reply."""
         return f"BODY[{self.part}]".encode() + (b"<0>" if self.length else b"")
+
+
+HEADER = Section("HEADER")
+HEADER_START = 16_384  # bytes read from the start of an email to get its header. Few are longer.
+LONGEST_HEADER = 1_000_000  # the app doesn't ask for more after this
+
+
+def header_end(raw: bytes) -> int | None:
+    """Where an email's header ends, after the empty line that ends it, or None if that isn't there."""
+    end = re.search(rb"(?:\A|\r?\n)\r?\n", raw)
+    return end.end() if end else None
 
 
 class Mailbox(Protocol):
@@ -169,6 +180,8 @@ class _Imap(imaplib.IMAP4_SSL):
 
 class ImapMailbox:
     """Every request costs Gmail's allowance for the account, so the app sends as few as it can."""
+
+    has_read_parts = False  # on this connection
 
     def __init__(self, address: str, access_token: str):
         self.imap = _Imap(HOST, timeout=TIMEOUT)
@@ -232,8 +245,27 @@ class ImapMailbox:
         return {int(values[b"UID"]): parse_outline(values) for values in found}
 
     def parts(self, uids: list[int], sections: list[Section]) -> dict[int, dict[Section, bytes]]:
+        if HEADER not in sections:
+            return self._parts(uids, sections)
+        # Don't simplify this to BODY[HEADER]. Gmail doesn't send that as it is stored: a letter such as ü
+        # that isn't encoded becomes U+FFFD, or the whole line is encoded, along with the addresses in it.
+        # The copy would keep the damage, and the original goes to Trash. RFC822.HEADER and HEADER.FIELDS do
+        # the same. The start of the whole email comes as it is stored. Found with the test account in 2026.
+        start = Section("", HEADER_START)
+        found = self._parts(uids, [start if section == HEADER else section for section in sections])
+        for uid, parts in found.items():
+            data, length = parts.pop(start, b""), HEADER_START
+            while (end := header_end(data)) is None and len(data) >= length and length < LONGEST_HEADER:
+                length *= 8  # rare: the header is longer than that
+                more = Section("", length)
+                data = self._parts([uid], [more]).get(uid, {}).get(more, b"")
+            if end is not None:  # or it is left out, as a part that is missing
+                parts[HEADER] = data[:end]
+        return found
+
+    def _parts(self, uids: list[int], sections: list[Section]) -> dict[int, dict[Section, bytes]]:
         fields = "(UID " + " ".join(section.request() for section in sections) + ")"
-        return {
+        found = {
             int(values[b"UID"]): {
                 section: values[section.answer()]
                 for section in sections
@@ -241,6 +273,15 @@ class ImapMailbox:
             }
             for values in map(_values, self._fetch(uid_set(uids), fields))
         }
+        # An email gets a new UID when it comes back from Trash. If this connection has read the start of it
+        # before, Gmail may answer with its old UID. Found with the test account in 2026. Don't guess which
+        # email such an answer belongs to: a new connection gets the right UID, and the reader opens one
+        # after an abort. If this one is new already, that wouldn't help, so the email is just left out.
+        asked, first = set(uids), not self.has_read_parts
+        self.has_read_parts = True
+        if not first and asked - found.keys() and found.keys() - asked:
+            raise imaplib.IMAP4.abort("Gmail answered with UIDs that weren't asked for")
+        return {uid: parts for uid, parts in found.items() if uid in asked}
 
     def _fetch(self, uids: str, fields: str) -> list[bytes]:
         if not uids:

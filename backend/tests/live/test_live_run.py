@@ -90,6 +90,12 @@ def unusual() -> dict[str, bytes]:
         "Unusual: bare line feeds": _mixed(
             _text("utf-8", "8bit", "Déjà vu\r\n\r\nTwice\r\n".encode()), _file()
         ).replace(b"\r\n", b"\n"),
+        # Gmail changes these lines if it is asked for the header alone.
+        "Unusual: letters not encoded": 'Cc: "Zoë, Dr." <zoe@example.net>, Pat <pat@example.net>\r\n'.encode()
+        + "X-Old: Die Frösche\r\n".encode("latin-1")
+        + _mixed(_text("utf-8", "7bit", b"Hello.\r\n"), _file()),
+        "Unusual: long header": b"".join(b"X-Long-%d: %s\r\n" % (n, b"x" * 60) for n in range(300))
+        + _mixed(_text("utf-8", "7bit", b"Hello.\r\n"), _file()),
         "Unusual: invitation": _mixed(
             _mixed(
                 _text("utf-8", "7bit", b"Please come.\r\n"),
@@ -170,6 +176,7 @@ class Look:
 
 def header_lines(raw: bytes) -> list[bytes]:
     """The header's lines byte for byte, without those that describe the content, and the app's own."""
+    raw = re.sub(rb"\r?\n", b"\r\n", raw)  # one of the unusual emails is stored with bare line feeds
     lines = re.findall(rb"[^\r\n]+\r\n(?:[ \t][^\r\n]*\r\n)*", raw)
     apart = (b"content-", b"mime-version", MARKER.lower().encode())
     return [line for line in lines if not line.lower().startswith(apart)]
@@ -201,7 +208,7 @@ def content_problems(before, after) -> list[str]:
         problems.append(f"still has {[a.name for a in copy.attachments]}")
     old, new = (header_lines(p[Section("HEADER")]) for p in (parts, copy_parts))
     # Gmail stamps every email added through its API. The original's own stamp, if it has one, is kept below.
-    if new and re.match(rb"Received: from \S+ named unknown by gmailapi\.google\.com with", new[0]):
+    if new and re.match(rb"Received: from \S+\s+named unknown\s+by gmailapi\.google\.com\s", new[0]):
         new = new[1:]
     if old != new:
         problems.append(f"header lines differ: {set(old) ^ set(new)}")

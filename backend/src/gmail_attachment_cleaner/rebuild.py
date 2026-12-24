@@ -19,10 +19,9 @@ from typing import Literal
 
 from .content import decode_exactly, encoding_name, message_text
 from .files import unnamed
-from .imap import Outline, Section, TextPart, is_whole
+from .imap import HEADER, Outline, Section, TextPart, header_end, is_whole
 
 MARKER = "X-Gmail-Attachment-Cleaner"  # a header on every copy, so the app can recognise its own
-HEADER = Section("HEADER")
 
 # Attachments that show a message is signed or encrypted. Any change would break that.
 SIGNATURES = {
@@ -33,10 +32,6 @@ SIGNATURES = {
 
 _PARSE = policy.compat32.clone(linesep="\r\n", max_line_length=None, mangle_from_=False)
 _CONTENT_HEADERS = {b"content-type", b"content-transfer-encoding", b"content-disposition", b"content-id"}
-_WITH_ADDRESSES = {
-    *(b"from", b"sender", b"reply-to", b"to", b"cc", b"bcc"),
-    *(b"message-id", b"in-reply-to", b"references"),
-}
 _ENCODED_WORD = re.compile(rb"=\?[^?\s]+\?[bq]\?[^?]*\?=", re.I)
 _PLAIN = b'Content-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: base64\r\n'
 
@@ -95,8 +90,8 @@ def split(raw: bytes) -> dict[Section, bytes]:
 
 def _halves(part: bytes) -> tuple[bytes, bytes]:
     """A part's header, with the empty line after it, and its body."""
-    end = re.search(rb"(?:\A|\r?\n)\r?\n", part)
-    return (part[: end.end()], part[end.end() :]) if end else (part, b"")
+    end = header_end(part)
+    return (part, b"") if end is None else (part[:end], part[end:])
 
 
 def _divide(header: bytes, body: bytes, section: str, parts: dict[Section, bytes]) -> None:
@@ -132,7 +127,7 @@ def complete(outline: Outline, parts: dict[Section, bytes]) -> bool:
     """Whether all of each part arrived over IMAP. Gmail gives no size for a header, but ends it with an empty
     line."""
     return all(
-        data == b"\r\n" or data.endswith(b"\r\n\r\n")
+        header_end(data) == len(data)
         if section == HEADER or section.part.endswith(".MIME")
         else is_whole(data, outline.sizes.get(section.part))
         for section, data in parts.items()
@@ -144,7 +139,7 @@ def without_attachments(outline: Outline, parts: dict[Section, bytes], mark: str
     _check(outline, parts)
     if any(section not in parts for section in sections(outline)):
         raise CannotRebuild("unreadable")
-    if any(_rewritten(parts[s]) for s in sections(outline) if s == HEADER or s.part.endswith(".MIME")):
+    if any(_rewritten(parts[s]) for s in sections(outline) if s.part.endswith(".MIME")):
         raise CannotRebuild("damaged")
     if any(a.content_type in ("text/plain", "text/html") for a in outline.attachments) and not any(
         _says_something(parts, text) for text in outline.text_parts
@@ -160,22 +155,16 @@ def _says_something(parts: dict[Section, bytes], text: TextPart) -> bool:
 
 
 def _rewritten(header: bytes) -> bool:
-    """Whether Gmail changed what a header says when it sent it over IMAP.
+    """Whether Gmail changed what the header of a part says when it sent it over IMAP.
 
-    Some emails, often old ones, have letters such as ü in their header as they are, not encoded as they
-    should be. Over IMAP, Gmail replaces each one that isn't UTF-8 with U+FFFD. Otherwise it may encode the
-    whole line, along with the addresses in it, so nobody could reply to them. Found with the test account.
+    If it has a letter such as ü that isn't encoded as it should be, Gmail replaces the letter with U+FFFD, or
+    encodes the whole line. The email's own header is read in a way that avoids this: see ImapMailbox.parts.
+    That way isn't possible for a part, which may come after a large file.
     """
     if "\ufffd".encode() in header:
         return True
-    for line in _lines(header):
-        name, value = _name(line), line.partition(b":")[2]
-        rest = _ENCODED_WORD.sub(b"", value)
-        if rest == value:
-            continue
-        if (name in _WITH_ADDRESSES and b"@" not in rest) or (name in _CONTENT_HEADERS and not rest.strip()):
-            return True
-    return False
+    about = [line.partition(b":")[2] for line in _lines(header) if _name(line) in _CONTENT_HEADERS]
+    return any(value.strip() and not _ENCODED_WORD.sub(b"", value).strip() for value in about)
 
 
 def with_smaller(

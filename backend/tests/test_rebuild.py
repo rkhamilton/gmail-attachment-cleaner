@@ -197,28 +197,28 @@ def test_an_email_that_did_not_come_whole_is_refused(part, stored, reason):
 
 
 @pytest.mark.parametrize(
-    ("line", "refused"),
+    "about",
     [
-        # As Gmail sent them over IMAP for an email whose header had letters that weren't encoded:
-        ("Subject: Die Hasen und die Fr\ufffdsche", True),
-        ('To: =?UTF-8?Q?"Zo=C3=AB_Quinn"_<zoe@example.com>,_Plain_Name_<plain?=\n'
-         " =?UTF-8?Q?@example.com>?=", True),
-        ("Reply-To: =?UTF-8?B?0JHQvtGA0LjRgSA8Ym9yaXNAZXhhbXBsZS5jb20+?=", True),
-        ("Subject: =?UTF-8?Q?Gr=C3=B6=C3=9Fe?=", False),
-        # As programs should write them:
-        ("To: =?UTF-8?Q?Zo=C3=AB?= <zoe@example.com>", False),
-        ("To: =?UTF-8?Q?zoe=40example.com?= <zoe@example.com>", False),
+        "Content-Type: text/plain\r\nContent-Description: Gr\ufffdsse",
+        "Content-Type: text/plain\r\nContent-Disposition: =?UTF-8?Q?inline;_x=3D=C3=BC?=",
     ],
-)  # fmt: skip
-def test_a_header_that_gmail_changed_is_refused(line, refused):
+)
+def test_a_part_whose_header_gmail_changed_is_refused(about):
+    """As Gmail sends it over IMAP if it has letters that aren't encoded."""
     outline, parts = as_imap(in_mixed("Content-Type: text/plain\n\nHi"))
-    header = line.replace("\n", "\r\n").encode() + b"\r\n" + parts[Section("HEADER")]
-    if refused:
-        with pytest.raises(CannotRebuild) as cannot:
-            without_attachments(outline, parts | {Section("HEADER"): header}, "abc")
-        assert cannot.value.reason == "damaged"
-    else:
-        without_attachments(outline, parts | {Section("HEADER"): header}, "abc")
+    with pytest.raises(CannotRebuild) as refused:
+        without_attachments(outline, parts | {Section("1.MIME"): f"{about}\r\n\r\n".encode()}, "abc")
+    assert refused.value.reason == "damaged"
+
+
+@pytest.mark.parametrize("encoding", ["latin-1", "utf-8"])
+def test_letters_in_the_header_that_are_not_encoded_are_kept(encoding):
+    lines = 'Subject: Frösche\r\nTo: "Zoë, Dr." <zoe@example.com>, Pat <pat@example.com>\r\n'.encode(encoding)
+    outline, parts = as_imap(in_mixed("Content-Type: text/plain\n\nHi"))
+    parts[Section("HEADER")] = lines + parts[Section("HEADER")]
+    built = without_attachments(outline, parts, "abc")
+    assert built.raw.startswith(lines)
+    assert lost(outline, parts, built) is None
 
 
 def test_text_that_gmail_and_its_own_header_describe_differently_is_left_alone():
