@@ -6,7 +6,8 @@ import pytest
 from gmail_attachment_cleaner.compare import lost
 from gmail_attachment_cleaner.email_parts import MARKER, Email, sections, split
 from gmail_attachment_cleaner.imap import Section
-from gmail_attachment_cleaner.rebuild import CannotRebuild, Smaller, with_smaller, without_attachments
+from gmail_attachment_cleaner.rebuild import Smaller, with_smaller, without_attachments
+from gmail_attachment_cleaner.safety import CannotRebuild
 
 from .emails import HEADERS, INLINE, MIXED, PDF, as_imap, crlf, whole
 

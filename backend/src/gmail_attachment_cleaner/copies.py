@@ -34,8 +34,9 @@ from .imap import Attachment, Outline, Section
 from .marks import Reason
 from .options import DownsizeSettings, Options
 from .reader import GmailReader, Priority
-from .rebuild import Built, CannotRebuild, Smaller, with_smaller, without_attachments
+from .rebuild import Built, Smaller, with_smaller, without_attachments
 from .records import note_downsized
+from .safety import CannotRebuild
 from .saving import SPARE, DiskProblem
 from .shrink import LeftAlone, shrink
 from .storage import write_private

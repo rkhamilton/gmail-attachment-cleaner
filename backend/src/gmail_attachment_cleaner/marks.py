@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from . import plan
 from .database import DRAFT, Attachment, Cleaned, Decision, Message, MessageLabel, among
 from .options import DownsizeSettings, Options, last_downsize, saved_options
-from .rebuild import SIGNATURES
+from .safety import SIGNATURES
 
 type Mark = Literal["keep", "remove", "downsize"]
 type Choice = Literal["unreviewed", "keep", "remove", "downsize"]  # what a person can mark an email

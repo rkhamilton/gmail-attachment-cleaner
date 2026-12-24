@@ -13,31 +13,14 @@ import re
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
 
 from .content import encoding_name, message_text
-from .email_parts import MARKER, PARSE, Email, boundary, line_name, lines, parsed, sections
+from .email_parts import MARKER, PARSE, Email, boundary, line_name, lines, parsed
 from .files import unnamed
 from .imap import Section, TextPart
+from .safety import CONTENT_HEADERS, CannotRebuild, check_downsizing, check_removing
 
-# Attachments that show a message is signed or encrypted. Any change would break that.
-SIGNATURES = {
-    *("application/pkcs7-signature", "application/x-pkcs7-signature"),
-    *("application/pkcs7-mime", "application/x-pkcs7-mime"),
-    *("application/pgp-signature", "application/pgp-encrypted"),
-}
-
-_CONTENT_HEADERS = {b"content-type", b"content-transfer-encoding", b"content-disposition", b"content-id"}
-_ENCODED_WORD = re.compile(rb"=\?[^?\s]+\?[bq]\?[^?]*\?=", re.I)
 _PLAIN = b'Content-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: base64\r\n'
-
-type Reason = Literal["signed", "nothing", "only_text", "unreadable", "damaged"]
-
-
-class CannotRebuild(Exception):
-    def __init__(self, reason: Reason):
-        super().__init__(reason)
-        self.reason: Reason = reason
 
 
 @dataclass(frozen=True)
@@ -68,64 +51,18 @@ class Smaller:
 
 def without_attachments(email: Email, mark: str) -> Built:
     """The message without its attachments, with a note of what was removed. `mark` goes in its header."""
-    _check(email)
-    needed = sections(email.outline)
-    if any(section not in email.parts for section in needed):
-        raise CannotRebuild("unreadable")
-    if any(_rewritten(email.parts[s]) for s in needed if s.part.endswith(".MIME")):
-        raise CannotRebuild("damaged")
-    if any(a.content_type in ("text/plain", "text/html") for a in email.outline.attachments) and not any(
-        _says_something(email, text) for text in email.outline.text_parts
-    ):
-        raise CannotRebuild("only_text")
+    check_removing(email)
     return _Builder(email, "Attachments removed:").build(mark)
-
-
-def _says_something(email: Email, text: TextPart) -> bool:
-    if text.subtype not in ("plain", "html"):  # such as an invitation
-        return True
-    return bool(message_text(email.body(text.part), text.subtype, text.charset, text.encoding))
-
-
-def _rewritten(header: bytes) -> bool:
-    """Whether Gmail changed what the header of a part says when it sent it over IMAP.
-
-    If it has a letter such as ü that isn't encoded as it should be, Gmail replaces the letter with U+FFFD, or
-    encodes the whole line. The email's own header is read in a way that avoids this: see ImapMailbox.parts.
-    That way isn't possible for a part, which may come after a large file.
-    """
-    if "\ufffd".encode() in header:
-        return True
-    about = [line.partition(b":")[2] for line in lines(header) if line_name(line) in _CONTENT_HEADERS]
-    return any(value.strip() and not _ENCODED_WORD.sub(b"", value).strip() for value in about)
 
 
 def with_smaller(email: Email, smaller: dict[str, Smaller], mark: str) -> Built:
     """The message with some of its pictures and videos replaced, by part number. Needs every part of it."""
-    _check(email)
-    if "" not in email.outline.groups or not smaller or not email.agrees():
-        raise CannotRebuild("unreadable")
+    check_downsizing(email)
+    if not smaller:
+        raise CannotRebuild("unreadable")  # the builder would remove every file
     kinds = {new.video for new in smaller.values()}
     what = "Pictures and videos" if len(kinds) == 2 else "Videos" if True in kinds else "Pictures"
     return _Builder(email, f"{what} made smaller:", smaller).build(mark)
-
-
-def _check(email: Email) -> None:
-    outline = email.outline
-    if not outline.attachments:
-        raise CannotRebuild("nothing")
-    signed = {"signed", "encrypted"} & set(outline.groups.values())
-    if signed or any(a.content_type in SIGNATURES for a in outline.attachments):
-        raise CannotRebuild("signed")
-    # A line ending cut in half. Programs disagree about where such a line ends, so the copy could lose it.
-    if any(re.search(rb"\r(?!\n)", header) for header in email.headers()):
-        raise CannotRebuild("damaged")
-    for text in outline.text_parts:
-        if text.size and email.parts.get(Section(text.part)) == b"":
-            raise CannotRebuild("unreadable")
-        header = email.parts.get(Section(f"{text.part}.MIME"))
-        if header is not None and parsed(header).get_content_type() != f"text/{text.subtype}":
-            raise CannotRebuild("unreadable")
 
 
 class _Builder:
@@ -172,7 +109,7 @@ class _Builder:
         if body is not None:
             return Built(b"".join(header) + marker + b"\r\n" + body, self.changed, self._reads())
         # Nothing is left but the note, as when the whole message was one file.
-        kept = [line for line in header if line_name(line) not in _CONTENT_HEADERS]
+        kept = [line for line in header if line_name(line) not in CONTENT_HEADERS]
         if not any(line_name(line) == b"mime-version" for line in kept):
             marker += b"MIME-Version: 1.0\r\n"
         note = self._plain_note()
