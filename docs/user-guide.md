@@ -6,7 +6,7 @@ What the app does to your email, how to get it running, and how to use it. You d
 
 Google's free storage is shared by Gmail, Google Drive, and Google Photos. Old emails with photos, videos, and documents can take up a lot of it.
 
-This app removes those files, or makes the photos and videos smaller, and keeps the emails. You can still find and read each email as before, in its original conversations.
+This app removes those files, or makes the photos and videos smaller, and keeps the emails. You can still read each email in its original conversation, and find it in Gmail by its sender, subject, or text.
 
 ## What happens to your email
 
@@ -19,6 +19,8 @@ You choose which emails to clean, and how to clean them. Emails that you want to
 **You have up to 30 days to change your mind.** Gmail permanently deletes emails after 30 days in Trash. Until then, **Undo** in the app brings the original back.
 
 **After that, the files are gone,** unless you saved them. To keep them, check **Save the files to this computer first** before you click **Clean**.
+
+**Two things change for good when an original is deleted.** Gmail can no longer find the email by words that were inside the removed files. The email also can't be used to prove that it is genuine, for example in a legal dispute, because the sender's digital signature covers the original with its files. Choose **Keep files** for an email that you may need as evidence.
 
 **The space is freed when the originals leave Trash,** not right away. If you need it sooner, you can empty Trash in Gmail. That deletes everything in Trash, and makes **Undo** impossible.
 
