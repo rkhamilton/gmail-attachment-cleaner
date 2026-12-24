@@ -1,5 +1,6 @@
 """Small videos made with ffmpeg, like those that phones and cameras make."""
 
+import random
 import re
 import struct
 import subprocess
@@ -43,6 +44,21 @@ def video(
             *("-f", "lavfi", "-i", f"testsrc2=duration={seconds}:size={size}:rate=25", *tone),
             *(*encoder, "-crf", str(crf), *sound, *more, str(out)),
         )
+        return out.read_bytes()
+
+
+def with_old_phone_sound(seconds: int) -> bytes:
+    """A video with AMR sound, as old phones made it: noise, in frames of 20 ms.
+
+    No encoder here makes AMR, but any bytes make a frame after the one that says its size.
+    """
+    noise = random.Random(3)
+    frames = b"".join(b"\x3c" + noise.randbytes(31) for _ in range(seconds * 50))
+    with tempfile.TemporaryDirectory() as folder:
+        sound, picture, out = (Path(folder, name) for name in ("sound.amr", "picture.mp4", "out.3gp"))
+        sound.write_bytes(b"#!AMR\n" + frames)
+        picture.write_bytes(video(seconds=seconds, kind="mp4"))
+        ffmpeg("-i", str(picture), "-i", str(sound), "-map", "0:v", "-map", "1:a", "-c", "copy", str(out))
         return out.read_bytes()
 
 

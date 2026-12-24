@@ -92,6 +92,16 @@ def test_a_video_is_replaced_by_a_smaller_one(app):
     assert left_on_disk(app) == []
 
 
+def test_two_videos_of_the_same_name_each_keep_their_own_picture(start_app):
+    two = [("IMG_1.MOV", "video/quicktime", 6_000_000)] * 2
+    contents = {1: {"2": stored(VIDEO), "3": stored(video("480x640"))}}
+    app = start_app([message(1, size=18_000_000, files=two, read=True)], contents)
+    assert app.downsize(A).done == 1
+    parts = message_from_bytes(app.copies(A)[0].raw).walk()
+    made = [part.get_payload(decode=True) for part in parts if part.get_filename() == "IMG_1.MOV"]
+    assert [dimensions(each) for each in made] == [(640, 480), (480, 640)]
+
+
 @pytest.mark.parametrize("step", range(2, 5))  # adding the copy, reading it back, trashing the original
 @pytest.mark.parametrize("email", [A, B], ids=["made", "left alone"])
 def test_a_video_is_made_only_once_even_if_the_app_closes(app, tries, step, email):

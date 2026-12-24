@@ -1,27 +1,34 @@
-"""Making a photo smaller, with everything it says about itself. Works on bytes only.
+"""Making a photo smaller, with everything it says about itself.
 
 A picture goes in, and a JPEG or a reason to leave it alone comes out. Only what can be shrunk simply and
 reliably is touched. The photo information is copied as it is, not read and written again, which loses what a
-library doesn't understand.
+library doesn't understand. The picture libraries fill in what is missing from a damaged photo without saying
+so, which is why ffmpeg reads the original too.
 """
 
 import io
+import logging
 import math
 import re
 import struct
+import tempfile
 import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 from xml.etree import ElementTree
 
 import pillow_heif
 from PIL import Image, UnidentifiedImageError
 
+from . import ffmpeg
 from .content import PICTURE_DATA, segments
 from .options import SMALLER_BY
 
 pillow_heif.register_heif_opener()
+
+log = logging.getLogger(__name__)
 
 type Why = Literal[
     "small",  # it wouldn't come out enough smaller to be worth it
@@ -31,7 +38,8 @@ type Why = Literal[
     "large",  # more pixels than a camera makes, which would take too much memory
     "several",  # separate pictures in one file, or tracks of a video
     "information",  # something it says about itself couldn't be carried over
-    "slow",  # a video that would take too long
+    "slow",  # it would take too long
+    "unchecked",  # ffmpeg couldn't be run to see whether a photo is damaged
 ]
 
 
@@ -58,6 +66,7 @@ class Block:
 
 MOST_IN_A_BLOCK = 65_533
 MOST_PIXELS = 150_000_000  # under twice Pillow's own limit, where it refuses to open a picture
+MOST_SECONDS = 60  # on reading one photo, which takes well under one second
 EXIF, XMP, ICC = b"Exif\x00\x00", b"http://ns.adobe.com/xap/1.0/\x00", b"ICC_PROFILE\x00"
 # Every block a camera or program adds (0xE0 to 0xEF) and every comment (0xFE) is copied, because cameras have
 # put their date and settings in many places. Except those about the old file or a picture hidden in it:
@@ -71,8 +80,11 @@ LEFT_OUT = [
 ]
 
 
-def shrink(data: bytes, megapixels: int, quality: int) -> bytes:
-    """The picture as a smaller JPEG. Raises LeftAlone if it should stay as it is."""
+def shrink(data: bytes, megapixels: int, quality: int, folder: Path) -> bytes:
+    """The picture as a smaller JPEG. Raises LeftAlone if it should stay as it is.
+
+    `folder` is where the file that ffmpeg reads goes meanwhile.
+    """
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", Image.DecompressionBombWarning)  # MOST_PIXELS decides
@@ -81,8 +93,10 @@ def shrink(data: bytes, megapixels: int, quality: int) -> bytes:
                     raise LeftAlone("large")
                 match picture.format:
                     case "JPEG" | "MPO":
+                        kind = "JPEG"
                         image, blocks = _from_jpeg(picture, data, megapixels)
                     case "HEIF":
+                        kind = "HEIC"
                         image, blocks = _from_heic(picture, megapixels)
                     case _:
                         raise LeftAlone("format")
@@ -97,7 +111,37 @@ def shrink(data: bytes, megapixels: int, quality: int) -> bytes:
     made = _joined(image, [_sized(block, *image.size) for block in blocks], quality)
     if len(made) > len(data) * (1 - SMALLER_BY):
         raise LeftAlone("small")
+    _read_strictly(data, kind, folder)  # last, so that only a photo that would be replaced is read
     return made
+
+
+# How ffmpeg is told to read each kind of photo, and what of it to decode. The format is the one the app
+# expects, never what the file looks like: some formats make ffmpeg open other files. A JPEG is read as one
+# picture, so that what a phone adds after it doesn't count. An iPhone's HEIC is many tiles, each decoded.
+_READ = {
+    "JPEG": (["-f", "image2", "-pattern_type", "none", "-c:v", "mjpeg"], []),
+    "HEIC": (["-f", "mov"], ["-map", "0:v"]),
+}
+
+
+def _read_strictly(data: bytes, kind: str, folder: Path) -> None:
+    """Raise LeftAlone unless ffmpeg reads the whole photo without a complaint."""
+    reading, taking = _READ[kind]
+    try:
+        with tempfile.TemporaryDirectory(dir=folder) as read_in:
+            photo = Path(read_in, "photo")
+            photo.write_bytes(data)
+            reading = ["-err_detect", "explode", *reading]
+            said = ffmpeg.run(photo, reading, [*taking, "-f", "null", "-"], seconds=MOST_SECONDS)
+    except ffmpeg.Failed:
+        raise LeftAlone("damaged") from None
+    except ffmpeg.TooSlow:
+        raise LeftAlone("slow") from None
+    except (OSError, RuntimeError) as error:  # ffmpeg is missing or blocked, or the file couldn't be written
+        log.warning("Couldn't check a photo, so it stays as it is: %r", error)
+        raise LeftAlone("unchecked") from None
+    if said.strip():
+        raise LeftAlone("damaged")
 
 
 def _from_jpeg(picture, data: bytes, megapixels: int) -> tuple[Image.Image, list[Block]]:

@@ -4,28 +4,18 @@ A video goes in, and a smaller one of the same kind or a reason to leave it alon
 only what can be done simply and reliably is touched, and the result is checked against the original.
 """
 
-import logging
-import os
 import re
-import subprocess
 import tempfile
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 
-import imageio_ffmpeg
-
-from . import mp4
+from . import ffmpeg, mp4
 from .options import SMALLER_BY, VideoQuality, VideoSize
 from .shrink import LeftAlone
 
-log = logging.getLogger(__name__)
-
 MOST_SECONDS = 30 * 60  # on one video, and then it's left alone
-LOOK_EVERY = 0.25  # seconds between checks that the person hasn't pressed Stop
-THREADS = str(max(1, (os.cpu_count() or 2) // 2))  # so the computer can still be used
 SHORT_SIDE = {"1080p": 1080, "720p": 720}
 
 # The quality number for Best quality, by the new video's short side in pixels, at least. A lower number is
@@ -40,6 +30,8 @@ STEREO, MONO = 128_000, 80_000  # bits a second for sound
 # second sound track, for headphones that follow the head.
 NOTES = ("meta", "tmcd")
 SPATIAL_SOUND = "apac"
+# Where a GoPro and Google's cameras keep where they were and how they moved, which would be missed.
+MOTION = ("gpmd", "camm")
 # How a video says it is 3D or all around. Without it, the new one would look wrong.
 SPECIAL = {b"st3d", b"sv3d", b"vexu", b"hfov", b"lhvC"}
 
@@ -91,7 +83,7 @@ def shrink_video(
         new_look = _look(smaller, check)
         if new_look.colors != look.colors:
             raise LeftAlone("colors")
-        if abs(new_look.shape / look.shape - 1) > 0.02 or not _as_long(movie, new):
+        if abs(new_look.shape / look.shape - 1) > 0.02 or not _as_long(movie, sound, new):
             raise LeftAlone("damaged")
         _ffmpeg(smaller, ["-f", "null", "-"], check)  # all of it plays
     return made
@@ -106,6 +98,8 @@ def _tracks(movie: mp4.Movie) -> tuple[mp4.Track, mp4.Track | None]:
         raise LeftAlone("format")
     if len(pictures) > 1 or len(sounds) > 1 or others or (movie.of("soun") and not sounds):
         raise LeftAlone("several")
+    if any(track.codec in MOTION for track in movie.tracks):
+        raise LeftAlone("information")
     if pictures[0].extras & SPECIAL:
         raise LeftAlone("format")
     if not pictures[0].samples:
@@ -113,16 +107,21 @@ def _tracks(movie: mp4.Movie) -> tuple[mp4.Track, mp4.Track | None]:
     return pictures[0], sounds[0] if sounds else None
 
 
-def _as_long(old: mp4.Movie, new: mp4.Movie) -> bool:
-    """Whether the new video plays as long, with as many pictures and the sound."""
+def _as_long(old: mp4.Movie, sound: mp4.Track | None, new: mp4.Movie) -> bool:
+    """Whether the new video plays as long, with as many pictures and as much of the sound."""
     [was], [now] = old.of("vide"), new.of("vide")
     pictures, slack = was.samples, 0.01
     if was.seconds > old.seconds + 0.25:  # it's trimmed, and holds more than it shows
         pictures, slack = pictures * old.seconds / was.seconds, 0.1  # they may not be evenly spaced
+    heard = new.of("soun")
+    if sound:  # a trimmed video's sound holds more than plays, too
+        as_much = bool(heard) and heard[0].seconds >= min(sound.seconds, old.seconds) - 0.25
+    else:
+        as_much = not heard
     return (
         abs(new.seconds - old.seconds) <= 0.25
         and abs(now.samples - pictures) <= max(2, pictures * slack)
-        and bool(new.of("soun")) == bool(old.of("soun"))
+        and as_much
     )
 
 
@@ -151,9 +150,9 @@ def _pictures(look: Look, codec: str, size: VideoSize, quality: VideoQuality) ->
         filters = ["-vf", "crop=trunc(iw/2)*2:trunc(ih/2)*2"]
     number = next(n for least, n in (_H265 if h265 else _H264) if wanted >= least) + _LOWER[quality]
     if h265:
-        encoder = ["libx265", "-tag:v", "hvc1", "-x265-params", f"pools={THREADS}:log-level=error"]
+        encoder = ["libx265", "-tag:v", "hvc1", "-x265-params", f"pools={ffmpeg.THREADS}:log-level=error"]
     else:
-        encoder = ["libx264", "-threads", THREADS]
+        encoder = ["libx264", "-threads", ffmpeg.THREADS]
     return [
         *("-map", "0:v:0", *filters, "-c:v", *encoder),
         *("-preset", "medium", "-crf", str(number), "-pix_fmt", stored),
@@ -192,39 +191,10 @@ def _look(video: Path, check: Callable[[], None]) -> Look:
 
 def _ffmpeg(video: Path, arguments: list[str], check: Callable[[], None], say: str = "error") -> str:
     """Have ffmpeg read a video, and return what it said. Raises LeftAlone if anything went wrong."""
-    command = [
-        *(imageio_ffmpeg.get_ffmpeg_exe(), "-hide_banner", "-nostdin", "-nostats", "-loglevel", say),
-        *("-y", "-xerror"),  # stop at the first thing wrong, rather than leave it out
-        # The file is from a stranger: it's read only as this kind of video, and can't name others to open.
-        *("-threads", THREADS, "-protocol_whitelist", "file", "-f", "mov", "-i", str(video)),
-        *arguments,
-    ]
-    end = time.monotonic() + MOST_SECONDS
-    with tempfile.TemporaryFile() as said:
-        # On Windows, these keep it at a low priority and without a window of its own.
-        flags = [getattr(subprocess, name, 0) for name in ("BELOW_NORMAL_PRIORITY_CLASS", "CREATE_NO_WINDOW")]
-        ffmpeg = subprocess.Popen(
-            command, stdin=subprocess.DEVNULL, stdout=said, stderr=said, creationflags=sum(flags)
-        )
-        try:
-            if hasattr(os, "setpriority"):
-                # Never higher than the app's own, which the system refuses.
-                os.setpriority(os.PRIO_PROCESS, ffmpeg.pid, max(10, os.getpriority(os.PRIO_PROCESS, 0)))
-            while True:
-                try:
-                    failed = ffmpeg.wait(LOOK_EVERY)
-                    break
-                except subprocess.TimeoutExpired:
-                    check()
-                    if time.monotonic() > end:
-                        raise LeftAlone("slow") from None
-        finally:
-            if ffmpeg.poll() is None:
-                ffmpeg.kill()
-                ffmpeg.wait()
-        said.seek(0)
-        words = said.read().decode("utf-8", "replace")
-    if failed:
-        log.info("ffmpeg stopped with code %d", failed)
-        raise LeftAlone("damaged")
-    return words
+    # It's read only as this kind of video, whatever it looks like: some others list more files to open.
+    try:
+        return ffmpeg.run(video, ["-f", "mov"], arguments, seconds=MOST_SECONDS, check=check, say=say)
+    except ffmpeg.TooSlow:
+        raise LeftAlone("slow") from None
+    except ffmpeg.Failed:
+        raise LeftAlone("damaged") from None

@@ -11,6 +11,7 @@ What isn't undone is left cleaned, to look at in Gmail. `python -m tests.live.ma
 """
 
 import base64
+import tempfile
 from datetime import UTC, datetime, timedelta
 from email import message_from_bytes, policy
 from email.message import EmailMessage, Message
@@ -170,7 +171,8 @@ def smaller(file):
     if kind == "image/heic":
         name = str(Path(name).with_suffix(".jpg"))
     try:
-        return name, "image/jpeg", cid, shrink(data, MEGAPIXELS, QUALITY)
+        with tempfile.TemporaryDirectory() as folder:
+            return name, "image/jpeg", cid, shrink(data, MEGAPIXELS, QUALITY, Path(folder))
     except LeftAlone:
         return file
 

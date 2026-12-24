@@ -240,7 +240,7 @@ class Copies:
 
     def _photo(self, message_id: str, part: str, data: bytes, settings: DownsizeSettings) -> bytes:
         def make() -> bytes:
-            return shrink(data, settings.megapixels, settings.quality)
+            return shrink(data, settings.megapixels, settings.quality, self.folder)
 
         return self._noted(message_id, part, data, settings, make)
 

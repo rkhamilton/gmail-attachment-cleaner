@@ -2,11 +2,12 @@
 
 import os
 import struct
+import subprocess
 import time
 
 import pytest
 
-from gmail_attachment_cleaner import mp4, video
+from gmail_attachment_cleaner import ffmpeg, mp4, video
 from gmail_attachment_cleaner.shrink import LeftAlone
 
 from . import videos
@@ -131,11 +132,34 @@ def test_a_video_without_sound_stays_without(smaller):
     assert mp4.read(smaller(videos.video())).of("soun") == []
 
 
-def test_a_cameras_uncompressed_sound_is_compressed(smaller):
-    made = smaller(videos.video(sound=PCM, seconds=1))
-    [sound] = mp4.read(made).of("soun")
-    assert (sound.codec, sound.channels) == ("mp4a", 2)
-    assert sound.rate < 150_000  # it was 1,536,000
+def cameras_sound() -> bytes:
+    return videos.video(seconds=1, sound=PCM)
+
+
+def old_cameras_sound() -> bytes:
+    return videos.video(seconds=1, sound=("-c:a", "pcm_mulaw", "-ar", "8000", "-ac", "1"))
+
+
+def old_phones_sound() -> bytes:
+    return videos.with_old_phone_sound(1)
+
+
+def iphones_two_tracks() -> bytes:
+    """A second track of sound, for headphones that follow the head."""
+    two = videos.changed(cameras_sound(), "-map", "0:v", "-map", "0:a", "-map", "0:a", "-c", "copy")
+    before, _, after = two.rpartition(b"sowt")  # what the second track's sound is stored as
+    return before + b"apac" + after
+
+
+@pytest.mark.parametrize(
+    ("make", "channels"),
+    [(cameras_sound, 2), (old_cameras_sound, 1), (old_phones_sound, 1), (iphones_two_tracks, 2)],
+)
+def test_sound_is_compressed_and_all_of_it_kept(smaller, make, channels):
+    [sound] = mp4.read(smaller(make())).of("soun")
+    assert (sound.codec, sound.channels) == ("mp4a", channels)
+    assert sound.seconds == pytest.approx(1, abs=0.15)  # sound comes in blocks of up to 0.13 seconds
+    assert sound.rate < 150_000
 
 
 def test_sound_that_is_small_already_is_not_compressed_again(smaller):
@@ -172,6 +196,16 @@ def test_a_date_too_large_for_the_usual_place_is_kept(smaller):
     body = data[moov + 8 : at - 8] + header + data[at + 100 :]
     made = smaller(data[:moov] + videos.box(b"moov", body))
     assert made[made.index(b"mvhd") + 8 :][:16] == struct.pack(">QQ", 0x1189E40BE0C, 0xD45FE269)
+
+
+@pytest.mark.parametrize("codec", [b"gpmd", b"camm"], ids=["gopro", "google"])
+def test_a_video_with_a_record_of_where_it_went_is_left_alone(smaller, codec):
+    # Made from a clock's track, which is of about the same shape.
+    clock = videos.video(more=("-timecode", "01:00:00:00"))
+    entry = b"\x00\x00\x00\x01\x00\x00\x00$"  # one description, of 36 bytes
+    places = clock.replace(b"mhlrtmcd", b"mhlrmeta").replace(entry + b"tmcd", entry + codec)
+    assert [(t.kind, t.codec) for t in mp4.read(places).tracks][1] == ("meta", codec.decode())
+    assert left_alone(smaller, places) == "information"
 
 
 def test_a_video_with_something_unknown_in_it_is_left_alone(smaller):
@@ -214,6 +248,35 @@ def test_a_video_with_damaged_pictures_is_left_alone(smaller):
     assert left_alone(smaller, bytes(data)) == "damaged"
 
 
+def stops_partway(command, start):
+    """As if ffmpeg wrote only the start of the video, and said that all was well."""
+    return start([*command[:-1], "-t", "0.2", command[-1]])
+
+
+def loses_sound(command, start):
+    return start([*command[:-1], "-af", "atrim=0:0.2", command[-1]])
+
+
+def is_killed(command, start):
+    process = start(command)
+    process.kill()
+    return process
+
+
+@pytest.mark.parametrize("trouble", [stops_partway, loses_sound, is_killed])
+def test_a_video_that_did_not_come_out_whole_is_refused(smaller, monkeypatch, trouble):
+    data = cameras_sound()
+    real = subprocess.Popen
+
+    def popen(command, **how):
+        if not command[-1].endswith("smaller"):  # only the run that makes the new video
+            return real(command, **how)
+        return trouble(command, lambda changed: real(changed, **how))
+
+    monkeypatch.setattr(ffmpeg.subprocess, "Popen", popen)
+    assert left_alone(smaller, data) == "damaged"
+
+
 @pytest.mark.parametrize("seed", range(3))
 def test_nonsense_in_the_description_never_crashes(smaller, seed):
     import random
@@ -252,5 +315,5 @@ def test_stopping_ends_it_at_once(smaller):
 
 def test_a_video_that_takes_too_long_is_left_alone(smaller, monkeypatch):
     monkeypatch.setattr(video, "MOST_SECONDS", 0)
-    monkeypatch.setattr(video, "LOOK_EVERY", 0.001)
+    monkeypatch.setattr(ffmpeg, "LOOK_EVERY", 0.001)
     assert left_alone(smaller, videos.video("1280x960")) == "slow"
