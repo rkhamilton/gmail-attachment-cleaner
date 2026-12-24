@@ -9,7 +9,8 @@ import pytest
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from gmail_attachment_cleaner import copies, history, runner
+from gmail_attachment_cleaner import cleaner, copies, history, runner
+from gmail_attachment_cleaner.cleanings import IN_PROGRESS, Moved
 from gmail_attachment_cleaner.copies import Copies
 from gmail_attachment_cleaner.database import Cleaned, FileFacts, Run
 from gmail_attachment_cleaner.email_parts import MARKER
@@ -200,7 +201,7 @@ def test_the_app_closing_at_any_step(app, step, done):
     ended = app.done()
     assert ended.ended == "interrupted"
     app.check_one_of_each()
-    assert not set(app.states().values()) & set(runner.IN_PROGRESS)
+    assert not set(app.states().values()) & set(IN_PROGRESS)
     # It finished only what was in progress. The rest are still queued, and another run does them.
     assert ended.done + len(app.queue()) == 2
     assert ended.left == len(app.queue())
@@ -255,7 +256,7 @@ def test_a_copy_that_turns_up_late_is_not_kept_twice(app, monkeypatch):
 
 def test_a_lost_copy_is_given_a_whole_minute_to_turn_up(app, monkeypatch):
     waits = []
-    monkeypatch.setattr(runner, "LOOK_AGAIN", 60)
+    monkeypatch.setattr(cleaner, "LOOK_AGAIN", 60)
     monkeypatch.setattr(
         app.runner,
         "_wait_until",
@@ -351,10 +352,10 @@ def test_labels_changed_while_the_app_was_closed_are_kept(app):
 
 def test_a_step_does_nothing_if_the_email_has_moved_on(app):
     app.clean(A)
-    row = app.runner._row(1)
+    row = app.runner.cleanings.row(1)
     row.state = "added"  # what an older copy of the app might still believe
-    with pytest.raises(runner._Moved):
-        app.runner._advance(row, "rejected")
+    with pytest.raises(Moved):
+        app.runner.cleanings.advance(row, "rejected")
     assert app.states() == {A: "cleaned"}
 
 
@@ -391,7 +392,7 @@ def test_a_refusal_fails_one_email_and_the_rest_go_on(app, refused):
 
 
 def test_a_copy_added_just_before_an_error_is_not_left_behind(app, monkeypatch):
-    real, failed = app.runner._advance, []
+    real, failed = app.runner.cleanings.advance, []
 
     def broken_once(row, state, **changes):
         if state == "added" and not failed:
@@ -399,7 +400,7 @@ def test_a_copy_added_just_before_an_error_is_not_left_behind(app, monkeypatch):
             raise RuntimeError("the disk is full")
         real(row, state, **changes)
 
-    monkeypatch.setattr(app.runner, "_advance", broken_once)
+    monkeypatch.setattr(app.runner.cleanings, "advance", broken_once)
     ended = app.clean(A)
     assert (ended.done, ended.failed) == (0, 1)
     app.check_one_of_each()
@@ -655,7 +656,7 @@ def test_nothing_is_cleaned_until_the_app_knows_what_is_snoozed(app):
 @pytest.mark.parametrize("failure", [NetworkError(), ReaderClosed(), Response(400), Response(429)])
 @pytest.mark.parametrize("search", range(4))  # two before the copy is added, two before the original goes
 def test_a_failed_search_for_snoozed_emails_never_loses_one(app, monkeypatch, search, failure):
-    monkeypatch.setattr(runner, "SET_ASIDE_FOR", 0)
+    monkeypatch.setattr(cleaner, "SET_ASIDE_FOR", 0)
     monkeypatch.setattr("gmail_attachment_cleaner.reader.PAUSE_HOURS", [0])
     app.mail.set_aside_failures = [None] * search + [failure]
     app.run(A)
@@ -664,13 +665,13 @@ def test_a_failed_search_for_snoozed_emails_never_loses_one(app, monkeypatch, se
         app.restart()
         app.idle()
     app.check_one_of_each()
-    assert not set(app.states().values()) & set(runner.IN_PROGRESS)
+    assert not set(app.states().values()) & set(IN_PROGRESS)
 
 
 @pytest.mark.parametrize("moment", ["in:snoozed", "messages.modify"])
 @pytest.mark.parametrize("gone", [False, True], ids=["in Trash", "for good"])
 def test_a_copy_deleted_at_the_last_moment_keeps_the_original(app, monkeypatch, moment, gone):
-    monkeypatch.setattr(runner, "SET_ASIDE_FOR", 0)
+    monkeypatch.setattr(cleaner, "SET_ASIDE_FOR", 0)
     check = app.mail.on_request
 
     def person(name, request):
@@ -752,7 +753,7 @@ def test_a_copy_snoozed_while_an_undo_was_interrupted_is_never_lost(app, step):
 
 def test_a_refused_search_fails_one_undo_and_the_rest_go_on(app, monkeypatch):
     app.clean(A, B)
-    monkeypatch.setattr(runner, "SET_ASIDE_FOR", 0)
+    monkeypatch.setattr(cleaner, "SET_ASIDE_FOR", 0)
     app.mail.set_aside_failures = [Response(400)]
     app.runner.undo(run_id=1)
     ended = app.done()
@@ -992,7 +993,7 @@ def test_looking_in_trash_costs_nothing_when_nothing_waits_there(app):
 
 
 def test_emptying_trash_straight_after_cleaning_counts_as_freed(app, monkeypatch):
-    monkeypatch.setattr(runner, "NOT_YET", timedelta(hours=1))
+    monkeypatch.setattr(cleaner, "NOT_YET", timedelta(hours=1))
     app.clean(A)
     app.mail.empty_trash()
     app.runner._look_in_trash()
@@ -1000,7 +1001,7 @@ def test_emptying_trash_straight_after_cleaning_counts_as_freed(app, monkeypatch
 
 
 def test_an_original_only_just_trashed_is_not_taken_for_restored(app, monkeypatch):
-    monkeypatch.setattr(runner, "NOT_YET", timedelta(hours=1))
+    monkeypatch.setattr(cleaner, "NOT_YET", timedelta(hours=1))
     app.clean(A)
     app.mail.stored[A].labels.remove("TRASH")  # as if Gmail doesn't show it there yet
     app.runner._look_in_trash()

@@ -268,7 +268,7 @@ class Cleaned(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"), index=True)
-    state: Mapped[str] = mapped_column(index=True)  # see runner.State
+    state: Mapped[str] = mapped_column(index=True)  # see cleanings.State
     reason: Mapped[str | None]  # why it failed, or "check" if the copy kept was never found to match
     mark: Mapped[str]  # in the copy's header, so the app recognises its own copy
     message_id: Mapped[str] = mapped_column(index=True)  # the original

@@ -3,7 +3,7 @@ from datetime import timedelta
 
 import pytest
 
-from gmail_attachment_cleaner import gmail, runner, scan
+from gmail_attachment_cleaner import cleaner, gmail, runner, scan
 from gmail_attachment_cleaner.database import open_database
 
 
@@ -24,11 +24,11 @@ def start_app(engine, tmp_path, monkeypatch):
     """Starts the parts of the app that a run uses, waiting for nothing, and checks that no email is lost."""
     from .running import App
 
-    monkeypatch.setattr(runner, "LOOK_AGAIN", 0)
+    monkeypatch.setattr(cleaner, "LOOK_AGAIN", 0)
+    monkeypatch.setattr(cleaner, "NOT_YET", timedelta(0))
     monkeypatch.setattr(runner, "BACKOFF", (0, 0, 0))
     monkeypatch.setattr(runner, "OFFLINE_WAIT", 0.01)
     monkeypatch.setattr(runner, "CLOCK_CHECK", 0.02)
-    monkeypatch.setattr(runner, "NOT_YET", timedelta(0))
     monkeypatch.setattr(gmail, "UNITS_PER_MINUTE", 10**9)
     started = []
 

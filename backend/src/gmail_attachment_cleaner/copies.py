@@ -1,7 +1,7 @@
 """The copies that replace emails: reading what they need from Gmail, building them, and checking them.
 
 What an email's copy is made of comes from rebuild.py. When it is added, and what happens to the original,
-is up to runner.py.
+is up to cleaner.py.
 
 An email whose files are only removed is never downloaded, apart from its text. One whose photos and videos
 are made smaller, or whose files are saved first, is downloaded whole through the API, and kept on the disk

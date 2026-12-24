@@ -4,7 +4,7 @@ Add new reasons here, so that they are all in one place. rebuild.py checks them 
 and compare.py checks the copy afterwards. Two reasons can only be found while building, so they are in
 rebuild.py.
 
-What Gmail's own servers say, such as that an email is snoozed or was deleted, is up to runner.py.
+What Gmail's own servers say, such as that an email is snoozed or was deleted, is up to cleaner.py.
 """
 
 import re

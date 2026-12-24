@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from gmail_attachment_cleaner import reader, runner
+from gmail_attachment_cleaner import cleaner, reader, runner
 from gmail_attachment_cleaner.browse import ListRequest
 from gmail_attachment_cleaner.core import Busy, Core, KnownAccount, NotSignedIn, UnknownAccount
 from gmail_attachment_cleaner.google import KeyProblem, NetworkError, PendingSignIn
@@ -322,7 +322,7 @@ def test_cleaning_and_undoing_change_only_the_account_shown(two):
 
 
 def test_an_email_half_done_waits_for_its_own_account(two, monkeypatch):
-    monkeypatch.setattr(runner, "LOOK_AGAIN", 0)
+    monkeypatch.setattr(cleaner, "LOOK_AGAIN", 0)
 
     def app_closes(name, request):
         if name == "messages.trash":
@@ -365,7 +365,7 @@ def dont_wait_long(monkeypatch) -> None:
 
 def test_an_account_opens_again_only_when_its_last_request_has_ended(app, monkeypatch):
     # Two of it at work would each add a copy of the email being cleaned.
-    monkeypatch.setattr(runner, "LOOK_AGAIN", 0)
+    monkeypatch.setattr(cleaner, "LOOK_AGAIN", 0)
     dont_wait_long(monkeypatch)
     app.core.add_key(KEY_FILE)
     app.sign_in()
@@ -401,7 +401,7 @@ def test_the_app_can_close_while_an_account_takes_long_to(two, monkeypatch):
 
 
 def test_an_account_whose_cleaning_waits_for_gmail_can_be_left(two, monkeypatch):
-    monkeypatch.setattr(runner, "LOOK_AGAIN", 0)
+    monkeypatch.setattr(cleaner, "LOOK_AGAIN", 0)
     monkeypatch.setattr(runner, "BACKOFF", (0,) * 6)
 
     def unreachable(name, request):

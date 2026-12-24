@@ -15,6 +15,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from gmail_attachment_cleaner import copies, gmail, history, runner, saving
+from gmail_attachment_cleaner.cleanings import IN_PROGRESS
 from gmail_attachment_cleaner.copies import Failure
 from gmail_attachment_cleaner.database import FileFacts, Run
 from gmail_attachment_cleaner.gmail import LimitReached
@@ -582,7 +583,7 @@ def test_a_run_without_room_for_its_files_never_starts(saving_app, monkeypatch):
 
 def test_a_record_of_a_saved_file_says_where_it_is(saving_app, folder):
     saving_app.clean(B)
-    row = saving_app.runner._row(1)
+    row = saving_app.runner.cleanings.row(1)
     [[part, path, size]] = json.loads(row.saved)
     assert (part, Path(path).read_bytes(), size) == ("2", PHOTO, len(PHOTO))
-    assert row.state not in runner.IN_PROGRESS
+    assert row.state not in IN_PROGRESS

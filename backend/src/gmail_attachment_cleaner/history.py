@@ -7,11 +7,12 @@ from pydantic import BaseModel
 from sqlalchemy import Engine, and_, case, func, select
 from sqlalchemy.orm import Session
 
+from .cleanings import IN_PROGRESS, KEPT_IN_TRASH, State, changed_since
 from .copies import Action
 from .database import Cleaned, Run
 from .marks import Reason
 from .options import Options
-from .runner import IN_PROGRESS, KEPT_IN_TRASH, End, State, changed_since
+from .runner import End
 
 MOST_EMAILS = 100  # in one request
 _FREED = Cleaned.size - Cleaned.copy_size
