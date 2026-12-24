@@ -202,7 +202,7 @@ class Files:
         path = self.folder / f"{info.message_id}-{info.part}{CHECKED}"
 
         def download() -> bytes:
-            data = self._part(info.uid, info.part, whole=True)
+            data = self._part(info.uid, info.part, whole_from=info.message_id)
             decoded = content.decode_exactly(data, info.encoding)
             # The person may save it and then remove the original, so a file that may be wrong isn't kept.
             if decoded is None or (info.size and not decoded):
@@ -220,12 +220,21 @@ class Files:
                 note_picture(session, attachment, data, whole=True)
                 session.commit()
 
-    def _part(self, uid: int, part: str, whole: bool = False) -> bytes:
-        """A part as stored. If it must be `whole`, raises Uncertain unless it is as long as Gmail says."""
+    def _part(self, uid: int, part: str, whole_from: str | None = None) -> bytes:
+        """A part as stored.
+
+        With `whole_from`, an email's ID, it is from that email or raises NotFound: Gmail may have
+        renumbered All Mail since the scan, giving the number to another. And it raises Uncertain unless
+        the part is as long as Gmail says.
+        """
         section = Section(part)
-        outline = self.reader.call(Priority.ASKED, lambda m: m.outlines([uid])).get(uid) if whole else None
+        outline = None
+        if whole_from:
+            outline = self.reader.call(Priority.ASKED, lambda m: m.outlines([uid])).get(uid)
+            if outline is None or outline.id != whole_from:
+                raise NotFound()
         data = self.reader.call(Priority.ASKED, lambda m: m.parts([uid], [section])).get(uid, {}).get(section)
-        if data is None or (whole and outline is None):
+        if data is None:
             raise NotFound()
         if outline and not is_whole(data, outline.sizes.get(part)):
             raise content.Uncertain(f"part {part} isn't as long as Gmail says")

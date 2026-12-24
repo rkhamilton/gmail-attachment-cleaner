@@ -99,7 +99,8 @@ Each panel lists its values together with a message count and total size. The co
 ### 8. Selection and marking
 - A checkbox on each row, shift-click to select a range, select all in the current filter, and clear selection.
 - Changing the filters clears the selection, as in Gmail. Changing the sort order keeps it.
-- **Nothing acts on messages that aren't in the current list.** Select all covers the whole list, including rows scrolled off screen.
+- **Nothing acts on messages that aren't in the current list.** Select all takes every message that matches the filters, including rows scrolled off screen. It doesn't take the other messages of an opened conversation. Those are selected with their own checkboxes or with shift-click.
+- **Selecting never changes an earlier decision by surprise.** A message that has already been decided on can't be selected, unless **Your decision** is set to show it, and a message leaves the selection when it is marked.
 - Rows can be marked one at a time or in bulk. For example, choose a sender in the sidebar, select all, then remove the files from them all.
 - **Whole conversations:** a button on a row brings the rest of its conversation into the list, under that row, so those messages can be selected and marked too. Replies often carry the same attachments as earlier messages.
 

@@ -36,7 +36,7 @@ export function ListBar({
 }) {
   const selected = store.selected.size;
   const selectable = store.selectable();
-  const all = selected > 0 && selected === selectable;
+  const all = store.allSelected();
   const name =
     selectable === 1 ? "Select this email" : `Select all ${number(selectable)}`;
   const box = useRef<HTMLInputElement>(null);
@@ -50,7 +50,7 @@ export function ListBar({
       checked={all}
       disabled={selectable === 0}
       aria-label={name}
-      onChange={() => (all ? onClear() : store.selectAll())}
+      onChange={() => (store.nothingToAdd() ? onClear() : store.selectAll())}
     />
   );
 
@@ -111,7 +111,7 @@ export function ListBar({
       </label>
       {filtered && (
         <span className="small list-bar-note">
-          Only the emails in this list
+          Only emails that match the filters
         </span>
       )}
       <span className="list-bar-end">

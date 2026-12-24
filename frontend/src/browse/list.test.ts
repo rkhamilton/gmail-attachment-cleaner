@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ListRequest } from "../api/client";
+import type { ListRequest, Status } from "../api/client";
 import { fetchMock } from "../test-setup";
 import { noFilters } from "./filters";
 import { EmailListStore, previewWindow } from "./list";
 
 let listed: string[];
 let conversations: Record<string, string[]>;
+let statuses: Record<string, Status>; // what the rows say, where it isn't "unreviewed"
 let requests: ListRequest[];
 
 const asList = (ids: string[]) => ({ ids, sizes: ids.map(() => 10) });
@@ -13,6 +14,7 @@ const asList = (ids: string[]) => ({ ids, sizes: ids.map(() => 10) });
 beforeEach(() => {
   listed = ids(0, 199);
   conversations = {};
+  statuses = {};
   requests = [];
   fetchMock.mockImplementation(async (input, init) => {
     const path = String(input);
@@ -28,7 +30,7 @@ beforeEach(() => {
           id,
           thread_id: `t-${id}`,
           attachments: [],
-          status: "unreviewed",
+          status: statuses[id] ?? "unreviewed",
         })),
       );
     if (path.startsWith("/api/conversations/"))
@@ -109,6 +111,15 @@ describe("the list", () => {
     expect(store.selectedSize()).toBe(2000);
   });
 
+  it("adds nothing to the selection when new emails join the list", async () => {
+    const store = await open();
+    store.selectAll();
+    listed = ["new1", ...listed];
+    await store.relist();
+    expect(store.selected.has("new1")).toBe(false);
+    expect(store.selected.size).toBe(200);
+  });
+
   it("keeps the selection when only the sort order changes", async () => {
     const store = await open();
     store.toggle("e5");
@@ -141,6 +152,24 @@ describe("emails decided on", () => {
     await store.undone(1);
     expect(store.isFolded("e150")).toBe(false);
     expect(store.selectable()).toBe(200);
+  });
+
+  it("leave the selection when they're marked by a button on their row", async () => {
+    const store = await open();
+    store.toggle("e1");
+    store.toggle("e2");
+    await store.mark(["e1"], "keep");
+    expect([...store.selected]).toEqual(["e2"]);
+  });
+
+  it("leave the selection when their row arrives and says so", async () => {
+    const store = await open();
+    store.selectAll(); // before any row has arrived
+    statuses.e150 = "keep";
+    store.show(150, 155);
+    await settled();
+    expect(store.selected.has("e150")).toBe(false);
+    expect(store.selected.size).toBe(199);
   });
 });
 
@@ -248,10 +277,45 @@ describe("open conversations", () => {
     expect(new Set(store.order).size).toBe(store.order!.length);
     expect(store.shift).toEqual({ id: "e3" }); // e1 moved below, and e3 stays where it is
 
-    store.selectAll();
+    store.selectAll(); // only what matches the filters, not "old"
+    expect(store.selected.has("e150")).toBe(true);
+    expect(store.selected.has("old")).toBe(false);
+    expect([store.selectable(), store.selected.size]).toEqual([200, 200]);
+    expect(store.allSelected()).toBe(true);
+
+    await settled();
+    store.toggle("old"); // by its own checkbox
+    expect(store.allSelected()).toBe(false);
     await store.toggleConversation(store.row("e3")!);
     expect(store.order).toEqual(listed);
     expect(store.selected.has("old")).toBe(false);
+  });
+
+  it("never take its kept emails, before or after their rows arrive", async () => {
+    const store = await open();
+    store.show(0, 5);
+    await settled();
+    const kept = Array.from({ length: 60 }, (_, i) => `old${i}`);
+    for (const id of kept) statuses[id] = "keep";
+    conversations["t-e3"] = ["e3", ...kept];
+    await store.toggleConversation(store.row("e3")!);
+
+    const range = () => {
+      store.clearSelection();
+      store.toggle("e2");
+      store.selectTo("e5"); // through the whole conversation
+      return [...store.selected].sort();
+    };
+    const all = () => {
+      store.clearSelection();
+      store.selectAll();
+      return store.selected.size;
+    };
+    expect(range()).toEqual(["e2", "e3", "e4", "e5"]);
+    expect(all()).toBe(200);
+    await settled(); // the rows near the screen arrive, and the rest never do
+    expect(range()).toEqual(["e2", "e3", "e4", "e5"]);
+    expect(all()).toBe(200);
   });
 });
 

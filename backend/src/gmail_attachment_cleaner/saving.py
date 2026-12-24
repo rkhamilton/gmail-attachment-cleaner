@@ -16,6 +16,9 @@ from typing import Literal
 from .files import mark_as_downloaded, safe_name
 from .options import Options
 
+if sys.platform == "darwin":
+    import fcntl
+
 log = logging.getLogger(__name__)
 
 SPARE = 1_000_000_000  # bytes a run leaves free on the disk
@@ -87,7 +90,7 @@ def _write(folder: Path, date: datetime, name: str, data: bytes) -> Path:
         with temporary.open("wb") as file:
             file.write(data)
             file.flush()
-            os.fsync(file.fileno())
+            _flush(file.fileno())
         if temporary.read_bytes() != data:
             raise OSError("a file read back from the disk was different")
         mark_as_downloaded(temporary)
@@ -114,9 +117,22 @@ def _keep_names(folder: Path) -> None:
     with contextlib.suppress(OSError):  # some drives can't either
         descriptor = os.open(folder, os.O_RDONLY)
         try:
-            os.fsync(descriptor)
+            _flush(descriptor)
         finally:
             os.close(descriptor)
+
+
+def _flush(descriptor: int) -> None:
+    """Have the drive itself keep what was written, so that a power cut can't lose it."""
+    if sys.platform == "darwin":
+        # A Mac's fsync only hands the data to the drive, which may still hold it in its own memory.
+        try:
+            fcntl.fcntl(descriptor, fcntl.F_FULLFSYNC)
+            return
+        except OSError as error:
+            if error.errno in (errno.ENOSPC, errno.EDQUOT, errno.EIO):  # it failed, not: it can't
+                raise
+    os.fsync(descriptor)
 
 
 def _claim(folder: Path, name: str) -> Path:

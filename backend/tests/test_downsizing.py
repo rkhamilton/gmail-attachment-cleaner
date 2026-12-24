@@ -584,6 +584,16 @@ def test_the_original_stays_if_the_folder_goes_away(saving_app, folder):
     assert not folder.exists()  # it may be on a drive that isn't connected
 
 
+def test_a_path_too_long_for_the_disk_leaves_the_email_as_it_was(saving_app, monkeypatch):
+    def too_long(folder, name):
+        raise FileNotFoundError(errno.ENOENT, "No such file or directory")  # what Windows says
+
+    monkeypatch.setattr(saving, "_claim", too_long)
+    assert saving_app.clean(A).ended == "folder_gone"
+    assert A in saving_app.mail.outside_trash() and saving_app.copies(A) == []
+    assert saving_app.queue() == [A]
+
+
 def test_a_full_disk_ends_the_run_with_the_rest_queued(saving_app, monkeypatch):
     real, files = saving.save, []
 

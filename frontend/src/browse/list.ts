@@ -35,8 +35,8 @@ export function saveInTurn<T>(save: () => Promise<T>): Promise<T> {
  * selected ever carries over to one that doesn't show it.
  *
  * Emails decided on while choosing stay in their place until then, folded to one line, even if they no
- * longer match the filters. A folded email can't be selected, so nothing done to a selection changes a
- * decision already made.
+ * longer match the filters. Only an email known not to have been decided on can be selected, so nothing
+ * done to a selection changes a decision already made.
  */
 export class EmailListStore {
   readonly view: View;
@@ -58,7 +58,7 @@ export class EmailListStore {
     place >= this.screen.first && place <= this.screen.last;
 
   private index = new Map<string, number>(); // ID to its place in `order`
-  private matching: string[] = []; // the list before conversations are opened in it
+  private matching = new Set<string>(); // the list before conversations are opened in it
   private sizes = new Map<string, number>();
   private rows = new Map<string, Row>();
   private stale = new Set<string>(); // rows to fetch again
@@ -120,9 +120,8 @@ export class EmailListStore {
         ...opened.map(([, { thread }]) => getConversation(thread)),
       ]);
       if (turn !== this.relisted) return;
-      this.matching = list.ids;
+      this.matching = new Set(list.ids);
       list.ids.forEach((id, i) => this.sizes.set(id, list.sizes[i]));
-      const there = new Set(list.ids);
       opened.forEach(([id, conversation], n) => {
         const { ids, sizes } = conversations[n];
         ids.forEach((other, i) => this.sizes.set(other, sizes[i]));
@@ -131,7 +130,7 @@ export class EmailListStore {
           this.open.set(id, { ...conversation, ids });
       });
       for (const id of this.open.keys())
-        if (!there.has(id)) this.open.delete(id);
+        if (!this.matching.has(id)) this.open.delete(id);
       this.loading.clear();
       this.arrange();
       this.refreshRows();
@@ -216,7 +215,7 @@ export class EmailListStore {
     this.inside = new Map();
     for (const [id, { ids }] of this.open)
       for (const other of ids) if (other !== id) this.inside.set(other, id);
-    this.order = this.matching.flatMap((id) => {
+    this.order = [...this.matching].flatMap((id) => {
       if (this.inside.has(id)) return []; // it's under the row its conversation was opened on
       const conversation = this.open.get(id);
       return conversation
@@ -225,8 +224,6 @@ export class EmailListStore {
     });
     this.index = new Map(this.order.map((id, i) => [id, i]));
 
-    for (const id of this.selected)
-      if (!this.index.has(id)) this.selected.delete(id);
     if (this.current && !this.index.has(this.current)) {
       const place = Math.min(
         places.get(this.current) ?? 0,
@@ -253,11 +250,10 @@ export class EmailListStore {
   /** The first row on screen that will still be here next time, for coming back to. */
   place(): string | null {
     if (!this.order || this.screen.first === 0) return null;
-    const matching = new Set(this.matching);
     return (
       this.order
         .slice(this.screen.first)
-        .find((id) => matching.has(id) && !this.marked.has(id)) ?? null
+        .find((id) => this.matching.has(id) && !this.marked.has(id)) ?? null
     );
   }
 
@@ -298,9 +294,17 @@ export class EmailListStore {
 
   /** Decided on since the list was opened, or in an open conversation, so it's shown as one line. */
   isFolded(id: string): boolean {
-    if (this.view !== "review" || this.filters.status === "all") return false;
-    const status = this.statusOf(id);
-    return status !== undefined && status !== this.filters.status;
+    return !this.canSelect(id) && this.statusOf(id) !== undefined;
+  }
+
+  /**
+   * Whether an email may be selected. Where emails are chosen, only one known to have the decision that
+   * the filters ask for: not one of an open conversation before its row says. With "Your decision" set to
+   * All, and on Ready to clean, any email may be.
+   */
+  private canSelect(id: string): boolean {
+    if (this.view !== "review" || this.filters.status === "all") return true;
+    return this.statusOf(id) === this.filters.status;
   }
 
   /** An email's status, as far as it's known here before its row is fetched. */
@@ -308,21 +312,37 @@ export class EmailListStore {
     const row = this.rows.get(id);
     if (row && !this.stale.has(id)) return row.status;
     const status = this.decided.get(id) ?? row?.status;
-    if (status || this.filters.status === "all" || this.inside.has(id))
-      return status;
-    return this.filters.status; // it's listed because it has it
+    if (status || this.filters.status === "all") return status;
+    // One that matches the filters is listed because it has the status they ask for.
+    return this.matching.has(id) ? this.filters.status : undefined;
+  }
+
+  /** What Select all takes: the emails that match the filters, not the rest of open conversations. */
+  private allMatching(): string[] {
+    return [...this.matching].filter((id) => this.canSelect(id));
   }
 
   /** How many emails Select all selects. */
   selectable(): number {
-    let folded = 0;
-    for (const id of new Set([...this.marked, ...this.inside.keys()]))
-      if (this.index.has(id) && this.isFolded(id)) folded += 1;
-    return (this.order?.length ?? 0) - folded;
+    return this.allMatching().length;
+  }
+
+  /** Whether Select all would add nothing: everything it takes is selected, and maybe more. */
+  nothingToAdd(): boolean {
+    return this.allMatching().every((id) => this.selected.has(id));
+  }
+
+  /** Whether the selection is exactly what Select all takes, so it can be called all of them. */
+  allSelected(): boolean {
+    return (
+      this.selected.size > 0 &&
+      this.selected.size === this.selectable() &&
+      this.nothingToAdd()
+    );
   }
 
   toggle(id: string) {
-    if (this.isFolded(id)) return;
+    if (!this.canSelect(id)) return;
     if (!this.selected.delete(id)) this.selected.add(id);
     this.startRange(id);
     this.changed();
@@ -343,12 +363,12 @@ export class EmailListStore {
   }
 
   selectAll() {
-    for (const id of this.order ?? []) this.select(id);
+    for (const id of this.allMatching()) this.selected.add(id);
     this.changed();
   }
 
   private select(id: string) {
-    if (!this.isFolded(id)) this.selected.add(id);
+    if (this.canSelect(id)) this.selected.add(id);
   }
 
   clearSelection() {
@@ -498,8 +518,7 @@ export class EmailListStore {
     );
     if (this.view === "review") {
       // Before it's saved, so that a list asked for meanwhile keeps them.
-      const matching = new Set(this.matching);
-      for (const id of ids) if (matching.has(id)) this.marked.add(id);
+      for (const id of ids) if (this.matching.has(id)) this.marked.add(id);
       if (this.relisting) void this.relist(); // the one on its way doesn't know of them
     }
     const result = await save;
@@ -508,7 +527,10 @@ export class EmailListStore {
     this.folds += 1;
     if (this.view === "queue")
       await this.relist(); // the Queue shows only what is queued
-    else this.refreshRows();
+    else {
+      this.refreshRows();
+      this.changed(); // their rows are out of date now, so what was decided on leaves the selection
+    }
     // An open preview shows its email's status even if the email has left the list.
     if (ids.length === 1 && !this.index.has(ids[0])) await this.fetch(ids);
     return result;
@@ -526,6 +548,9 @@ export class EmailListStore {
   }
 
   private changed() {
+    // Whatever has changed, the selection holds only listed emails that may be selected.
+    for (const id of this.selected)
+      if (!this.index.has(id) || !this.canSelect(id)) this.selected.delete(id);
     this.version += 1;
     for (const listener of this.listeners) listener();
   }

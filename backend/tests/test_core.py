@@ -1,7 +1,9 @@
 import json
 import os
+import sqlite3
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -578,6 +580,35 @@ def test_a_damaged_account_doesnt_stop_the_others_or_the_app(two):
     assert two.core.state().view == "cant_open"
     two.core.switch(ADDRESS)
     two.wait_for_scan()
+
+
+def cut_in_half(database: Path) -> None:
+    database.write_bytes(database.read_bytes()[: database.stat().st_size // 2])
+
+
+def lose_a_page(database: Path) -> None:
+    data = database.read_bytes()
+    database.write_bytes(data[:4096] + bytes(4096) + data[8192:])
+
+
+def update_as_a_newer_version_would(database: Path) -> None:
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("UPDATE alembic_version SET version_num = 'fffffffffff1'")
+
+
+@pytest.mark.parametrize("change", [cut_in_half, lose_a_page, update_as_a_newer_version_would])
+def test_data_that_cant_be_read_is_left_as_it_is(two, change):
+    message_id = two.core.account().index.list(ListRequest()).ids[0]
+    two.core.account().marks.mark([message_id], "keep")
+    two.core.switch(ADDRESS)
+    two.wait_for_scan()
+    database = two.storage.database_file(OTHER)
+    change(database)
+    changed = database.read_bytes()
+
+    two.core.switch(OTHER)
+    assert (two.core.state().view, two.core.state().account) == ("cant_open", OTHER)
+    assert database.read_bytes() == changed
 
 
 def test_damaged_settings_and_sign_ins_only_ask_to_sign_in_again(two):

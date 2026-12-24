@@ -2,6 +2,7 @@
 
 import errno
 import os
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -11,7 +12,11 @@ from gmail_attachment_cleaner import saving
 from gmail_attachment_cleaner.options import Options
 from gmail_attachment_cleaner.saving import DiskProblem, check_room, save
 
+if sys.platform == "darwin":
+    import fcntl
+
 NOON = datetime(2019, 3, 14, 12, tzinfo=UTC)
+on_a_mac = pytest.mark.skipif(sys.platform != "darwin", reason="only a Mac's drives must be told this")
 
 
 @pytest.fixture
@@ -81,11 +86,48 @@ def test_a_disk_that_fills_up_leaves_nothing_behind(options, monkeypatch):
     def full(descriptor):
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr(os, "fsync", full)
+    monkeypatch.setattr(saving, "_flush", full)
     with pytest.raises(DiskProblem) as problem:
         put(options)
     assert problem.value.why == "disk_full"
     assert [p for p in options.save_folder().rglob("*") if p.is_file()] == []
+
+
+def full_flush_that(monkeypatch, action):
+    """Do `action` when the drive is told to keep what it was given."""
+    real = fcntl.fcntl
+
+    def call(descriptor, command, *args):
+        if command == fcntl.F_FULLFSYNC:
+            action()
+        return real(descriptor, command, *args)
+
+    monkeypatch.setattr(fcntl, "fcntl", call)
+
+
+@on_a_mac
+def test_a_saved_file_is_on_the_drive_itself_before_it_gets_its_name(options, monkeypatch):
+    there = []
+    full_flush_that(monkeypatch, lambda: there.append([p.suffix for p in options.save_folder().rglob("*.*")]))
+    put(options)
+    assert there[0] == [".part"]
+
+
+@on_a_mac
+@pytest.mark.parametrize(("error", "saved"), [(errno.ENOTSUP, True), (errno.EIO, False)])
+def test_only_a_drive_that_cant_be_told_so_gets_the_usual_flush(options, monkeypatch, error, saved):
+    def fail():
+        raise OSError(error, os.strerror(error))
+
+    full_flush_that(monkeypatch, fail)
+    real, usual = os.fsync, []
+    monkeypatch.setattr(os, "fsync", lambda descriptor: usual.append(descriptor) or real(descriptor))
+    if saved:
+        assert Path(put(options)).name == "2019-03-14 dog.jpg"
+    else:
+        with pytest.raises(DiskProblem):
+            put(options)
+    assert bool(usual) == saved
 
 
 def test_a_file_that_reads_back_differently_is_not_taken_for_saved(options, monkeypatch):

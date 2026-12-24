@@ -1105,6 +1105,43 @@ describe("conversations", () => {
     // What is hidden is no longer selected.
     expect(screen.getByText("1 email selected")).toBeVisible();
   });
+
+  it("calls a selection all only when it's exactly the emails that match", async () => {
+    server.rows = plainRows(3);
+    server.rows[0].conversation = 1;
+    server.others = [row(9, { thread_id: "t1", conversation: 1 })];
+    await open();
+    await user.click(button("1 more in this conversation"));
+    await screen.findByText("Subject 9");
+
+    await user.click(selectAll());
+    expect(check(9)).not.toBeChecked();
+    expect(screen.getByText("All 3 emails selected")).toBeVisible();
+    await user.click(check(9));
+    expect(screen.getByText("4 emails selected")).toBeVisible();
+
+    await user.click(check(2)); // as many as match, but not the same ones
+    expect(screen.getByText("3 emails selected")).toBeVisible();
+    await user.click(button("Remove files from 3 emails"));
+    expect(
+      await screen.findByText(/^3 emails added to Ready to clean\./),
+    ).toBeVisible();
+    expect(article(2)).toBeVisible(); // the list stays, as not all of it was decided on
+  });
+
+  it("clears from the top checkbox when Select all has nothing to add", async () => {
+    server.rows = plainRows(3);
+    server.rows[0].conversation = 1;
+    server.others = [row(9, { thread_id: "t1", conversation: 1 })];
+    await open();
+    await user.click(button("1 more in this conversation"));
+    await screen.findByText("Subject 9");
+    await user.click(selectAll());
+    await user.click(check(9)); // every match and one more, so the box is only partly ticked
+
+    await user.click(selectAll());
+    expect(screen.queryByRole("region", { name: "Selection" })).toBeNull();
+  });
 });
 
 describe("Ready to clean", () => {
@@ -1656,6 +1693,22 @@ describe("cleaning", () => {
     await goTo(/Ready to clean/);
     await screen.findByText("Subject 1");
   }
+
+  it("counts what was marked elsewhere while it was asking", async () => {
+    await openReady();
+    await user.click(button("Clean 2 emails"));
+    const dialog = await screen.findByRole("alertdialog");
+    server.rows[2].status = "remove"; // in another tab
+    send({});
+    expect(
+      within(dialog).getByRole("heading", {
+        name: "Remove the files from 3 emails?",
+      }),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", { name: "Clean 3 emails" }),
+    ).toBeVisible();
+  });
 
   it("shows what an email will say, and nothing is changed", async () => {
     await openReady();

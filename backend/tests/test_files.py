@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from dataclasses import replace
 
 import pytest
 from PIL import Image
@@ -151,6 +152,13 @@ def test_a_file_that_was_cut_short_is_not_kept(setup):
         setup.files.original(setup.ids["report.pdf"])
     setup.gmail.cut_short = set()
     assert setup.files.original(setup.ids["report.pdf"]).path.read_bytes() == PDF + b".."
+
+
+def test_a_file_is_never_taken_from_another_email_that_has_its_number_now(setup):
+    setup.gmail.messages[1] = replace(setup.gmail.messages[1], id="ff0")  # Gmail renumbered All Mail
+    with pytest.raises(NotFound):
+        setup.files.original(setup.ids["report.pdf"])
+    assert not setup.files.folder.exists()  # nothing was kept
 
 
 def test_a_file_kept_by_an_earlier_version_is_downloaded_again(setup):

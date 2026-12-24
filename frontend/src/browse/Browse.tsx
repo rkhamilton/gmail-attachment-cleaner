@@ -366,7 +366,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
     const all =
       page === "choose" &&
       ids.length > 1 &&
-      ids.length === store.selectable() &&
+      store.allSelected() &&
       status !== "unreviewed" &&
       filters.status !== "all";
     const done = all
