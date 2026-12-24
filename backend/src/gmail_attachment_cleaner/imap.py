@@ -100,20 +100,21 @@ class Outline:
 
 @dataclass(frozen=True)
 class Section:
-    """A part of a message to download: its IMAP part number, and how many bytes, or all of it.
+    """A part of a message to download: its IMAP part number, and how many bytes from where, or all of it.
 
     "HEADER" is the message's own header, and "2.MIME" the header of part 2. "" is the whole message.
     """
 
     part: str
     length: int | None = None
+    start: int = 0  # only with a length
 
     def request(self) -> str:
-        return f"BODY.PEEK[{self.part}]" + (f"<0.{self.length}>" if self.length else "")
+        return f"BODY.PEEK[{self.part}]" + (f"<{self.start}.{self.length}>" if self.length else "")
 
     def answer(self) -> bytes:
         """How Gmail names it in the reply."""
-        return f"BODY[{self.part}]".encode() + (b"<0>" if self.length else b"")
+        return f"BODY[{self.part}]".encode() + (b"<%d>" % self.start if self.length else b"")
 
 
 HEADER = Section("HEADER")

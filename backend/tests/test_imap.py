@@ -254,6 +254,7 @@ def test_an_outline_describes_attachments_as_the_index_does():
             lambda m: m.parts([3], [Section("HEADER"), Section("2", 100)]),
             "UID FETCH 3 (UID BODY.PEEK[]<0.16384> BODY.PEEK[2]<0.100>)",
         ),
+        (lambda m: m.parts([3], [Section("2", 100, 900)]), "UID FETCH 3 (UID BODY.PEEK[2]<900.100>)"),
         (lambda m: m.search("has:attachment"), 'UID SEARCH X-GM-RAW "has:attachment"'),
     ],
 )
@@ -333,6 +334,17 @@ def test_a_search_that_failed_is_not_taken_for_an_empty_mailbox(answer):
         mailbox.search("has:attachment")
     answer = ("OK", [b""])
     assert mailbox.search("has:attachment") == []
+
+
+def test_pieces_of_the_same_file_are_told_apart():
+    class Imap:
+        def uid(self, command, uids, fields):
+            return "OK", [(b"1 (UID 3 BODY[2]<0> {2}", b"ab"), (b" BODY[2]<50> {2}", b"yz"), b")"]
+
+    mailbox = ImapMailbox.__new__(ImapMailbox)
+    mailbox.imap, mailbox.received = Imap(), 0
+    start, end = Section("2", 2), Section("2", 2, 50)
+    assert mailbox.parts([3], [start, end]) == {3: {start: b"ab", end: b"yz"}}
 
 
 def test_an_outline_has_each_parts_exact_size():

@@ -11,7 +11,6 @@ from sqlalchemy import (
     and_,
     case,
     delete,
-    exists,
     false,
     func,
     literal,
@@ -19,7 +18,7 @@ from sqlalchemy import (
     select,
     true,
 )
-from sqlalchemy.orm import Session, aliased, selectinload
+from sqlalchemy.orm import Session, selectinload
 
 from .database import (
     DRAFT,
@@ -38,6 +37,7 @@ from .database import (
 )
 from .marks import QUEUED, Mark, Marks, Reason, Status, frees, is_signed, possible_marks
 from .options import DownsizeSettings
+from .repeats import in_an_earlier_email
 
 type Who = Literal["others", "me"]
 type SizeRange = Literal["over_25", "10_25", "5_10", "1_5", "under_1"]
@@ -231,7 +231,7 @@ class Index:
         if leave_out != "labels" and filters.labels:
             conditions.append(_has(MessageLabel, MessageLabel.label.in_(filters.labels)))
         if filters.repeated:
-            conditions.append(~_has(Attachment, ~_in_an_earlier_email(kept=True)))
+            conditions.append(~_has(Attachment, ~in_an_earlier_email(kept=True)))
         if leave_out != "search":
             conditions += [_search_condition(word) for word in filters.search.split()]
         return conditions
@@ -703,32 +703,9 @@ def _repeats(session: Session, message_ids: Sequence[str]) -> set[int]:
         session.scalars(
             select(Attachment.id)
             .join(Message, Attachment.message_id == Message.id)
-            .where(Message.id.in_(message_ids), _in_an_earlier_email())
+            .where(Message.id.in_(message_ids), in_an_earlier_email())
         )
     )
-
-
-def _in_an_earlier_email(kept: bool = False) -> ColumnElement[bool]:
-    """An earlier email of the conversation has the attachment too, by name and size.
-
-    With `kept`, only one that will still have it: not a draft, and not in Ready to clean. So removing the
-    files of every email this finds never removes the last copy of a file.
-    """
-    earlier, same = aliased(Message), aliased(Attachment)
-    conditions = [
-        earlier.thread_id == Message.thread_id,
-        earlier.date < Message.date,
-        same.message_id == earlier.id,
-        same.name == Attachment.name,
-        same.size == Attachment.size,
-        Attachment.name != "",
-    ]
-    if kept:
-        conditions += [
-            earlier.id.not_in(select(Decision.message_id).where(Decision.status.in_(QUEUED))),
-            earlier.id.not_in(select(MessageLabel.message_id).where(MessageLabel.label == DRAFT)),
-        ]
-    return exists().where(*conditions).correlate(Message, Attachment)
 
 
 def _count(value: str, label: str, found: dict[str, tuple[int, int]]) -> Count:

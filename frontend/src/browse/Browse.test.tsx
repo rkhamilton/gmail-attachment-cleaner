@@ -552,7 +552,14 @@ describe("filters", () => {
     await open();
     await user.click(await facet(/^Repeated files/));
     await waitFor(() => expect(server.lastFilters().repeated).toBe(true));
-    expect(screen.getByText(/you can safely remove all/)).toBeVisible();
+    expect(screen.getByText(/the app checks that the earlier/)).toBeVisible();
+    await user.click(article(1));
+    await user.keyboard("rr"); // the first shows which row it would act on
+    await waitFor(() =>
+      expect(server.marks()).toEqual([
+        { ids: ["m1"], status: "remove", repeated: true },
+      ]),
+    );
     await user.click(
       screen.getByRole("button", { name: "Remove filter: Repeated files" }),
     );

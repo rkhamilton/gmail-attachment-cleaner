@@ -32,6 +32,7 @@ from .options import DownsizeSettings, Options
 from .plan import Work
 from .reader import OpenFailed, Paused, ReaderClosed
 from .rebuild import Built
+from .repeats import Repeats
 from .saving import DiskProblem
 from .scan import Cancelled
 
@@ -66,6 +67,7 @@ class Cleaner:
         self.copies = copies
         self.cleanings = cleanings
         self.wait = wait
+        self.repeats = Repeats(copies.engine, copies.reader, self._look)
         self._seen: dict[str, tuple[float, Info]] = {}  # what Gmail said lately, and when
         self._set_aside: tuple[float, set[str]] = (0.0, set())  # snoozed or muted conversations, and when
 
@@ -94,6 +96,8 @@ class Cleaner:
                 return
             if self._is_set_aside(info.thread_id):
                 raise Failure("snoozed")
+            if not self.repeats.still_kept(work.id):
+                raise Failure("last_copy")
             built = self._prepare(row, job, info, upcoming)
             # Pictures may come out bigger than expected. What was downloaded is kept for the next day.
             self.gmail.check_allowance(as_sent(len(built.raw)), len(built.raw) + ABOUT_A_COPY)
@@ -278,6 +282,9 @@ class Cleaner:
     def _trash_original(self, row: Cleaned) -> None:
         if self._is_set_aside(row.thread_id):  # while the app was closed, or just now
             self.cleanings.advance(row, "rejected", reason="snoozed")
+            return
+        if not self.repeats.still_kept(row.message_id):  # the same
+            self.cleanings.advance(row, "rejected", reason="last_copy")
             return
         if row.saved and not all(saving.is_there(Path(p), size) for _, p, size in json.loads(row.saved)):
             try:

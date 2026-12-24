@@ -86,9 +86,10 @@ export function FilterPanels({
           />
           {filters.repeated && (
             <p className="panel-hint">
-              Every file in these emails is a duplicate of one in an earlier
-              email in the same conversation. The earliest copy is not listed
-              here, so you can safely remove all shown files.
+              Every file in these emails has the same name and size as one in an
+              earlier email in the same conversation, which is not listed here.
+              Before removing the files, the app checks that the earlier email
+              still has them.
             </p>
           )}
         </section>

@@ -21,6 +21,7 @@ from sqlalchemy import (
     case,
     create_engine,
     event,
+    false,
     func,
     or_,
     select,
@@ -240,6 +241,8 @@ class Decision(Base):
     marked_at: Mapped[datetime]
     reason: Mapped[str | None]  # why it failed: see marks.Reason
     settings: Mapped[str | None]  # JSON: for "downsize", its options.DownsizeSettings
+    # For "remove": chosen from Repeated files, so only while an earlier email has the same files.
+    repeated: Mapped[bool] = mapped_column(default=False, server_default=false())
 
 
 class Run(Base):

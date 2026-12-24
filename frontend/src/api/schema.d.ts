@@ -1006,6 +1006,11 @@ export interface components {
       ids: string[];
       status: components["schemas"]["Choice"];
       downsize?: components["schemas"]["DownsizeSettings"] | null;
+      /**
+       * Repeated
+       * @default false
+       */
+      repeated: boolean;
     };
     /** NewOptions */
     NewOptions: {
@@ -1209,6 +1214,7 @@ export interface components {
       | "snoozed"
       | "nothing"
       | "only_text"
+      | "last_copy"
       | "changed"
       | "date"
       | "unreadable"

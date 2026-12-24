@@ -27,6 +27,8 @@ export const PROBLEMS: Record<Reason, string> = {
   nothing: "This email has no attachments to remove.",
   only_text:
     "Some or all of this email's message may be in an attached file. Removing the file could lose what the person wrote.",
+  last_copy:
+    "You chose this email from Repeated files, but the app couldn't confirm that an earlier email still has the same files. To remove them anyway, turn off the Repeated files filter and choose Remove files again.",
   changed: "This email has changed in Gmail since the app last checked it.",
   date: "This email's date doesn't match the date Gmail received it, so the cleaned copy would appear in the wrong place.",
   unreadable: "Gmail didn't return all of this email.",

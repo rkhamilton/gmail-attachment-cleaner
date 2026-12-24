@@ -167,6 +167,7 @@ class NewMark(BaseModel):
     ids: list[str]
     status: Choice
     downsize: DownsizeSettings | None = None  # for Downsize; the latest ones if left out
+    repeated: bool = False  # for Remove files: chosen from Repeated files
 
 
 class ToDownsize(BaseModel):
@@ -395,7 +396,7 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
 
     @app.post("/api/marks")
     def mark(account: Open, mark: NewMark) -> Marked:
-        return account.marks.mark(mark.ids, mark.status, mark.downsize)
+        return account.marks.mark(mark.ids, mark.status, mark.downsize, mark.repeated)
 
     @app.post("/api/marks/estimate")
     def estimate(account: Open, wanted: ToDownsize) -> Estimate:

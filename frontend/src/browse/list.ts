@@ -491,7 +491,11 @@ export class EmailListStore {
       const had = this.statusOf(id);
       if (had) before.set(id, had);
     }
-    const save = saveInTurn(() => markEmails(ids, status, downsize));
+    const repeated =
+      this.view === "review" && status === "remove" && this.filters.repeated;
+    const save = saveInTurn(() =>
+      markEmails(ids, status, downsize, repeated || undefined),
+    );
     if (this.view === "review") {
       // Before it's saved, so that a list asked for meanwhile keeps them.
       const matching = new Set(this.matching);

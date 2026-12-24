@@ -165,8 +165,9 @@ def _change(session: Session, row: Cleaned, **changes) -> None:
 
 
 def _decision(message_id: str, status: Literal["keep", "failed"], reason: Reason | None = None) -> Decision:
+    now = datetime.now(UTC)
     return Decision(
-        message_id=message_id, status=status, marked_at=datetime.now(UTC), reason=reason, settings=None
+        message_id=message_id, status=status, marked_at=now, reason=reason, settings=None, repeated=False
     )
 
 

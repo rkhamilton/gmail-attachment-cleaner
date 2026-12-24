@@ -30,6 +30,7 @@ type Reason = Literal[
     "snoozed",  # or muted, which no app can do to the copy
     "nothing",  # no attachments to remove
     "only_text",  # some or all of the message itself may be in a file: see safety.py
+    "last_copy",  # chosen from Repeated files, but no earlier email surely has the same files: see repeats.py
     "changed",  # Gmail describes it differently from the index
     "date",  # its Date header isn't when Gmail says it arrived, so a copy would move
     "unreadable",  # Gmail didn't return all of it
@@ -93,6 +94,7 @@ class _Decided(NamedTuple):
     marked_at: datetime
     reason: str | None  # why it failed
     settings: str | None
+    repeated: bool
 
 
 @dataclass(frozen=True)
@@ -257,18 +259,31 @@ class Marks:
             days=plan.days(work),
         )
 
-    def mark(self, ids: list[str], status: Choice, settings: DownsizeSettings | None = None) -> Marked:
-        """Decide on emails. `settings` are for Downsize: without them, it uses the latest ones again."""
+    def mark(
+        self,
+        ids: list[str],
+        status: Choice,
+        settings: DownsizeSettings | None = None,
+        repeated: bool = False,
+    ) -> Marked:
+        """Decide on emails. `settings` are for Downsize: without them, it uses the latest ones again.
+
+        `repeated` if they were chosen from Repeated files. Their files are then removed only if an earlier
+        email still has the same ones when they are cleaned.
+        """
         if status == "downsize" and settings:
             self.last_downsize.set(settings)
         chosen = self.last_downsize.get().model_dump_json() if status == "downsize" else None
         with self._lock, Session(self.engine) as session:
             emails = self._sort(session, ids, status)
             before = {
-                d.message_id: _Decided(d.status, d.marked_at, d.reason, d.settings)
+                d.message_id: _Decided(d.status, d.marked_at, d.reason, d.settings, d.repeated)
                 for d in session.scalars(select(Decision).where(among(Decision.message_id, emails.can)))
             }
-            decision = None if status == "unreviewed" else _Decided(status, datetime.now(UTC), None, chosen)
+            decision = None
+            if status != "unreviewed":
+                repeated = repeated and status == "remove"
+                decision = _Decided(status, datetime.now(UTC), None, chosen, repeated)
             # Only what changes, so that pressing a mark twice leaves the first one undoable.
             changes = {i for i in emails.can if not _same(before.get(i), decision)}
             undo = None
@@ -304,7 +319,9 @@ class Marks:
 
 def _same(a: _Decided | None, b: _Decided | None) -> bool:
     """Whether two decisions are to do the same, whenever they were made."""
-    return a == b if a is None or b is None else (a.status, a.settings) == (b.status, b.settings)
+    if a is None or b is None:
+        return a == b
+    return (a.status, a.settings, a.repeated) == (b.status, b.settings, b.repeated)
 
 
 def _record(session: Session, decisions: dict[str, _Decided | None]) -> None:

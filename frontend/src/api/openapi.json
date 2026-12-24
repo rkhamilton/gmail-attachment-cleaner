@@ -2258,6 +2258,11 @@
                 "type": "null"
               }
             ]
+          },
+          "repeated": {
+            "type": "boolean",
+            "title": "Repeated",
+            "default": false
           }
         },
         "type": "object",
@@ -2700,6 +2705,7 @@
           "snoozed",
           "nothing",
           "only_text",
+          "last_copy",
           "changed",
           "date",
           "unreadable",

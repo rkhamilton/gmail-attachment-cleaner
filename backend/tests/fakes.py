@@ -318,9 +318,9 @@ class FakeMailbox:
         for uid in uids:
             stored = {**self.gmail.headers(uid), **self.gmail.contents.get(uid, {})}
             answer = {
-                section: self.gmail._cut(section.part, stored[section.part])[: section.length]
-                for section in sections
-                if section.part in stored
+                s: self.gmail._cut(s.part, stored[s.part])[s.start :][: s.length]
+                for s in sections
+                if s.part in stored
             }
             if uid in self.gmail.messages:
                 found[uid] = answer
