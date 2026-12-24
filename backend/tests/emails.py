@@ -3,7 +3,7 @@
 from email import message_from_bytes
 
 from gmail_attachment_cleaner.email_parts import Email
-from gmail_attachment_cleaner.imap import Attachment, Outline, Section, TextPart
+from gmail_attachment_cleaner.imap import HEADER, START, Attachment, Outline, Section, TextPart
 
 
 def crlf(text: str) -> bytes:
@@ -80,8 +80,8 @@ def whole(raw: bytes) -> Email:
 def as_imap(raw: bytes) -> Email:
     """What Gmail would say about this email over IMAP. Attachments' contents are left out of the parts."""
     header, _, body = raw.partition(b"\r\n\r\n")
-    outline = Outline("10", [], [], {}, {}, {})
-    parts = {Section("HEADER"): header + b"\r\n\r\n"}
+    outline = Outline("10", [], [], {}, {}, {}, {})
+    parts = {HEADER: header + b"\r\n\r\n", START: raw[: START.length]}
 
     def look(header: bytes, body: bytes, number: str) -> None:
         about = message_from_bytes(header + b"\r\n\r\n")
@@ -90,7 +90,8 @@ def as_imap(raw: bytes) -> Email:
             parts[Section(f"{number}.MIME")] = header + b"\r\n\r\n" if header else b"\r\n"
         if about.get_content_maintype() == "multipart":
             outline.groups[number] = about.get_content_subtype()
-            edge = b"\r\n--" + about.get_boundary().encode()
+            outline.boundaries[number] = about.get_boundary().encode()
+            edge = b"\r\n--" + outline.boundaries[number]
             pieces = (b"\r\n" + body).split(edge)[1:]
             for n, piece in enumerate(pieces, 1):
                 if piece.startswith(b"--"):
@@ -119,4 +120,4 @@ def as_imap(raw: bytes) -> Email:
             outline.attachments.append(Attachment(part, name, kind, len(body) * 3 // 4, False, encoding))
 
     look(header, body, "")
-    return Email(outline, parts)
+    return Email(outline, parts, len(raw))

@@ -8,6 +8,7 @@ from gmail_attachment_cleaner.google import Intercepted
 from gmail_attachment_cleaner.imap import (
     HEADER,
     LABELS,
+    START,
     ImapMailbox,
     Section,
     _Imap,
@@ -210,6 +211,7 @@ def test_an_outline_names_the_groups_and_the_pictures_in_the_text():
     assert [t.part for t in outline.text_parts] == ["1.1", "1.2.1"]
     assert [a.part for a in outline.attachments] == ["1.2.2", "2"]
     assert outline.content_ids == {"1.2.2": "logo@x"}
+    assert outline.boundaries == {"": b"B", "1": b"a", "1.2": b"r"}
 
 
 EMPTY_GROUP = b'("ALTERNATIVE" ("BOUNDARY" "e") NIL NIL)'
@@ -223,11 +225,37 @@ def test_an_empty_group_of_parts_is_skipped_but_still_counted():
     assert attachments(EMPTY_GROUP) == []
 
 
+def test_a_part_after_its_groups_type_is_never_left_out_unnoticed():
+    structure = b"(" + PHOTO + b' "MIXED" ' + TEXT + b' ("BOUNDARY" "B") NIL NIL)'
+    for read in (parse_details, lambda answer: parse_outline(_values(answer))):
+        with pytest.raises(ValueError, match="follows"):
+            read(response(structure))
+
+
+def test_other_details_after_a_groups_type_are_not_taken_for_parts():
+    details = b' "MIXED" ("A" "1" "B" "2" "C" "3" "BOUNDARY" "x") ("INLINE" ("A" "1")) ("en" "de") NIL)'
+    outline = parse_outline(_values(response(b"(" + TEXT + PHOTO + details)))
+    assert ([a.part for a in outline.attachments], outline.boundaries) == (["2"], {"": b"x"})
+
+
 def test_an_email_that_cant_be_read_doesnt_hide_the_others_or_reach_the_log(caplog):
     odd = response(b'("IMAGE" ' + b'"private.jpg")')
     found = readable_details([odd, response(PHOTO)])
     assert [a.name for d in found for a in d.attachments] == ["a (1).jpg"]
     assert "Left out an email" in caplog.text
+    assert "private" not in caplog.text
+
+
+def test_an_outline_that_cant_be_read_doesnt_hide_the_others_or_reach_the_log(caplog):
+    class Imap:
+        def uid(self, *command):
+            odd = response(b"(" + TEXT + b' "MIXED" ' + PHOTO.replace(b"a (1)", b"private") + b" NIL)")
+            return "OK", [odd, response(PHOTO).replace(b"UID 7", b"UID 8")]
+
+    mailbox = ImapMailbox.__new__(ImapMailbox)
+    mailbox.imap, mailbox.received = Imap(), 0
+    assert list(mailbox.outlines([7, 8])) == [8]
+    assert "Couldn't read how an email is built" in caplog.text
     assert "private" not in caplog.text
 
 
@@ -319,7 +347,8 @@ def test_a_header_is_read_from_the_start_of_the_email(raw, header, asked):
 
     mailbox = ImapMailbox.__new__(ImapMailbox)
     mailbox.imap, mailbox.received = Imap(), 0
-    assert mailbox.parts([3], [HEADER]) == {3: {} if header is None else {HEADER: header}}
+    found = {} if header is None else {HEADER: header, START: raw[: asked[-1]]}
+    assert mailbox.parts([3], [HEADER]) == {3: found}
     assert lengths == asked
 
 

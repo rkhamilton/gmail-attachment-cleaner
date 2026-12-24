@@ -145,9 +145,17 @@ def test_an_email_made_smaller_and_cleaned_again_was_decided_on_once(marks, engi
     assert review(engine).reviewed == 1
 
 
-def test_signed_emails_cannot_be_cleaned(engine, index):
-    signature = ("smime.p7s", "application/pkcs7-signature", 5000)
-    add_messages(engine, [message(6, files=[photo(), signature])])
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("signature", "application/pkcs7-signature"),
+        ("smime.p7m", "application/octet-stream"),
+        ("SMIME.P7S", "application/octet-stream"),
+        ("encrypted.asc", "application/octet-stream"),
+    ],
+)
+def test_signed_emails_cannot_be_cleaned(engine, index, name, kind):
+    add_messages(engine, [message(6, files=[photo(), (name, kind, 5000)])])
     [row] = index.rows(["60"])
     assert (row.marks, row.cannot) == (["keep"], "signed")
     marked = Marks(engine).mark(["60"], "remove")

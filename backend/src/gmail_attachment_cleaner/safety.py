@@ -12,7 +12,7 @@ from collections.abc import Callable
 from typing import Literal
 
 from .content import message_text
-from .email_parts import Email, line_name, lines, parsed, sections
+from .email_parts import Email, boundary, is_encoded, kept, line_name, lines, parsed, sections
 from .imap import Section
 
 # Attachments that show a message is signed or encrypted. Any change would break that.
@@ -21,9 +21,14 @@ SIGNATURES = {
     *("application/pkcs7-mime", "application/x-pkcs7-mime"),
     *("application/pgp-signature", "application/pgp-encrypted"),
 }
-# The headers that say what a part contains. Only these may be different in a copy.
-CONTENT_HEADERS = {b"content-type", b"content-transfer-encoding", b"content-disposition", b"content-id"}
-_ENCODED_WORD = re.compile(rb"=\?[^?\s]+\?[bq]\?[^?]*\?=", re.I)
+SIGNATURE_NAMES = (".p7m", ".p7s", "encrypted.asc")  # how the names of such files end, whatever their type
+UNEXPLAINED = 100  # bytes that may be in none of an email's parts, such as a line that a program added
+# What mail programs write a message in. A PDF beside the versions of a message is an ordinary file, as in
+# many automatic invoices.
+_VERSIONS = {
+    *("text/plain", "text/html", "text/enriched", "text/richtext"),
+    *("text/rtf", "application/rtf"),
+}
 _NAMED_BY_EXCHANGE = re.compile(r"ATT\d{5,}\.+(txt|html?)", re.I)
 
 type Reason = Literal["signed", "nothing", "only_text", "unreadable", "damaged"]
@@ -59,16 +64,28 @@ def _has_no_files(email: Email) -> bool:
     return not email.outline.attachments
 
 
+def is_signature(content_type: str, name: str) -> bool:
+    """Whether a file shows that its email is signed or encrypted. marks.py has the same in SQL."""
+    return content_type in SIGNATURES or name.lower().endswith(SIGNATURE_NAMES)
+
+
 def _is_signed(email: Email) -> bool:
     groups = email.outline.groups.values()
     return bool({"signed", "encrypted"} & set(groups)) or any(
-        a.content_type in SIGNATURES for a in email.outline.attachments
+        is_signature(a.content_type, a.name) for a in email.outline.attachments
     )
 
 
 def _has_half_a_line_ending(email: Email) -> bool:
     """Programs disagree about where such a line of a header ends, so the copy could lose it."""
     return any(re.search(rb"\r(?!\n)", header) for header in email.headers())
+
+
+def _has_two_types(email: Email) -> bool:
+    """Programs disagree about which of two Content-Type lines counts."""
+    return any(
+        [line_name(line) for line in lines(header)].count(b"content-type") > 1 for header in email.headers()
+    )
 
 
 def _has_other_text_than_gmail_says(email: Email) -> bool:
@@ -92,14 +109,14 @@ def _has_a_header_that_gmail_changed(email: Email) -> bool:
     The email's own header is read in a way that avoids this: see ImapMailbox.parts. That way isn't possible
     for a part, which may come after a large file.
     """
-    headers = [email.parts[s] for s in sections(email.outline) if s.part.endswith(".MIME")]
-    return any("\ufffd".encode() in header or _is_encoded(header) for header in headers)
+    headers = [email.parts[s] for s in kept(email.outline) if s.part.endswith(".MIME")]
+    return any("\ufffd".encode() in header or any(map(is_encoded, lines(header))) for header in headers)
 
 
-def _is_encoded(header: bytes) -> bool:
-    """Whether a line that says what a part contains is nothing but encoded words."""
-    about = [line.partition(b":")[2] for line in lines(header) if line_name(line) in CONTENT_HEADERS]
-    return any(value.strip() and not _ENCODED_WORD.sub(b"", value).strip() for value in about)
+def _has_another_divider_than_gmail_says(email: Email) -> bool:
+    """Or one that the app can't read."""
+    ours = {group: boundary(email.header(group)) for group in email.outline.groups}
+    return None in ours.values() or ours != {**ours, **email.outline.boundaries}
 
 
 def _would_lose_its_only_text(email: Email) -> bool:
@@ -124,6 +141,38 @@ def _has_text_made_into_a_file(email: Email) -> bool:
     )
 
 
+def _has_a_file_that_may_hold_the_message(email: Email) -> bool:
+    """Outlook's winmail.dat, or one piece of an email that was sent in several."""
+    return any(
+        a.content_type in ("application/ms-tnef", "message/partial") or a.name.lower() == "winmail.dat"
+        for a in email.outline.attachments
+    )
+
+
+def _has_a_version_of_the_message_as_a_file(email: Email) -> bool:
+    """Every part of an "alternative" group says the same, and a program shows one of them."""
+    return any(
+        email.outline.groups.get(a.part.rpartition(".")[0]) == "alternative" and a.content_type in _VERSIONS
+        for a in email.outline.attachments
+    )
+
+
+def _has_a_file_that_calls_itself_text(email: Email) -> bool:
+    """Its own header says that it is text, or a group of parts, though Gmail says otherwise."""
+    for a in email.outline.attachments:
+        header = parsed(email.parts.get(Section(f"{a.part}.MIME"), email.header()))
+        # Only if it says so itself. An email in a digest has no such line, and Python calls that text.
+        kind = str(header.get("Content-Type", "")).partition("/")[0].strip().lower()
+        if kind in ("text", "multipart") and not a.content_type.startswith("text/"):
+            return True
+    return False
+
+
+def _has_more_in_it_than_gmail_says(email: Email) -> bool:
+    """Gmail may have left out a part, and then the copy would lack it without anyone noticing."""
+    return email.size is not None and email.unexplained() > UNEXPLAINED
+
+
 def _is_not_as_gmail_describes(email: Email) -> bool:
     """Or it isn't in several parts, so there is nowhere for the note."""
     return "" not in email.outline.groups or not email.agrees()
@@ -134,13 +183,23 @@ _ALWAYS: tuple[Rule, ...] = (
     (_has_no_files, "nothing"),
     (_is_signed, "signed"),
     (_has_half_a_line_ending, "damaged"),
+    (_has_two_types, "damaged"),
     (_has_other_text_than_gmail_says, "unreadable"),
 )
 REMOVING: tuple[Rule, ...] = (
     *_ALWAYS,
     (_lacks_a_part, "unreadable"),
     (_has_a_header_that_gmail_changed, "damaged"),
+    (_has_another_divider_than_gmail_says, "damaged"),
     (_would_lose_its_only_text, "only_text"),
     (_has_text_made_into_a_file, "only_text"),
+    (_has_a_file_that_may_hold_the_message, "only_text"),
+    (_has_a_version_of_the_message_as_a_file, "only_text"),
+    (_has_a_file_that_calls_itself_text, "damaged"),
+    (_has_more_in_it_than_gmail_says, "damaged"),
 )
-DOWNSIZING: tuple[Rule, ...] = (*_ALWAYS, (_is_not_as_gmail_describes, "unreadable"))
+DOWNSIZING: tuple[Rule, ...] = (
+    *_ALWAYS,
+    (_is_not_as_gmail_describes, "unreadable"),
+    (_has_another_divider_than_gmail_says, "damaged"),
+)

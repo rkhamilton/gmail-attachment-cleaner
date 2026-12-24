@@ -51,6 +51,37 @@ def test_text_that_says_something_else_is_noticed(words):
     assert lost(email, replace(built, raw=wrong)) == "text"
 
 
+@pytest.mark.parametrize("gone", [b"; format=flowed", b"X-Odd: 1\r\n"])
+def test_a_line_or_detail_missing_from_the_header_of_the_text_is_noticed(gone):
+    text = b"Content-Type: text/plain; format=flowed; charset=iso-8859-1\r\nX-Odd: 1"
+    email = as_imap(MIXED.replace(b"Content-Type: text/plain; charset=iso-8859-1", text))
+    built = without_attachments(email, "abc")
+    assert lost(email, built) is None
+    assert lost(email, changed(built, gone, b"")) == "text"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (b"Content-ID: <dog@x>\r\n", b""),
+        (b'; x-unix-mode="0644"', b""),
+        (b"Content-Disposition: inline", b"Content-Disposition: attachment"),
+    ],
+)
+def test_a_line_or_detail_missing_from_the_header_of_a_smaller_photo_is_noticed(old, new):
+    photo = """Content-Type: image/heic; name="dog.heic"; x-unix-mode=0644
+Content-ID: <dog@x>
+Content-Disposition: inline; filename="dog.heic"
+Content-Transfer-Encoding: base64
+
+QUJDRA==
+"""
+    email = whole(MIXED.replace(crlf(PDF), crlf(photo)))
+    built = with_smaller(email, {"2": Smaller(b"a smaller dog", 9000)}, "abc")
+    assert lost(email, built) is None
+    assert lost(email, changed(built, old, new)) == "file"
+
+
 def test_missing_words_in_html_are_noticed():
     email = as_imap(INLINE)
     built = without_attachments(email, "abc")

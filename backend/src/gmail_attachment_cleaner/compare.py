@@ -15,6 +15,13 @@ from .imap import HEADER, Section
 from .rebuild import Built
 
 _CONTENT = {"content-type", "content-transfer-encoding", "content-disposition", "content-id", "mime-version"}
+# In the header of a part that the app changed, the lines about how it is stored. The first two also say
+# what it is, so they are compared by parameter instead.
+_STORED = {
+    *("content-type", "content-disposition"),
+    *("content-transfer-encoding", "content-md5", "content-length", "mime-version"),
+}
+_OF_THE_FILE = {"name", "filename", "size"}  # the parameters that change with a file
 _HTML_NOTE = rb'<div style="margin-top:16px;color:#555">\[[^<]*(?:<br>[^<]*)*\]</div>'
 
 
@@ -46,9 +53,34 @@ def lost(email: Email, built: Built) -> str | None:
             before = decode_exactly(before, texts[old].encoding)
             if before is None or after is None or not _same_text(before, about, after, now, built):
                 return "text"
-        elif after is None or len(after) != smaller.get(old):
+            if _says(about, {"charset"}) != _says(now, {"charset"}):
+                return "text"
+        elif (
+            after is None
+            or len(after) != smaller.get(old)
+            or _says(about, _OF_THE_FILE) != _says(now, _OF_THE_FILE)
+        ):
             return "file"
     return None
+
+
+def _says(header: bytes, changing: set[str]) -> list[tuple]:
+    """What a part's header says, apart from how the part is stored, and the parameters that may change."""
+    message = message_from_bytes(header)
+    if "Content-Type" not in message:
+        message["Content-Type"] = "text/plain"  # which is what that means
+    found = [
+        (name.lower(), " ".join(str(value).split()))
+        for name, value in message.items()
+        if name.lower() not in _STORED
+    ]
+    for line in ("content-type", "content-disposition"):
+        for name, value in message.get_params([], header=line):
+            if (name := name.lower()) not in changing:
+                # A photo that was HEIC is a JPEG after it was made smaller.
+                name = "image/jpeg" if name in ("image/heic", "image/heif") else name
+                found.append((line, name, value))
+    return sorted(found, key=repr)
 
 
 def _same_text(before: bytes, about: bytes, after: bytes, now: bytes, built: Built) -> bool:

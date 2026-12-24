@@ -10,13 +10,13 @@ from datetime import UTC, datetime
 from typing import Literal, NamedTuple
 
 from pydantic import BaseModel
-from sqlalchemy import Engine, delete, func, insert, select
+from sqlalchemy import ColumnElement, Engine, delete, func, insert, or_, select
 from sqlalchemy.orm import Session
 
 from . import plan
 from .database import DRAFT, Attachment, Cleaned, Decision, Message, MessageLabel, among
 from .options import DownsizeSettings, Options, last_downsize, saved_options
-from .safety import SIGNATURES
+from .safety import SIGNATURE_NAMES, SIGNATURES, is_signature
 
 type Mark = Literal["keep", "remove", "downsize"]
 type Choice = Literal["unreviewed", "keep", "remove", "downsize"]  # what a person can mark an email
@@ -122,7 +122,13 @@ def possible_marks(draft: bool, attachments: list[Attachment]) -> list[Mark]:
 
 
 def is_signed(attachments: list[Attachment]) -> bool:
-    return any(a.content_type in SIGNATURES for a in attachments)
+    return any(is_signature(a.content_type, a.name) for a in attachments)
+
+
+def _signature() -> ColumnElement[bool]:
+    """The same as safety.is_signature, in SQL."""
+    names = (func.lower(Attachment.name).endswith(name) for name in SIGNATURE_NAMES)
+    return or_(Attachment.content_type.in_(SIGNATURES), *names)
 
 
 def frees(status: Status, attachments: list[Attachment], settings: DownsizeSettings | None) -> int | None:
@@ -219,7 +225,7 @@ class Marks:
                 session.scalars(select(MessageLabel.message_id).where(MessageLabel.label == DRAFT))
             )
             signed = (emails - drafts) & set(
-                session.scalars(select(Attachment.message_id).where(Attachment.content_type.in_(SIGNATURES)))
+                session.scalars(select(Attachment.message_id).where(_signature()))
             )
         if status == "downsize":
             nothing = (emails - drafts - signed) - set(

@@ -15,10 +15,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from .content import encoding_name, message_text
-from .email_parts import MARKER, PARSE, Email, boundary, line_name, lines, parsed
+from .email_parts import CONTENT_HEADERS, MARKER, PARSE, Email, boundary, line_name, lines, parsed
 from .files import unnamed
 from .imap import Section, TextPart
-from .safety import CONTENT_HEADERS, CannotRebuild, check_downsizing, check_removing
+from .safety import CannotRebuild, check_downsizing, check_removing
 
 _PLAIN = b'Content-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: base64\r\n'
 
@@ -118,20 +118,15 @@ class _Builder:
 
     # The message's parts
 
-    def _children(self, group: str) -> list[str]:
-        parts = [*(g for g in self.outline.groups if g), *self.texts, *self.files]
-        inside = [part for part in parts if part.rpartition(".")[0] == group]
-        return sorted(inside, key=lambda part: int(part.rpartition(".")[2]))
-
     def _group(self, group: str) -> bytes | None:
         """A group's body with only the parts kept, or None if nothing in it is."""
         pieces = []
-        for part in self._children(group):
+        for part in self.outline.children(group):
             if part in self.texts:
                 pieces.append(self._text(self.texts[part]))
             elif part in self.files:
                 pieces.append(self._file(part))
-            elif (body := self._group(part)) is not None:
+            elif part in self.outline.groups and (body := self._group(part)) is not None:
                 pieces.append(_part(self.email.header(part), body))
         if not pieces:
             return None
@@ -139,10 +134,7 @@ class _Builder:
             if self.outline.groups[""] != "mixed":
                 raise CannotRebuild("damaged")  # a part of its own could hide the others
             pieces.append(_PLAIN + b"\r\n" + _base64(self._plain_note().encode()))
-        separator = boundary(self.email.header(group))
-        if not separator:
-            raise CannotRebuild("unreadable")
-        edge = b"--" + separator
+        edge = b"--" + boundary(self.email.header(group))
         return b"".join(edge + b"\r\n" + piece + b"\r\n" for piece in pieces) + edge + b"--\r\n"
 
     def _text(self, text: TextPart) -> bytes:

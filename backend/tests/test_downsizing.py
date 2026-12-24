@@ -406,7 +406,7 @@ def test_removed_files_are_saved(saving_app, folder):
 def test_a_forwarded_email_is_saved_whole_with_the_files_inside_it(start_app, folder):
     inner = b'Subject: Inner\r\nContent-Type: multipart/mixed; boundary="C"\r\n\r\n--C\r\n\r\nHi\r\n--C\r\n'
     inner += b"Content-Type: application/pdf\r\n\r\n" + PDF + b"\r\n--C--"
-    email = message(1, size=SIZE, files=[("", "message/rfc822", len(inner))])
+    email = message(1, size=0, files=[("", "message/rfc822", len(inner))])  # no larger than its parts
     email.attachments[0] = replace(email.attachments[0], encoding="7bit")
     app = start_app([email], {1: {"2": inner}})
     app.marks.options.set(Options(save=True, folder=str(folder)))

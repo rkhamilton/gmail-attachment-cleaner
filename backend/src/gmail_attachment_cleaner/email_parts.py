@@ -4,15 +4,17 @@ Works on bytes and never touches Gmail. Whether an email may be changed is up to
 copy is up to rebuild.py.
 """
 
+import quopri
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
-from email import message_from_bytes, policy
+from email import policy
 from email.message import Message
+from email.parser import BytesHeaderParser
 from typing import Self
 
-from .content import decode_exactly, encoding_name
-from .imap import HEADER, Outline, Section, header_end, is_whole
+from .content import decode, decode_exactly, encoding_name
+from .imap import HEADER, START, Outline, Section, header_end, is_whole
 
 MARKER = "X-Gmail-Attachment-Cleaner"  # a header on every copy, so the app can recognize its own
 
@@ -20,11 +22,22 @@ MARKER = "X-Gmail-Attachment-Cleaner"  # a header on every copy, so the app can 
 # the line breaks and encoding of the others.
 PARSE = policy.compat32.clone(linesep="\r\n", max_line_length=None, mangle_from_=False)
 
+# The headers that say what a part contains. Only these may be different in a copy.
+CONTENT_HEADERS = {b"content-type", b"content-transfer-encoding", b"content-disposition", b"content-id"}
+_ENCODED_WORD = re.compile(rb"=\?[^?\s]+\?([bq])\?([^?]*)\?=", re.I)
+
 type Parts = dict[Section, bytes]
 
 
 def sections(outline: Outline) -> list[Section]:
-    """What has to be read from Gmail to build a copy without the files: never an attachment."""
+    """What has to be read from Gmail to build a copy without the files, and to check that nothing else is
+    missing from it: never an attachment, only its header."""
+    files = [Section(f"{a.part}.MIME") for a in outline.attachments] if "" in outline.groups else []
+    return kept(outline) + files
+
+
+def kept(outline: Outline) -> list[Section]:
+    """What a copy without the files is made of."""
     needed = [HEADER]
     if "" in outline.groups:
         needed += [Section(f"{group}.MIME") for group in outline.groups if group]
@@ -39,11 +52,12 @@ class Email:
 
     outline: Outline
     parts: Parts  # exactly as stored. Without the files, unless the email was downloaded whole.
+    size: int | None  # of the whole email, as Gmail says. None if it was downloaded whole: see `agrees`.
 
     @classmethod
     def from_raw(cls, outline: Outline, raw: bytes) -> Self:
         """A whole email. Gmail's description still decides which part is which: see `agrees`."""
-        return cls(outline, split(raw))
+        return cls(outline, split(raw), None)
 
     def header(self, part: str = "") -> bytes:
         return self.parts[Section(f"{part}.MIME") if part else HEADER]
@@ -69,7 +83,45 @@ class Email:
             if _is_header(section)
             else is_whole(data, self.outline.sizes.get(section.part))
             for section, data in self.parts.items()
+            if section != START  # which ends anywhere
         )
+
+    def unexplained(self) -> int:
+        """How many bytes of the email are in none of the headers, parts, and dividers that the app knows of.
+
+        Needs every header. It can be a little below zero. For example, Gmail puts U+FFFD, three bytes long,
+        for some letters that aren't encoded, and some emails lack their last divider.
+        """
+        # Gmail sends a line stored with a bare line feed a byte longer than that: see imap.is_whole.
+        bare = any(len(self.parts.get(Section(t.part), b"")) > t.size for t in self.outline.text_parts)
+        ending = 1 if bare else 2
+
+        def stored(data: bytes) -> int:
+            return len(data) - (data.count(b"\r\n") if bare else 0)
+
+        def longest(header: bytes) -> int:
+            # Gmail joins a part's folded lines over IMAP. Most are folded after a semicolon. It also encodes
+            # whole lines, which makes them several times longer.
+            header = b"".join(map(without_encoding, lines(header))) + b"\r\n"
+            return stored(header) + ending * len(re.findall(rb";(?!\r?\n)", header))
+
+        def body(part: str) -> int:
+            if part not in self.outline.groups:
+                return self.outline.sizes[part or "1"]
+            divider = len(b"--" + boundary(self.header(part)))
+            inside = self.outline.children(part)
+            pieces = (longest(self.header(child)) + body(child) for child in inside)
+            return sum(divider + ending + piece + ending for piece in pieces) + divider + len(b"--")
+
+        return self.size - stored(self.header()) - stored(self._before_the_parts()) - body("")
+
+    def _before_the_parts(self) -> bytes:
+        """What the email says before its first divider, such as "This is a message in MIME format". Programs
+        don't show it. Empty if that divider isn't in what was downloaded, or Gmail doesn't name it."""
+        after = self.parts.get(START, b"")[len(self.header()) :]
+        divider = self.outline.boundaries.get("")
+        first = re.search(rb"^--" + re.escape(divider), after, re.M) if divider else None
+        return after[: first.start()] if first else b""
 
     def agrees(self) -> bool:
         """Whether a whole email, once split, has exactly the parts, and the sizes, that Gmail describes."""
@@ -133,11 +185,35 @@ def line_name(line: bytes) -> bytes:
     return line.split(b":", 1)[0].strip().lower()
 
 
+def is_encoded(line: bytes) -> bool:
+    """Whether a line that says what a part contains is nothing but encoded words. No program writes such a
+    line. Gmail makes them: see safety._has_a_header_that_gmail_changed."""
+    value = line.partition(b":")[2].strip()
+    return line_name(line) in CONTENT_HEADERS and bool(value) and not _ENCODED_WORD.sub(b"", value).strip()
+
+
+def without_encoding(line: bytes) -> bytes:
+    """About what such a line was before Gmail encoded it, and any other line as it is."""
+
+    def said(word: re.Match) -> bytes:
+        encoding, text = word.groups()
+        return decode(text, "base64") if encoding in b"Bb" else quopri.decodestring(text, header=True)
+
+    if not is_encoded(line):
+        return line
+    return _ENCODED_WORD.sub(said, re.sub(rb"\?=\s+=\?", b"?==?", line))  # the space between words isn't read
+
+
 def parsed(header: bytes) -> Message:
-    return message_from_bytes(b"".join(lines(header)) + b"\r\n", policy=PARSE)
+    # Only as a header. Python's full parser looks for the divider itself, and raises if it is an odd one.
+    return BytesHeaderParser(policy=PARSE).parsebytes(b"".join(lines(header)) + b"\r\n")
 
 
 def boundary(header: bytes) -> bytes | None:
-    """What separates the parts of a group, from the group's header."""
-    found = parsed(header).get_boundary()
-    return found.encode("ascii", "surrogateescape") if found else None
+    """What separates the parts of a group, from the group's header. None if it has none that can be read."""
+    try:
+        found = parsed(header).get_boundary()
+        # A long line may be folded inside the quotes. The line break isn't part of it, but the space is.
+        return re.sub(r"[\r\n]", "", found).encode("ascii") if found else None
+    except ValueError:  # letters that aren't plain English ones, or a character set that doesn't exist
+        return None

@@ -1,24 +1,43 @@
+import re
 from base64 import b64encode
+from dataclasses import replace
 from email import message_from_bytes
 
 import pytest
 
 from gmail_attachment_cleaner.compare import lost
 from gmail_attachment_cleaner.email_parts import MARKER, Email, sections, split
-from gmail_attachment_cleaner.imap import Section
+from gmail_attachment_cleaner.imap import HEADER, START, Section
 from gmail_attachment_cleaner.rebuild import Smaller, with_smaller, without_attachments
 from gmail_attachment_cleaner.safety import CannotRebuild
 
 from .emails import HEADERS, INLINE, MIXED, PDF, as_imap, crlf, whole
 
 
+def only_asked(email: Email) -> Email:
+    """Without the parts that the app doesn't ask for."""
+    asked = [*sections(email.outline), START]
+    return replace(email, parts={s: email.parts[s] for s in asked if s in email.parts})
+
+
 def clean(raw: bytes):
-    all_of_it = as_imap(raw)
-    wanted = {s: all_of_it.parts[s] for s in sections(all_of_it.outline) if s in all_of_it.parts}
-    email = Email(all_of_it.outline, wanted)
+    email = only_asked(as_imap(raw))
     built = without_attachments(email, "abc")
     assert lost(email, built) is None
     return built
+
+
+def refusal(email: Email) -> str:
+    with pytest.raises(CannotRebuild) as refused:
+        without_attachments(email, "abc")
+    return refused.value.reason
+
+
+def with_header(header: bytes) -> Email:
+    """MIXED with another header, but still described by Gmail as it was."""
+    email, raw = as_imap(MIXED), MIXED.replace(as_imap(MIXED).header(), header)
+    email.parts.update({HEADER: header, START: raw[: START.length]})
+    return replace(email, size=len(raw))
 
 
 def texts(raw: bytes, content_type: str) -> list[str]:
@@ -38,9 +57,10 @@ def in_mixed(text_part: str, files: str = PDF) -> bytes:
     return crlf(HEADERS + f"{top}--B\n{text_part}\n--B\n{files}--B--\n")
 
 
-def test_only_what_is_kept_is_asked_for():
+def test_only_what_is_kept_and_the_headers_of_files_are_asked_for():
     outline = as_imap(INLINE).outline
-    assert [s.part for s in sections(outline)] == ["HEADER", "2.MIME", "1.MIME", "1", "2.1.MIME", "2.1"]
+    kept = ["HEADER", "2.MIME", "1.MIME", "1", "2.1.MIME", "2.1"]
+    assert [s.part for s in sections(outline)] == [*kept, "2.2.MIME"]
     assert [a.part for a in outline.attachments] == ["2.2"]
 
 
@@ -138,12 +158,32 @@ def test_text_in_a_wrong_character_set_keeps_its_bytes(charset, body):
     assert (part.get_param("charset") or "") == charset
 
 
-def test_a_name_the_text_cannot_spell_changes_the_character_set_of_plain_english():
-    raw = in_mixed("Content-Type: text/plain; charset=us-ascii\n\nHi")
-    email = as_imap(raw)
+@pytest.mark.parametrize(
+    ("about", "body"),
+    [
+        ("text/plain; charset=utf-8", ("漢é" * 7000).encode()),  # letters of three and two bytes, on one line
+        ("text/plain; charset=utf-8; format=flowed; delsp=yes", b"Dear \r\nPat"),
+    ],
+    ids=["one-long-line", "flowed"],
+)
+def test_text_keeps_its_line_breaks_and_what_its_header_says_of_them(about, body):
+    raw = in_mixed(f"Content-Type: {about}\nContent-Transfer-Encoding: 8bit\n\n@@").replace(b"@@", body)
+    built = clean(raw).raw
+    [text] = [p for p in message_from_bytes(built).walk() if not p.is_multipart()]
+    assert text.get_payload(decode=True).startswith(body + b"\r\n\r\n[Attachments removed:")
+    assert text["Content-Type"] == about
+
+
+@pytest.mark.parametrize(
+    "about", ["Content-Type: text/plain; charset=us-ascii\n", ""], ids=["ascii", "no-type"]
+)
+def test_a_name_the_text_cannot_spell_changes_the_character_set_of_plain_english(about):
+    email = as_imap(in_mixed(f"{about}\nHi"))
     email.outline.attachments[0].name = "日本.pdf"
-    [text] = texts(without_attachments(email, "abc").raw, "text/plain")
+    built = without_attachments(email, "abc")
+    [text] = texts(built.raw, "text/plain")
     assert "日本.pdf" in text and text.startswith("Hi")
+    assert lost(email, built) is None
 
 
 @pytest.mark.parametrize(
@@ -217,6 +257,169 @@ def test_letters_in_the_header_that_are_not_encoded_are_kept(encoding):
     assert lost(email, built) is None
 
 
+HI = "Content-Type: text/plain\n\nHi"
+
+
+def left_out(email: Email, part: str) -> Email:
+    """As if Gmail's description lacked one of the texts."""
+    outline = email.outline
+    texts = [text for text in outline.text_parts if text.part != part]
+    sizes = {number: size for number, size in outline.sizes.items() if number != part}
+    return only_asked(replace(email, outline=replace(outline, text_parts=texts, sizes=sizes)))
+
+
+def two_texts(length: int, before: str = "", first: str = HI, files: str = PDF) -> bytes:
+    """The second has this many letters. `before` comes before the first divider."""
+    raw = in_mixed(first, f"{files}--B\nContent-Type: text/plain\n\n{'x' * length}\n")
+    return raw.replace(b"\r\n\r\n--B", crlf(f"\n\n{before}--B"), 1)
+
+
+@pytest.mark.parametrize(
+    ("before", "length", "refused"),
+    [
+        ("", 67, False),  # 100 bytes: 35 more for its header and divider, and 2 less for the rest
+        ("", 68, True),
+        ("This is a message in MIME format.\n" * 100, 67, False),
+        ("This is a message in MIME format.\n" * 100, 68, True),
+        ("This is a message in MIME format.\n" * 500, 0, True),  # the first divider wasn't downloaded
+    ],
+    ids=["short", "a-byte-more", "long-start", "long-start-and-a-byte-more", "endless-start"],
+)
+def test_text_that_gmail_does_not_mention_is_missed(before, length, refused):
+    email = left_out(as_imap(two_texts(length, before)), "3")
+    if refused:
+        assert refusal(email) == "damaged"
+    else:
+        without_attachments(email, "abc")
+
+
+@pytest.mark.parametrize(("length", "refused"), [(70, False), (71, True)])
+def test_text_is_missed_in_an_email_stored_with_bare_line_feeds(length, refused):
+    raw = two_texts(length, before="This is a message\nin MIME format.\n" * 10, first=HI + "\nthere")
+    email = as_imap(raw)  # Gmail sends full line endings, but gives the sizes without them
+    for text in email.outline.text_parts:
+        text.size -= email.body(text.part).count(b"\r\n")
+        email.outline.sizes[text.part] = text.size
+    email = left_out(replace(email, size=len(raw) - raw.count(b"\r\n")), "3")
+    assert email.arrived_whole()
+    if refused:
+        assert refusal(email) == "damaged"
+    else:
+        without_attachments(email, "abc")
+
+
+@pytest.mark.parametrize("encoding", ["Q", "B"])
+@pytest.mark.parametrize(("length", "refused"), [(83, False), (84, True)])
+def test_text_is_missed_beside_files_whose_names_gmail_encodes(encoding, length, refused):
+    """Gmail makes the header of such a file more than 200 bytes longer than it is stored."""
+
+    def as_gmail_sends_it(line: re.Match) -> bytes:
+        quoted = "".join(f"={byte:02X}" for byte in line[2])
+        words = quoted if encoding == "Q" else b64encode(line[2]).decode()
+        return line[1] + f"=?UTF-8?{encoding}?{words}?=".encode()
+
+    raw = two_texts(length, files="--B\n".join([PDF] * 5)).replace(b"menu", "二〇二六年度の報告書".encode())
+    email = as_imap(raw)
+    for number in range(2, 7):
+        header = re.sub(rb"(\S+: )(.*[^\x00-\x7f].*)(?=\r\n)", as_gmail_sends_it, email.header(str(number)))
+        assert header.isascii()
+        email.parts[Section(f"{number}.MIME")] = header
+    email = left_out(email, "7")
+    if refused:
+        assert refusal(email) == "damaged"
+    else:
+        without_attachments(email, "abc")
+
+
+def test_what_comes_before_the_first_divider_counts_if_gmail_does_not_name_the_divider():
+    email = as_imap(two_texts(1, before="This is a message in MIME format.\n" * 100))
+    without_attachments(email, "abc")
+    email.outline.boundaries.clear()
+    assert refusal(email) == "damaged"
+
+
+@pytest.mark.parametrize(
+    ("line", "divider"),
+    [
+        ('boundary="simple\n boundary"', b"simple boundary"),
+        ('boundary="simple\n\tboundary"', b"simple\tboundary"),
+        ("\n boundary=B", b"B"),
+    ],
+)
+def test_a_folded_divider_is_read_as_gmail_reads_it(line, divider):
+    header = as_imap(MIXED).header().replace(b'boundary="B"', crlf(line))
+    raw = MIXED.replace(as_imap(MIXED).header(), header).replace(b"--B", b"--" + divider)
+    assert {s.part for s in split(raw)} == {"HEADER", "1.MIME", "1", "2.MIME", "2"}
+    email = with_header(header)
+    email.outline.boundaries[""] = divider
+    email.parts[START] = raw
+    built = without_attachments(replace(email, size=len(raw)), "abc").raw
+    assert built.partition(b"\r\n\r\n")[2].startswith(b"--" + divider + b"\r\nContent-Type: text/plain")
+
+
+@pytest.mark.parametrize(
+    "divider",
+    [
+        b"boundary*=utf-8''%C3%A9",
+        b"boundary*=idna''%ff",
+        b"boundary*=utf\x008''%C3%A9",
+        'boundary="Zoë"'.encode("latin-1"),
+        'boundary="Zoë"'.encode(),
+    ],
+)
+@pytest.mark.parametrize("named", [True, False], ids=["named", "unnamed"])
+def test_an_email_whose_divider_cannot_be_read_is_refused(divider, named):
+    header = as_imap(MIXED).header().replace(b'boundary="B"', divider)
+    assert {s.part for s in split(MIXED.replace(as_imap(MIXED).header(), header))} == {"HEADER", "1"}
+    email = with_header(header)
+    if not named:
+        email.outline.boundaries.clear()
+    assert refusal(email) == "damaged"
+
+
+@pytest.mark.parametrize("make", ["remove", "downsize"])
+def test_an_email_whose_divider_gmail_reads_differently_is_refused(make):
+    email = as_imap(MIXED) if make == "remove" else whole(MIXED)
+    email.outline.boundaries[""] = b"C"
+    with pytest.raises(CannotRebuild) as refused:
+        if make == "remove":
+            without_attachments(email, "abc")
+        else:
+            with_smaller(email, {"2": Smaller(b"new", 9000)}, "abc")
+    assert refused.value.reason == "damaged"
+
+
+@pytest.mark.parametrize("part", ["HEADER", "1.MIME", "2.MIME"])
+def test_a_header_with_two_types_is_refused(part):
+    """Programs disagree about which one counts."""
+    email = as_imap(MIXED)
+    header = email.parts[Section(part)].removesuffix(b"\r\n")
+    email.parts[Section(part)] = header + b"Content-Type: text/html\r\n\r\n"
+    assert refusal(email) == "damaged"
+
+
+@pytest.mark.parametrize("line", [">From pat", "a line that was folded wrongly", "X Odd: 1"])
+def test_a_header_that_programs_read_differently_is_refused(line):
+    header = as_imap(MIXED).header()
+    odd = header.replace(b"Content-Type: multipart", f"{line}\r\nContent-Type: multipart".encode())
+    assert refusal(with_header(odd)) == "damaged"
+
+
+def test_a_line_of_spaces_in_the_header_is_kept():
+    header = as_imap(MIXED).header().replace(b"MIME-Version", b"   \r\nMIME-Version")
+    email = with_header(header)
+    built = without_attachments(email, "abc")
+    assert built.raw.startswith(header.removesuffix(b"\r\n"))
+    assert lost(email, built) is None
+
+
+@pytest.mark.parametrize("kind", ["text/html", "multipart/mixed"])
+def test_a_file_whose_own_header_calls_it_text_is_not_removed(kind):
+    email = as_imap(in_mixed(HI))
+    email.parts[Section("2.MIME")] = email.header("2").replace(b"application/pdf", kind.encode())
+    assert refusal(email) == "damaged"
+
+
 def test_text_that_gmail_and_its_own_header_describe_differently_is_left_alone():
     email = as_imap(in_mixed(f"Content-Type: text/plain\n\n{b64encode(b'Dear Pat').decode()}"))
     email.parts[Section("1.MIME")] = b"Content-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\n"
@@ -241,7 +444,10 @@ def test_an_email_that_is_only_a_file_becomes_the_note():
     assert shape(built.raw) == ["text/plain"]
     assert built.text == "[Attachments removed:\nmenu.pdf (1 KB)]"
     assert built.raw.startswith(crlf(HEADERS))
-    assert message_from_bytes(built.raw).get_filename() is None
+    note = message_from_bytes(built.raw)
+    assert note.get_filename() is None
+    assert note.get_payload(decode=True).decode().strip().replace("\r\n", "\n") == built.text
+    assert note.get_all("Content-Transfer-Encoding") == ["base64"]
 
 
 def test_an_email_of_files_without_text_becomes_the_note():
@@ -279,6 +485,42 @@ def test_words_that_a_mail_server_made_a_file_of_are_never_removed(name):
     assert refused.value.reason == "only_text"
 
 
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("WINMAIL.DAT", "application/octet-stream"),
+        ("att.bin", "application/ms-tnef"),
+        ("", "message/partial"),
+    ],
+)
+def test_a_file_that_may_hold_the_message_is_never_removed(name, kind):
+    """As Outlook sends it, or one piece of an email that was sent in several."""
+    file = PDF.replace("application/pdf", kind).replace("menu.pdf", name)
+    assert refusal(as_imap(in_mixed(HI, file))) == "only_text"
+
+
+@pytest.mark.parametrize(
+    ("kind", "refused"),
+    [
+        ("application/rtf", True),
+        ("text/rtf", True),
+        ("text/plain", True),
+        ("text/html", True),
+        ("text/enriched", True),
+        ("application/pdf", False),  # an ordinary file, as in many automatic invoices
+        ("text/calendar", False),
+        ("image/png", False),
+    ],
+)
+def test_a_version_of_the_message_is_never_removed_as_a_file(kind, refused):
+    raw = in_mixed(HI, PDF.replace("application/pdf", kind))
+    raw = raw.replace(b"multipart/mixed", b"multipart/alternative")
+    if refused:
+        assert refusal(as_imap(raw)) == "only_text"
+    else:
+        assert clean(raw).text.startswith("Hi")
+
+
 def test_a_text_file_beside_a_message_is_removed():
     assert clean(in_mixed("Content-Type: text/plain\n\nSee the file", NAMED_TEXT)).text.startswith("See the")
 
@@ -306,9 +548,36 @@ def test_signed_and_encrypted_emails_are_refused(group):
     assert refused.value.reason == "signed"
 
 
-def test_an_email_with_a_signature_file_is_refused():
-    with pytest.raises(CannotRebuild):
-        clean(MIXED.replace(b"application/pdf", b"application/pkcs7-signature"))
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("menu.pdf", "application/pkcs7-signature"),
+        ("smime.p7m", "application/octet-stream"),
+        ("SMIME.P7S", "application/octet-stream"),
+        ("encrypted.asc", "application/octet-stream"),
+    ],
+)
+def test_an_email_with_a_signature_file_is_refused(name, kind):
+    file = PDF.replace("menu.pdf", name).replace("application/pdf", kind)
+    assert refusal(as_imap(in_mixed(HI, file))) == "signed"
+
+
+def test_an_email_with_a_signed_group_inside_it_is_refused():
+    signed = f'Content-Type: multipart/signed; boundary="S"\n\n--S\n{HI}\n--S\n{PDF}--S--\n'
+    assert refusal(as_imap(in_mixed(signed))) == "signed"
+
+
+def test_both_halves_of_an_old_mac_file_are_removed_or_one_is_made_smaller():
+    about = PDF.replace("application/pdf", "application/applefile").replace("menu.pdf", "dog.jpg")
+    halves = f'multipart/appledouble; boundary="D"\n\n--D\n{about}--D\n{picture("dog.jpg")}--D--\n'
+    raw = in_mixed(HI, f"Content-Type: {halves}")
+    built = clean(raw)
+    assert [file.part for file in built.files] == ["2.1", "2.2"]
+    assert shape(built.raw) == ["multipart/mixed", "text/plain"]
+    before, after = split(raw), split(shrunk(raw, "2.2"))
+    for part in ("2.1.MIME", "2.1"):
+        assert after[Section(part)] == before[Section(part)]
+    assert after[Section("2.2")] != before[Section("2.2")]
 
 
 def test_nothing_is_built_from_missing_parts():
@@ -334,6 +603,7 @@ def test_an_email_splits_into_the_parts_gmail_describes(raw):
     email = Email.from_raw(described.outline, raw)
     assert email.agrees()
     unix = {section: data.replace(b"\r\n", b"\n") for section, data in email.parts.items()}
+    del described.parts[START]
     assert all(unix[s] == data.replace(b"\r\n", b"\n") for s, data in described.parts.items())
 
 
@@ -433,13 +703,24 @@ def test_a_renamed_photo_keeps_a_name_in_any_language():
 
 
 def test_a_picture_in_the_text_is_still_shown_there():
-    raw = INLINE.replace(b"image/png", b"image/jpeg")
+    place = b"Content-ID: <pic1>\r\nContent-Location: https://example.com/pic.heic"
+    raw = INLINE.replace(b"image/png", b"image/heic").replace(b"Content-ID: <pic1>", place)
     built = shrunk(raw, "2.2")
-    assert shape(built) == shape(raw)
+    assert shape(built) == [kind.replace("heic", "jpeg") for kind in shape(raw)]
     [markup] = texts(built, "text/html")
     assert '<img width=5 src="cid:pic1">' in markup
     [inline] = [p for p in message_from_bytes(built).walk() if p["Content-ID"]]
     assert (inline["Content-ID"], inline.get_payload(decode=True)) == ("<pic1>", NEW.data)
+    assert inline["Content-Location"] == "https://example.com/pic.heic"
+
+
+def test_two_pictures_with_the_same_id_stay_in_their_places():
+    one, two = (picture(name, more="\nContent-ID: <pic1>") for name in ("dog.jpg", "cat.jpg"))
+    built = shrunk(in_mixed(TEXT, f"{one}--B\n{two}"), "3")
+    _, dog, cat = message_from_bytes(built).get_payload()
+    assert (dog.get_filename(), dog.get_payload(decode=True)) == ("dog.jpg", b"ABCD")
+    assert (cat.get_filename(), cat.get_payload(decode=True)) == ("cat.jpg", NEW.data)
+    assert dog["Content-ID"] == cat["Content-ID"] == "<pic1>"
 
 
 def test_a_checksum_of_the_old_picture_is_dropped():
@@ -468,6 +749,7 @@ ONE, TWO = b64encode(b"Dear Pat,\r\nhello").decode(), b64encode(b"See you on Sun
         ("quoted-printable", "Dear Pat,=20\nCaf=E9 =ZZ=\n soft", False),
         ("quoted-printable", "Dear Pat\n========\nsee a==b", False),  # never encoded, whatever it says
         ("quoted-printable", "Dear Pat,=\rsee you\non Sunday", False),  # Python drops the middle of this
+        ("7bit", "Before\nbegin 644 x\n#2&5L\n`\nend\nAfter", True),  # an old way to put a file in the text
         ("8bit", "Dear Pat, caf\xe9", True),
         ("", "Dear Pat", True),
     ],
@@ -496,7 +778,8 @@ def test_unreadable_versions_of_the_text_are_refused_rather_than_hidden():
     unclean = f"Content-Transfer-Encoding: base64\n\n{ONE}\n{TWO}\n"
     raw = crlf(
         HEADERS + 'Content-Type: multipart/alternative; boundary="B"\n\n'
-        f"--B\nContent-Type: text/plain\n{unclean}--B\nContent-Type: text/html\n{unclean}--B\n{PDF}--B--\n"
+        f"--B\nContent-Type: text/plain\n{unclean}--B\nContent-Type: text/html\n{unclean}--B\n"
+        f"{picture('dog.jpg')}--B--\n"
     )
     with pytest.raises(CannotRebuild) as refused:
         without_attachments(as_imap(raw), "m")

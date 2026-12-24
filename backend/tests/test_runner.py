@@ -1,5 +1,6 @@
 """Running the queue against a fake mailbox, and interrupting it at every step."""
 
+import re
 import threading
 import time
 from dataclasses import replace
@@ -12,7 +13,7 @@ from sqlalchemy.orm import Session
 from gmail_attachment_cleaner import cleaner, copies, history, runner
 from gmail_attachment_cleaner.cleanings import IN_PROGRESS, Moved
 from gmail_attachment_cleaner.copies import Copies
-from gmail_attachment_cleaner.database import Cleaned, FileFacts, Run
+from gmail_attachment_cleaner.database import Cleaned, FileFacts, Message, Run
 from gmail_attachment_cleaner.email_parts import MARKER
 from gmail_attachment_cleaner.gmail import Response
 from gmail_attachment_cleaner.google import NetworkError, SignInExpired
@@ -89,7 +90,7 @@ def test_cleaning_costs_125_units_and_never_downloads_an_attachment(app):
     ]
     assert app.gmail.usage.total == 125 + 2 * 5  # and two searches a minute for all of them
     asked = {section.part for _, sections in app.mail.part_requests for section in sections}
-    assert asked == {"HEADER", "1", "1.MIME"}
+    assert asked == {"HEADER", "1", "1.MIME", "2.MIME"}
     assert app.mail.whole == []
 
 
@@ -606,6 +607,44 @@ def test_a_date_header_far_from_gmails_date_is_a_failure(app):
     app.clean(A)
     assert app.rows(A)[0].problem == "date"
     assert names(app) == ["GET /messages/10"]
+
+
+def test_an_email_without_a_date_header_is_a_failure(app):
+    header = app.mail.headers(app.mail.messages[1])["HEADER"]
+    app.mail.contents[1] = {"HEADER": re.sub(rb"Date: .*\r\n", b"", header)}
+    app.clean(A)
+    assert app.rows(A)[0].problem == "date"
+    assert app.copies(A) == [] and A in app.mail.outside_trash()
+
+
+@pytest.mark.parametrize(
+    ("header", "same"),
+    [
+        ("Sat, 14 Jul 2012 09:29:58 -0700", True),
+        (None, False),
+        ("", False),
+        ("Sa, 14 Juli 2012 09:29:58 -0700", False),
+        ("14/07/2012", False),
+        ("Sat, 14 Jul 2012 09:29:58 +9999", False),
+        ("Sat, 14 Jul 0000 09:29:58 -0700", False),
+        ("Sat, 14 Jul 99999 09:29:58 -0700", False),
+    ],
+)
+def test_a_date_that_cannot_be_read_is_not_the_same(header, same):
+    assert copies.same_date(header, datetime(2012, 7, 14, 16, 29, 58, tzinfo=UTC)) == same
+
+
+@pytest.mark.parametrize(("more", "done"), [(104, 4), (105, 1)])
+def test_emails_with_more_in_them_than_gmail_describes_are_left_alone(app, more, done):
+    with Session(app.engine) as session:  # these emails add up to 4 bytes too many, and 100 are allowed
+        larger = update(Message).where(Message.id.in_([A, B, C])).values(size=Message.size + more)
+        session.execute(larger)
+        session.commit()
+    ended = app.clean(A, B, C, D)
+    assert (ended.ended, ended.done, ended.failed) == ("finished", done, 4 - done)
+    if ended.failed:
+        assert [row.problem for row in app.rows(A, B, C)] == ["damaged"] * 3
+    app.check_one_of_each()
 
 
 def test_an_email_unlike_the_index_is_a_failure(app):

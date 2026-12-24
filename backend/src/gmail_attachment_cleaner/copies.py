@@ -339,7 +339,7 @@ class Copies:
             return {}
 
     def _read(self, ids: list[str], priority: Priority) -> dict[str, Email]:
-        uids = {indexed.uid: message_id for message_id, indexed in self._index(ids).items()}
+        uids = {indexed.uid: (message_id, indexed.size) for message_id, indexed in self._index(ids).items()}
         found = {}
         outlines = self._outlines(list(uids), priority)
         try:
@@ -353,11 +353,12 @@ class Copies:
                 for uid in group:
                     if uid not in uids or uid not in parts:
                         continue
-                    email = Email(outlines[uid], parts[uid])
+                    message_id, size = uids[uid]
+                    email = Email(outlines[uid], parts[uid], size)
                     if not email.arrived_whole():
                         log.warning("Gmail sent parts of an email that aren't as long as it says")
                         continue
-                    found[uids[uid]] = email
+                    found[message_id] = email
         except imaplib.IMAP4.abort:
             raise
         except imaplib.IMAP4.error as error:

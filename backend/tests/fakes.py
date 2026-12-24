@@ -13,6 +13,8 @@ from urllib.parse import urlparse
 from gmail_attachment_cleaner.gmail import Request, Response
 from gmail_attachment_cleaner.google import Key, PendingSignIn, SignInExpired, SignInProblem
 from gmail_attachment_cleaner.imap import (
+    HEADER,
+    START,
     Attachment,
     LabelState,
     MessageDetails,
@@ -243,29 +245,44 @@ class FakeGmail:
         return _ok(_described(message, params))
 
     def _cut(self, part: str, data: bytes) -> bytes:
-        return data[:-4] if part in self.cut_short else data  # a length that is still valid base64
+        if part not in self.cut_short:
+            return data
+        # Not easy to notice: a whole email still has all its parts, and base64 is still valid.
+        return data[:-2] if part == "whole" else data[:-4]
 
     def _raw(self, message_id: str) -> bytes:
         """The whole of an email that the test started with, from what it shows over IMAP."""
         [details] = [m for m in self.messages.values() if m.id == message_id]
-        parts = {**self.headers(details.uid), **self.contents.get(details.uid, {})}
-        pieces = [parts["1.MIME"] + parts["1"]]
+        return _joined(self.parts(details))
+
+    def listed(self, details: MessageDetails) -> MessageDetails:
+        """An email as Gmail lists it, with its true size: as the test says, or larger if its parts are. Its
+        text has its true size too."""
+        stored = self._unfilled(details)
+        texts = [replace(text, size=len(stored[text.part])) for text in details.text_parts]
+        return replace(details, size=max(details.size, len(_joined(stored))), text_parts=texts)
+
+    def parts(self, details: MessageDetails) -> dict[str, bytes]:
+        """Every part of an email as it is stored. Its first file ends with as many spaces as make the email
+        as large as the test says. They change nothing in a file that is stored as base64."""
+        stored = self._unfilled(details)
+        if details.attachments:
+            stored[details.attachments[0].part] += b" " * (details.size - len(_joined(stored)))
+        return stored
+
+    def _unfilled(self, details: MessageDetails) -> dict[str, bytes]:
+        stored = self.headers(details)
         for a in details.attachments:
-            header = parts.get(
-                f"{a.part}.MIME",
+            stored[f"{a.part}.MIME"] = (
                 f'Content-Type: {a.content_type}; name="{a.name}"\r\n'
                 f'Content-Disposition: attachment; filename="{a.name}"\r\n'
-                f"Content-Transfer-Encoding: {a.encoding}\r\n\r\n".encode(),
-            )
-            pieces.append(header + parts.get(a.part, FILE))
-        raw = parts["HEADER"] + b"".join(b"--B\r\n" + piece + b"\r\n" for piece in pieces) + b"--B--\r\n"
-        return raw.ljust(details.size)  # as long as Gmail says. Nothing after the last boundary is shown.
+                f"Content-Transfer-Encoding: {a.encoding}\r\n\r\n"
+            ).encode()
+            stored[a.part] = FILE
+        return stored | self.contents.get(details.uid, {})
 
-    def headers(self, uid: int) -> dict[str, bytes]:
+    def headers(self, details: MessageDetails) -> dict[str, bytes]:
         """The header of an email and of its text, and its text, unless a test gives its own."""
-        details = self.messages.get(uid)
-        if details is None:
-            return {}
         header = (
             f"From: {details.sender_name} <{details.sender_address}>\r\nSubject: {details.subject}\r\n"
             f"Date: {format_datetime(details.date)}\r\nMessage-ID: <{details.id}@example.com>\r\n"
@@ -306,9 +323,10 @@ class FakeMailbox:
         found = {}
         for uid in uids:
             if m := self.gmail.messages.get(uid):
-                stored = self.gmail.headers(uid) | self.gmail.contents.get(uid, {})
-                sizes = {p.part: len(stored.get(p.part, FILE)) for p in [*m.text_parts, *m.attachments]}
-                found[uid] = Outline(m.id, m.attachments, m.text_parts, {"": "mixed"}, {}, sizes)
+                stored, texts = self.gmail.parts(m), self.gmail.listed(m).text_parts
+                sizes = {p.part: len(stored[p.part]) for p in [*texts, *m.attachments]}
+                groups, edges = {"": "mixed"}, {"": b"B"}
+                found[uid] = Outline(m.id, m.attachments, texts, groups, {}, sizes, edges)
         return found
 
     def parts(self, uids: list[int], sections: list[Section]) -> dict[int, dict[Section, bytes]]:
@@ -316,15 +334,16 @@ class FakeMailbox:
         self.gmail.part_requests.append((sorted(uids), sections))
         found = {}
         for uid in uids:
-            stored = {**self.gmail.headers(uid), **self.gmail.contents.get(uid, {})}
-            answer = {
-                s: self.gmail._cut(s.part, stored[s.part])[s.start :][: s.length]
-                for s in sections
-                if s.part in stored
-            }
-            if uid in self.gmail.messages:
-                found[uid] = answer
-                self.received += sum(map(len, answer.values()))
+            if m := self.gmail.messages.get(uid):
+                stored = self.gmail.parts(m)
+                found[uid] = {
+                    s: self.gmail._cut(s.part, stored[s.part])[s.start :][: s.length]
+                    for s in sections
+                    if s.part in stored
+                }
+                self.received += sum(map(len, found[uid].values()))
+                if HEADER in found[uid]:
+                    found[uid][START] = _joined(stored)[: START.length]
         return found
 
     def changed_since(self, modseq: int) -> dict[int, LabelState]:
@@ -344,7 +363,7 @@ class FakeMailbox:
         self.gmail._maybe_fail()
         self.gmail.fetched += uids
         self.gmail.on_fetch()
-        return [self.gmail.messages[uid] for uid in uids if uid in self.gmail.messages]
+        return [self.gmail.listed(m) for uid in uids if (m := self.gmail.messages.get(uid))]
 
     def label_states(self, uids: list[int]) -> dict[int, LabelState]:
         self.gmail._maybe_fail()
@@ -354,6 +373,13 @@ class FakeMailbox:
     def close(self) -> None:
         self.closed = True
         self.gmail.closed += 1
+
+
+def _joined(parts: dict[str, bytes]) -> bytes:
+    """An email, from its parts."""
+    numbers = sorted(int(part) for part in parts if part.isdigit())
+    inside = (b"--B\r\n" + parts[f"{n}.MIME"] + parts[str(n)] + b"\r\n" for n in numbers)
+    return parts["HEADER"] + b"".join(inside) + b"--B--\r\n"
 
 
 def _stored(m: MessageDetails) -> Stored:

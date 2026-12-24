@@ -162,7 +162,7 @@ def first_row(client) -> dict:
 
 def test_list_comes_from_the_index(signed_in):
     listed = signed_in.post("/api/list", json={"sort": "newest"}, headers={"origin": ORIGIN}).json()
-    assert listed == {"ids": ["10"], "sizes": [1000]}
+    assert listed == {"ids": ["10"], "sizes": [1562]}
     assert [a["name"] for a in first_row(signed_in)["attachments"]] == [
         "photo.jpg",
         "page.html",

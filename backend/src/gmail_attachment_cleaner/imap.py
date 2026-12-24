@@ -102,6 +102,13 @@ class Outline:
     groups: dict[str, str]  # multipart parts: number to subtype ("mixed"). "" is the whole message.
     content_ids: dict[str, str]  # part number to Content-ID, by which the text shows a picture
     sizes: dict[str, int]  # part number to its size in bytes, exactly as stored (still encoded)
+    boundaries: dict[str, bytes]  # group to what Gmail reads as the divider between its parts, if it says
+
+    def children(self, group: str) -> list[str]:
+        """The parts directly inside a group, in order."""
+        parts = [*(g for g in self.groups if g), *self.sizes]
+        inside = [part for part in parts if part.rpartition(".")[0] == group]
+        return sorted(inside, key=lambda part: int(part.rpartition(".")[2]))
 
 
 @dataclass(frozen=True)
@@ -125,6 +132,7 @@ class Section:
 
 HEADER = Section("HEADER")
 HEADER_START = 16_384  # bytes read from the start of an email to get its header. Few are longer.
+START = Section("", HEADER_START)  # what was read for that. Longer if the header is.
 LONGEST_HEADER = 1_000_000  # the app doesn't ask for more after this
 
 
@@ -160,7 +168,7 @@ class Mailbox(Protocol):
     def parts(self, uids: list[int], sections: list[Section]) -> dict[int, dict[Section, bytes]]:
         """The same parts of several messages, as stored (still encoded), in one request.
 
-        A message that lacks a part is left out of its answer.
+        A message that lacks a part is left out of its answer. With HEADER comes START too.
         """
         ...
 
@@ -261,8 +269,14 @@ class ImapMailbox:
         return _label_states(self._fetch("1:*", f"{LABELS} (CHANGEDSINCE {modseq})"))
 
     def outlines(self, uids: list[int]) -> dict[int, Outline]:
-        found = map(_values, self._fetch(uid_set(uids), "(UID X-GM-MSGID BODYSTRUCTURE)"))
-        return {int(values[b"UID"]): parse_outline(values) for values in found}
+        found = {}
+        for response in self._fetch(uid_set(uids), "(UID X-GM-MSGID BODYSTRUCTURE)"):
+            try:
+                values = _values(response)
+                found[int(values[b"UID"])] = parse_outline(values)
+            except Exception as error:  # one odd email must not fail the others in the same request
+                log.warning("Couldn't read how an email is built: %r, %s", error, _shape(response))
+        return found
 
     def parts(self, uids: list[int], sections: list[Section]) -> dict[int, dict[Section, bytes]]:
         if HEADER not in sections:
@@ -271,16 +285,15 @@ class ImapMailbox:
         # that isn't encoded becomes U+FFFD, or the whole line is encoded, along with the addresses in it.
         # The copy would keep the damage, and the original goes to Trash. RFC822.HEADER and HEADER.FIELDS do
         # the same. The start of the whole email comes as it is stored. Found with the test account in 2026.
-        start = Section("", HEADER_START)
-        found = self._parts(uids, [start if section == HEADER else section for section in sections])
+        found = self._parts(uids, [START if section == HEADER else section for section in sections])
         for uid, parts in found.items():
-            data, length = parts.pop(start, b""), HEADER_START
+            data, length = parts.pop(START, b""), HEADER_START
             while (end := header_end(data)) is None and len(data) >= length and length < LONGEST_HEADER:
                 length *= 8  # rare: the header is longer than that
                 more = Section("", length)
                 data = self._parts([uid], [more]).get(uid, {}).get(more, b"")
             if end is not None:  # or it is left out, as a part that is missing
-                parts[HEADER] = data[:end]
+                parts |= {HEADER: data[:end], START: data}
         return found
 
     def _parts(self, uids: list[int], sections: list[Section]) -> dict[int, dict[Section, bytes]]:
@@ -495,12 +508,17 @@ def parse_outline(values: dict) -> Outline:
     groups: dict[str, str] = {}
     content_ids: dict[str, str] = {}
     sizes: dict[str, int] = {}
+    boundaries: dict[str, bytes] = {}
 
     def look(body: list, section: str) -> None:
         if _is_group(body):
-            end = next((i for i, part in enumerate(body) if not isinstance(part, list)), len(body))
-            groups[section] = body[end].decode().lower()
-            for number, child in enumerate(body[:end], 1):
+            children, (subtype, *details) = _opened(body)
+            groups[section] = subtype.decode().lower()
+            about = (details[0] if details else None) or []
+            for name, value in zip(about[::2], about[1::2], strict=False):
+                if name and name.lower() == b"boundary" and value:
+                    boundaries[section] = value
+            for number, child in enumerate(children, 1):
                 look(child, f"{section}.{number}" if section else str(number))
             return
         sizes[section or "1"] = int(body[6] or 0)
@@ -515,6 +533,7 @@ def parse_outline(values: dict) -> Outline:
         groups=groups,
         content_ids=content_ids,
         sizes=sizes,
+        boundaries=boundaries,
     )
 
 
@@ -538,12 +557,27 @@ def _is_group(body: list) -> bool:
     return isinstance(body[0], list) or isinstance(body[1], list)
 
 
+def _opened(group: list) -> tuple[list[list], list]:
+    """A group's parts, and what follows them: its subtype, its parameters, and other details.
+
+    Raises ValueError if another part comes after the subtype, because the app would leave it out.
+    """
+    end = next((i for i, item in enumerate(group) if not isinstance(item, list)), len(group))
+    if any(isinstance(item, list) and _is_part(item) for item in group[end:]):
+        raise ValueError("a part follows its group's type")
+    return group[:end], group[end:]
+
+
+def _is_part(item: list) -> bool:
+    """Whether a list describes a part, which has its size in seventh place, or a group of them, not a detail
+    such as a parameter."""
+    return bool(item) and (isinstance(item[0], list) or (len(item) > 6 and (item[6] or b"").isdigit()))
+
+
 def _parts(body: list, section: str):
     """The message's attachments and the parts holding its text, in order."""
     if _is_group(body):
-        # Parts come first, then the subtype and other details about the group.
-        end = next((i for i, part in enumerate(body) if not isinstance(part, list)), len(body))
-        for number, child in enumerate(body[:end], 1):
+        for number, child in enumerate(_opened(body)[0], 1):
             yield from _parts(child, f"{section}.{number}" if section else str(number))
         return
     kind, subtype = body[0].decode().lower(), body[1].decode().lower()
