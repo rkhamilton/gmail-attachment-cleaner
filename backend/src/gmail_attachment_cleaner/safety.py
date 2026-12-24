@@ -24,6 +24,7 @@ SIGNATURES = {
 # The headers that say what a part contains. Only these may be different in a copy.
 CONTENT_HEADERS = {b"content-type", b"content-transfer-encoding", b"content-disposition", b"content-id"}
 _ENCODED_WORD = re.compile(rb"=\?[^?\s]+\?[bq]\?[^?]*\?=", re.I)
+_NAMED_BY_EXCHANGE = re.compile(r"ATT\d{5,}\.+(txt|html?)", re.I)
 
 type Reason = Literal["signed", "nothing", "only_text", "unreadable", "damaged"]
 type Rule = tuple[Callable[[Email], bool], Reason]
@@ -114,6 +115,15 @@ def _would_lose_its_only_text(email: Email) -> bool:
     )
 
 
+def _has_text_made_into_a_file(email: Email) -> bool:
+    """Exchange servers make a file of any text that comes after a photo, and give it a name such as
+    ATT00001.htm. It may be blank or a mailing list's footer, but it may be half of what the person wrote."""
+    return any(
+        a.content_type in ("text/plain", "text/html") and _NAMED_BY_EXCHANGE.fullmatch(a.name)
+        for a in email.outline.attachments
+    )
+
+
 def _is_not_as_gmail_describes(email: Email) -> bool:
     """Or it isn't in several parts, so there is nowhere for the note."""
     return "" not in email.outline.groups or not email.agrees()
@@ -131,5 +141,6 @@ REMOVING: tuple[Rule, ...] = (
     (_lacks_a_part, "unreadable"),
     (_has_a_header_that_gmail_changed, "damaged"),
     (_would_lose_its_only_text, "only_text"),
+    (_has_text_made_into_a_file, "only_text"),
 )
 DOWNSIZING: tuple[Rule, ...] = (*_ALWAYS, (_is_not_as_gmail_describes, "unreadable"))

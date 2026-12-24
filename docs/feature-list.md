@@ -123,7 +123,9 @@ Removing attachments without saving them never downloads them, so it is quick an
 
 ### 10. Safety and history
 - **Damaged emails and files:** if the app can't be sure to read an email or a file correctly, it leaves the original as it was and says why. A photo or video like this stays unchanged when the others in its email are downsized. A file like this can't be opened or saved from its preview, and the app suggests opening it in Gmail.
-- **Emails whose only text is in a file:** the app doesn't remove files from an email if its only text is in an attached text file or web page. Some old mail programs gave the message itself a file name, such as `msg.txt`, so the app can't tell it from an attached file.
+- **Emails whose message may be in a file:** the app doesn't remove files from an email if one of them may be part of the message itself. There are two cases:
+  - The email's only text is in an attached text file or web page. Some old mail programs gave the message itself a file name, such as `msg.txt`, so the app can't tell it from an attached file.
+  - A text file or web page has a name such as `ATT00001.htm`. Microsoft Exchange makes such a file of anything typed after a photo.
 - **See the result first:** pressing the text of a message in Ready to clean shows it as it will be, with the note, without changing anything.
 - Originals go to Trash, and the app never permanently deletes them. If it ever makes a mistake, the original is still there. Storage is freed when Gmail deletes them after 30 days, or sooner if the person empties Trash in Gmail. The Cleaned page links to it and warns that this deletes everything in Trash and ends undo.
 - **Undo:** for one message or a whole run, while the original is still in Trash: restore it, with any label changes made since, and move the cleaned copy to Trash.

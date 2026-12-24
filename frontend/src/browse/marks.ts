@@ -26,7 +26,7 @@ export const PROBLEMS: Record<Reason, string> = {
     "This email is snoozed or muted in Gmail. Unsnooze or unmute it, then try again.",
   nothing: "This email has no attachments to remove.",
   only_text:
-    "The only text in this email is in an attached file, which may be the message itself. Removing it could leave nothing of what the email says.",
+    "Some or all of this email's message may be in an attached file. Removing the file could lose what the person wrote.",
   changed: "This email has changed in Gmail since the app last checked it.",
   date: "This email's date doesn't match the date Gmail received it, so the cleaned copy would appear in the wrong place.",
   unreadable: "Gmail didn't return all of this email.",

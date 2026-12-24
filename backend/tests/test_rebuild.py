@@ -269,6 +269,16 @@ def test_the_only_text_in_an_email_is_never_removed_as_a_file(raw):
     assert refused.value.reason == "only_text"
 
 
+@pytest.mark.parametrize("name", ["ATT00001.htm", "ATT00002.txt", "ATT00001..txt", "att12345.html"])
+def test_words_that_a_mail_server_made_a_file_of_are_never_removed(name):
+    """Exchange does this to what was typed after a photo."""
+    kind = "plain" if name.endswith("txt") else "html"
+    later = f'Content-Type: text/{kind}; name="{name}"\nContent-Disposition: attachment\n\nWe got married!\n'
+    with pytest.raises(CannotRebuild) as refused:
+        clean(in_mixed("Content-Type: text/plain\n\nThe first photo:", later))
+    assert refused.value.reason == "only_text"
+
+
 def test_a_text_file_beside_a_message_is_removed():
     assert clean(in_mixed("Content-Type: text/plain\n\nSee the file", NAMED_TEXT)).text.startswith("See the")
 
