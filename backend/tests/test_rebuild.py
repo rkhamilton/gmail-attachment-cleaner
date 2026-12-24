@@ -196,6 +196,31 @@ def test_an_email_that_did_not_come_whole_is_refused(part, stored, reason):
     assert refused.value.reason == reason
 
 
+@pytest.mark.parametrize(
+    ("line", "refused"),
+    [
+        # As Gmail sent them over IMAP for an email whose header had letters that weren't encoded:
+        ("Subject: Die Hasen und die Fr\ufffdsche", True),
+        ('To: =?UTF-8?Q?"Zo=C3=AB_Quinn"_<zoe@example.com>,_Plain_Name_<plain?=\n'
+         " =?UTF-8?Q?@example.com>?=", True),
+        ("Reply-To: =?UTF-8?B?0JHQvtGA0LjRgSA8Ym9yaXNAZXhhbXBsZS5jb20+?=", True),
+        ("Subject: =?UTF-8?Q?Gr=C3=B6=C3=9Fe?=", False),
+        # As programs should write them:
+        ("To: =?UTF-8?Q?Zo=C3=AB?= <zoe@example.com>", False),
+        ("To: =?UTF-8?Q?zoe=40example.com?= <zoe@example.com>", False),
+    ],
+)  # fmt: skip
+def test_a_header_that_gmail_changed_is_refused(line, refused):
+    outline, parts = as_imap(in_mixed("Content-Type: text/plain\n\nHi"))
+    header = line.replace("\n", "\r\n").encode() + b"\r\n" + parts[Section("HEADER")]
+    if refused:
+        with pytest.raises(CannotRebuild) as cannot:
+            without_attachments(outline, parts | {Section("HEADER"): header}, "abc")
+        assert cannot.value.reason == "damaged"
+    else:
+        without_attachments(outline, parts | {Section("HEADER"): header}, "abc")
+
+
 def test_text_that_gmail_and_its_own_header_describe_differently_is_left_alone():
     outline, parts = as_imap(in_mixed(f"Content-Type: text/plain\n\n{b64encode(b'Dear Pat').decode()}"))
     parts[Section("1.MIME")] = b"Content-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\n"

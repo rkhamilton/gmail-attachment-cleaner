@@ -33,6 +33,11 @@ SIGNATURES = {
 
 _PARSE = policy.compat32.clone(linesep="\r\n", max_line_length=None, mangle_from_=False)
 _CONTENT_HEADERS = {b"content-type", b"content-transfer-encoding", b"content-disposition", b"content-id"}
+_WITH_ADDRESSES = {
+    *(b"from", b"sender", b"reply-to", b"to", b"cc", b"bcc"),
+    *(b"message-id", b"in-reply-to", b"references"),
+}
+_ENCODED_WORD = re.compile(rb"=\?[^?\s]+\?[bq]\?[^?]*\?=", re.I)
 _PLAIN = b'Content-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: base64\r\n'
 
 type Reason = Literal["signed", "nothing", "unreadable", "damaged"]
@@ -139,7 +144,28 @@ def without_attachments(outline: Outline, parts: dict[Section, bytes], mark: str
     _check(outline, parts)
     if any(section not in parts for section in sections(outline)):
         raise CannotRebuild("unreadable")
+    if any(_rewritten(parts[s]) for s in sections(outline) if s == HEADER or s.part.endswith(".MIME")):
+        raise CannotRebuild("damaged")
     return _Builder(outline, parts, "Attachments removed:").build(mark)
+
+
+def _rewritten(header: bytes) -> bool:
+    """Whether Gmail changed what a header says when it sent it over IMAP.
+
+    Some emails, often old ones, have letters such as ü in their header as they are, not encoded as they
+    should be. Over IMAP, Gmail replaces each one that isn't UTF-8 with U+FFFD. Otherwise it may encode the
+    whole line, along with the addresses in it, so nobody could reply to them. Found with the test account.
+    """
+    if "\ufffd".encode() in header:
+        return True
+    for line in _lines(header):
+        name, value = _name(line), line.partition(b":")[2]
+        rest = _ENCODED_WORD.sub(b"", value)
+        if rest == value:
+            continue
+        if (name in _WITH_ADDRESSES and b"@" not in rest) or (name in _CONTENT_HEADERS and not rest.strip()):
+            return True
+    return False
 
 
 def with_smaller(
