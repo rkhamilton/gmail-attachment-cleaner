@@ -1193,6 +1193,11 @@ export interface components {
        */
       frees: number;
       /**
+       * Adds
+       * @default 0
+       */
+      adds: number;
+      /**
        * Download
        * @default 0
        */

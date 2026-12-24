@@ -294,10 +294,11 @@ test("make pictures smaller, saving the full-size ones first", async ({
   await expect(page.getByText(/in a folder for each sender/)).toBeVisible();
   await page.screenshot({ path: "test-results/options.png" });
   await page.getByRole("button", { name: "Clean 1 email" }).click();
-  await page
-    .getByRole("alertdialog")
-    .getByRole("button", { name: "Clean 1 email" })
-    .click();
+  const asking = page.getByRole("alertdialog");
+  await expect(asking).toContainText(
+    /Until Trash is emptied, this uses about [\d.]+ [KM]B more storage\./,
+  );
+  await asking.getByRole("button", { name: "Clean 1 email" }).click();
   await expect(
     page.getByRole("heading", { name: "1 email cleaned" }),
   ).toBeVisible();

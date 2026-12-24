@@ -104,7 +104,7 @@ class _Builder:
         # An email the app made smaller before has a marker already.
         header = [line for line in lines(self.email.header()) if line_name(line) != MARKER.lower().encode()]
         marker = f"{MARKER}: {mark}\r\n".encode()
-        kept = self.outline.text_parts or self.files
+        kept = self.outline.kept() or self.files
         body = self._group("") if "" in self.outline.groups and kept else None
         if body is not None:
             return Built(b"".join(header) + marker + b"\r\n" + body, self.changed, self._reads())
@@ -126,6 +126,8 @@ class _Builder:
                 pieces.append(self._text(self.texts[part]))
             elif part in self.files:
                 pieces.append(self._file(part))
+            elif part in self.outline.untouched:
+                pieces.append(_part(self.email.header(part), self.email.body(part)))
             elif part in self.outline.groups and (body := self._group(part)) is not None:
                 pieces.append(_part(self.email.header(part), body))
         if not pieces:

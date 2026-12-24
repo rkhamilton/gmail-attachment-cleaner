@@ -63,6 +63,13 @@ class TextPart:
 
 
 @dataclass
+class UntouchedPart:
+    """A part that is neither the message's text nor a file to clean. Every copy has it exactly as it is."""
+
+    part: str
+
+
+@dataclass
 class Recipient:
     field: str  # "to", "cc" or "bcc" (Bcc is known only in the sender's own copy)
     name: str
@@ -103,6 +110,11 @@ class Outline:
     content_ids: dict[str, str]  # part number to Content-ID, by which the text shows a picture
     sizes: dict[str, int]  # part number to its size in bytes, exactly as stored (still encoded)
     boundaries: dict[str, bytes]  # group to what Gmail reads as the divider between its parts, if it says
+    untouched: list[str] = field(default_factory=list)  # the numbers of its UntouchedParts
+
+    def kept(self) -> list[str]:
+        """The parts that a copy without the files still has."""
+        return [*(text.part for text in self.text_parts), *self.untouched]
 
     def children(self, group: str) -> list[str]:
         """The parts directly inside a group, in order."""
@@ -534,6 +546,7 @@ def parse_outline(values: dict) -> Outline:
         content_ids=content_ids,
         sizes=sizes,
         boundaries=boundaries,
+        untouched=[part.part for part in parts if isinstance(part, UntouchedPart)],
     )
 
 
@@ -574,8 +587,13 @@ def _is_part(item: list) -> bool:
     return bool(item) and (isinstance(item[0], list) or (len(item) > 6 and (item[6] or b"").isdigit()))
 
 
+def is_invitation(content_type: str, name: str) -> bool:
+    """Whether a part is a meeting invitation, which the app never touches."""
+    return content_type in ("text/calendar", "application/ics") or name.lower().endswith(".ics")
+
+
 def _parts(body: list, section: str):
-    """The message's attachments and the parts holding its text, in order."""
+    """The message's attachments, the parts holding its text, and those never touched, in order."""
     if _is_group(body):
         for number, child in enumerate(_opened(body)[0], 1):
             yield from _parts(child, f"{section}.{number}" if section else str(number))
@@ -599,6 +617,9 @@ def _parts(body: list, section: str):
     parameters = _parameters(disposition[1] if disposition and len(disposition) > 1 else None)
     content_parameters = _parameters(body[2])
     name = parameters.get("filename") or content_parameters.get("name") or ""
+    if is_invitation(f"{kind}/{subtype}", name):
+        yield UntouchedPart(section or "1")
+        return
     if kind == "text" and not name and not is_attachment:
         # The message text itself, kept so its start can be shown without downloading the attachments.
         yield TextPart(

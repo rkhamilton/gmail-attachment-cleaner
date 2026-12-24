@@ -18,7 +18,7 @@ from .fakes import ADDRESS, FakeGmail, Stored
 class App:
     """One mailbox and database, shared across restarts."""
 
-    def __init__(self, engine, folder, messages, contents=None):
+    def __init__(self, engine, folder, messages, contents=None, indexed=False):
         self.engine = engine
         self.folder = folder
         self.mail = FakeGmail(messages)
@@ -29,7 +29,8 @@ class App:
         self.lost: list[str] = []  # emails that at some moment had no good version outside Trash
         self.runner: Runner | None = None
         self.may_go: set[str] = set()  # those the test itself deletes for good
-        add_messages(engine, [self.mail.listed(m) for m in messages])
+        if not indexed:
+            add_messages(engine, [self.mail.listed(m) for m in messages])
         self.start()
 
     def start(self) -> None:

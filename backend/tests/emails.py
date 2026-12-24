@@ -3,7 +3,15 @@
 from email import message_from_bytes
 
 from gmail_attachment_cleaner.email_parts import Email
-from gmail_attachment_cleaner.imap import HEADER, START, Attachment, Outline, Section, TextPart
+from gmail_attachment_cleaner.imap import (
+    HEADER,
+    START,
+    Attachment,
+    Outline,
+    Section,
+    TextPart,
+    is_invitation,
+)
 
 
 def crlf(text: str) -> bytes:
@@ -110,7 +118,10 @@ def as_imap(raw: bytes) -> Email:
         if about["Content-ID"]:
             outline.content_ids[part] = about["Content-ID"].strip("<>")
         name = about.get_filename() or ""
-        if kind.startswith("text/") and not name and about.get_content_disposition() != "attachment":
+        if is_invitation(kind, name):
+            outline.untouched.append(part)
+            parts[Section(part)] = body
+        elif kind.startswith("text/") and not name and about.get_content_disposition() != "attachment":
             charset = (about.get_param("charset") or "").lower()
             outline.text_parts.append(
                 TextPart(part, about.get_content_subtype(), charset, encoding, len(body))

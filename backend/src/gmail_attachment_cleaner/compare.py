@@ -30,7 +30,7 @@ def lost(email: Email, built: Built) -> str | None:
     outline, made = email.outline, split(built.raw)
     smaller = {file.part: file.new_size for file in built.files if file.new_size is not None}
     texts = {text.part: text for text in outline.text_parts}
-    kept = [*texts, *(a.part for a in outline.attachments)] if smaller else list(texts)
+    kept = outline.kept() + ([a.part for a in outline.attachments] if smaller else [])
     if not kept:  # only the note is left, so the header describes that instead
         return None if _about(email.header()) == _about(made[HEADER]) else "header"
     if _lines(email.header()) != _lines(made[HEADER]):
@@ -48,6 +48,8 @@ def lost(email: Email, built: Built) -> str | None:
         about, now = email.header(old), made[Section(f"{new}.MIME")]
         if before == after and _lines(about) == _lines(now):
             continue
+        if old in outline.untouched:
+            return "untouched"
         after = decode_exactly(after, "base64")  # how the app stores what it changes
         if old in texts:
             before = decode_exactly(before, texts[old].encoding)

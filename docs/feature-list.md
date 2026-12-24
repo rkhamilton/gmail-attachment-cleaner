@@ -29,6 +29,7 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
 
 ### 2. Indexing
 - Scan messages matching the Gmail query `has:attachment`.
+- **Meeting invitations aren't treated as attachments.** The app doesn't list, count, or remove them, and the cleaned copy keeps them. An email whose only file is an invitation isn't in the list.
 - Keep a local index of message metadata (date, sender, subject, size, labels, thread) and attachment metadata (filename, type, size). Review statuses are stored separately, so a new scan never loses them.
 - Fetch picture thumbnails and the start of each message's text for what is on screen and just ahead, and keep them locally within set limits. Videos show a tile with a play symbol.
 - Scans show progress, can be resumed after interruption, and re-scan incrementally (only new or changed messages).
@@ -48,7 +49,7 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
   - a checkbox, and buttons to keep or remove its files
   - sender, subject, and the start of the message text. For an email the person sent, the recipients ("To: Pat Doe and 2 others") and a **Sent** badge instead of the sender. Sent emails are often the best to clean, because the person already has the originals.
   - date and total size
-  - its files: picture thumbnails and video tiles, plus tiles with the name and size for PDF, Office, and other files. They sit beside the text where there's room, and under it otherwise. When there are more than fit, the last tile says how many more, and the preview shows them all. An attachment that also appears in another message of the same conversation is marked as a repeat.
+  - its files: picture thumbnails and video tiles, plus tiles with the name and size for PDF, Office, and other files. They sit beside the text where there's room, and under it otherwise. When there are more than fit, the last tile says how many more, and the preview shows them all. An attachment that also appears in an earlier message of the same conversation is marked as a repeat.
 - **Picture size** setting: small (the default) or large.
 - Pressing the row's text shows the whole message, with an **Open in Gmail** link to its thread in the Gmail website.
 - Sorted biggest first by default. The list can also be sorted by date or sender.
@@ -116,7 +117,7 @@ For each message in Ready to clean:
    - all labels, including Inbox, Sent, Starred, Important, categories, read/unread, and user labels
 4. Check that the copy exists with the same date, thread, and labels, then move the original to Trash.
 
-Before running, show a confirmation with the number of messages, the space freed, and a plain-words summary of what will happen. During the run, show progress. Stop finishes the message in progress and leaves the rest in Ready to clean, so they can be cleaned later. Messages that couldn't be cleaned are listed with the reason and can be tried again.
+Before running, show a confirmation with the number of messages, the space freed, and a plain-words summary of what will happen. If any emails will be downsized, it also says about how much more storage is used until Trash is emptied, because Gmail has both the original and the copy until then. During the run, show progress. Stop finishes the message in progress and leaves the rest in Ready to clean, so they can be cleaned later. Messages that couldn't be cleaned are listed with the reason and can be tried again.
 
 **Anything expected to take more than an hour gets a warning** with the estimate, before it starts: in the Downsize dialog, on Ready to clean, and when confirming a clean or an undo.
 

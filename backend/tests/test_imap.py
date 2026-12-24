@@ -137,6 +137,28 @@ def test_named_text_file_is_an_attachment():
     assert file.name == "notes.txt"
 
 
+@pytest.mark.parametrize(
+    ("kind", "name", "invitation"),
+    [
+        (b'"TEXT" "CALENDAR"', b"NIL", True),
+        (b'"TEXT" "CALENDAR"', b'("NAME" "meeting")', True),
+        (b'"APPLICATION" "ICS"', b"NIL", True),
+        (b'"APPLICATION" "OCTET-STREAM"', b'("NAME" "Invite.ICS")', True),
+        (b'"TEXT" "PLAIN"', b'("NAME" "=?UTF-8?Q?r=C3=A9union=2Eics?=")', True),
+        (b'"APPLICATION" "PDF"', b'("NAME" "invite.ics.pdf")', False),
+        (b'"APPLICATION" "OCTET-STREAM"', b'("NAME" "basics")', False),
+    ],
+)
+def test_an_invitation_is_neither_a_file_nor_the_messages_text(kind, name, invitation):
+    part = b"(" + kind + b" " + name + b' NIL NIL "BASE64" 780 NIL NIL NIL)'
+    answer = response(mixed(TEXT, part, PHOTO))
+    details, outline = parse_details(answer), parse_outline(_values(answer))
+    files = ["3"] if invitation else ["2", "3"]
+    assert [a.part for a in details.attachments] == [a.part for a in outline.attachments] == files
+    assert [t.part for t in details.text_parts] == [t.part for t in outline.text_parts] == ["1"]
+    assert outline.untouched == (["2"] if invitation else [])
+
+
 def test_forwarded_email_counts_as_one_attachment():
     forwarded = (
         b'("MESSAGE" "RFC822" NIL NIL NIL "7BIT" 5000 ' + ENVELOPE + b" " + mixed(TEXT, PHOTO) + b" 80 NIL "

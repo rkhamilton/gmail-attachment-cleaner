@@ -2678,6 +2678,11 @@
             "title": "Frees",
             "default": 0
           },
+          "adds": {
+            "type": "integer",
+            "title": "Adds",
+            "default": 0
+          },
           "download": {
             "type": "integer",
             "title": "Download",

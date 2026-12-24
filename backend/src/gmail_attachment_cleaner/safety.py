@@ -123,7 +123,7 @@ def _would_lose_its_only_text(email: Email) -> bool:
     """Some old programs gave the message itself a file name, so it looks like an attached file."""
 
     def says_something(text) -> bool:
-        if text.subtype not in ("plain", "html"):  # such as an invitation
+        if text.subtype not in ("plain", "html"):  # such as text/enriched
             return True
         return bool(message_text(email.body(text.part), text.subtype, text.charset, text.encoding))
 

@@ -187,7 +187,7 @@ def texts(outline: Outline, parts: dict[Section, bytes]) -> list[tuple[str, str]
     if "" not in outline.groups:
         whole = [(parts[Section("HEADER")], parts[Section("TEXT")])] if Section("TEXT") in parts else []
     else:
-        whole = [(parts[Section(f"{t.part}.MIME")], parts[Section(t.part)]) for t in outline.text_parts]
+        whole = [(parts[Section(f"{part}.MIME")], parts[Section(part)]) for part in outline.kept()]
     found = []
     for head, body in whole:
         part = message_from_bytes(head.rstrip(b"\r\n") + b"\r\n\r\n" + body)

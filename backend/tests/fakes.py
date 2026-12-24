@@ -22,6 +22,7 @@ from gmail_attachment_cleaner.imap import (
     Recipient,
     Section,
     TextPart,
+    is_invitation,
 )
 
 ADDRESS = "person@example.com"
@@ -257,10 +258,12 @@ class FakeGmail:
 
     def listed(self, details: MessageDetails) -> MessageDetails:
         """An email as Gmail lists it, with its true size: as the test says, or larger if its parts are. Its
-        text has its true size too."""
+        text has its true size too. An invitation isn't among its files."""
         stored = self._unfilled(details)
         texts = [replace(text, size=len(stored[text.part])) for text in details.text_parts]
-        return replace(details, size=max(details.size, len(_joined(stored))), text_parts=texts)
+        files = [a for a in details.attachments if not is_invitation(a.content_type, a.name)]
+        size = max(details.size, len(_joined(stored)))
+        return replace(details, size=size, text_parts=texts, attachments=files)
 
     def parts(self, details: MessageDetails) -> dict[str, bytes]:
         """Every part of an email as it is stored. Its first file ends with as many spaces as make the email
@@ -323,10 +326,12 @@ class FakeMailbox:
         found = {}
         for uid in uids:
             if m := self.gmail.messages.get(uid):
-                stored, texts = self.gmail.parts(m), self.gmail.listed(m).text_parts
+                stored, listed = self.gmail.parts(m), self.gmail.listed(m)
+                texts, files = listed.text_parts, listed.attachments
                 sizes = {p.part: len(stored[p.part]) for p in [*texts, *m.attachments]}
                 groups, edges = {"": "mixed"}, {"": b"B"}
-                found[uid] = Outline(m.id, m.attachments, texts, groups, {}, sizes, edges)
+                untouched = [a.part for a in m.attachments if a not in files]
+                found[uid] = Outline(m.id, files, texts, groups, {}, sizes, edges, untouched)
         return found
 
     def parts(self, uids: list[int], sections: list[Section]) -> dict[int, dict[Section, bytes]]:

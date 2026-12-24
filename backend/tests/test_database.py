@@ -51,13 +51,16 @@ def database_at(folder, revision: str):
     engine.dispose()
 
 
-def test_an_update_cut_off_halfway_leaves_a_database_the_app_can_open(tmp_path, monkeypatch):
-    with database_at(tmp_path, "c17374af3c64"):
+@pytest.mark.parametrize(
+    ("before", "reached"), [("c17374af3c64", "f47a0c2e81b9"), ("a1b6d9305c7e", "d92f4b7c1e05")]
+)
+def test_an_update_cut_off_halfway_leaves_a_database_the_app_can_open(tmp_path, monkeypatch, before, reached):
+    with database_at(tmp_path, before):
         pass
     real = command.upgrade
 
     def cut_off(config, revision):
-        real(config, "f47a0c2e81b9")
+        real(config, reached)
         raise KeyboardInterrupt
 
     monkeypatch.setattr(command, "upgrade", cut_off)
@@ -68,7 +71,7 @@ def test_an_update_cut_off_halfway_leaves_a_database_the_app_can_open(tmp_path, 
     with engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
     engine.dispose()
-    assert version == "c17374af3c64"
+    assert version == before
     open_database(tmp_path / "index.sqlite3").dispose()
 
 

@@ -508,7 +508,6 @@ def test_a_file_that_may_hold_the_message_is_never_removed(name, kind):
         ("text/html", True),
         ("text/enriched", True),
         ("application/pdf", False),  # an ordinary file, as in many automatic invoices
-        ("text/calendar", False),
         ("image/png", False),
     ],
 )

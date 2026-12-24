@@ -41,8 +41,8 @@ def kept(outline: Outline) -> list[Section]:
     needed = [HEADER]
     if "" in outline.groups:
         needed += [Section(f"{group}.MIME") for group in outline.groups if group]
-        for text in outline.text_parts:
-            needed += [Section(f"{text.part}.MIME"), Section(text.part)]
+        for part in outline.kept():
+            needed += [Section(f"{part}.MIME"), Section(part)]
     return needed
 
 
@@ -93,7 +93,8 @@ class Email:
         for some letters that aren't encoded, and some emails lack their last divider.
         """
         # Gmail sends a line stored with a bare line feed a byte longer than that: see imap.is_whole.
-        bare = any(len(self.parts.get(Section(t.part), b"")) > t.size for t in self.outline.text_parts)
+        sizes = self.outline.sizes
+        bare = any(len(self.parts.get(Section(part), b"")) > sizes[part] for part in self.outline.kept())
         ending = 1 if bare else 2
 
         def stored(data: bytes) -> int:
@@ -107,7 +108,7 @@ class Email:
 
         def body(part: str) -> int:
             if part not in self.outline.groups:
-                return self.outline.sizes[part or "1"]
+                return sizes[part or "1"]
             divider = len(b"--" + boundary(self.header(part)))
             inside = self.outline.children(part)
             pieces = (longest(self.header(child)) + body(child) for child in inside)
@@ -127,7 +128,7 @@ class Email:
         """Whether a whole email, once split, has exactly the parts, and the sizes, that Gmail describes."""
         files = {s.part for s in self.parts if not _is_header(s)}
         pieces = {s.part.removesuffix(".MIME") for s in self.parts if _is_header(s) and s != HEADER}
-        described = {part.part for part in [*self.outline.attachments, *self.outline.text_parts]}
+        described = {*(a.part for a in self.outline.attachments), *self.outline.kept()}
         if files != described or pieces - files != {group for group in self.outline.groups if group}:
             return False
         return all(len(self.body(part)) == self.outline.sizes.get(part) for part in files)

@@ -51,6 +51,7 @@ class Queue(BaseModel):
     remove: int = 0  # emails
     downsize: int = 0
     frees: int = 0  # bytes; an estimate if any email is set to Downsize
+    adds: int = 0  # bytes, about: the copies of the emails set to Downsize, until their originals are deleted
     download: int = 0  # bytes of files, about
     seconds: int = 0  # about how long it takes, if that's within a day
     days: int = 1  # how many it takes, at the most the app downloads and uploads in one
@@ -175,6 +176,8 @@ def review(engine: Engine, running: Iterable[str] = (), options: Options | None 
             remove=len(work) - downsize,
             downsize=downsize,
             frees=sum(w.frees for w in work),
+            # Not `upload`, which counts videos as if they stayed as large.
+            adds=sum(max(0, w.size - w.frees) for w in work if w.action == "downsize"),
             download=sum(w.download for w in work if w.whole),
             seconds=plan.seconds(work),
             days=plan.days(work),

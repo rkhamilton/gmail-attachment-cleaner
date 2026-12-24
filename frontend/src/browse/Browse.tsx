@@ -65,6 +65,7 @@ const NOTHING_QUEUED: Queue = {
   remove: 0,
   downsize: 0,
   frees: 0,
+  adds: 0,
   download: 0,
   seconds: 0,
   days: 1,

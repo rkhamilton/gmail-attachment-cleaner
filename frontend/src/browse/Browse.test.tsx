@@ -343,6 +343,7 @@ class FakeServer {
       remove: n("remove"),
       downsize: n("downsize"),
       frees: (n("remove") + n("downsize")) * 1_000_000,
+      adds: 0,
       download: 0,
       ...this.time,
     };
@@ -1582,6 +1583,7 @@ const queue = (some: Partial<Queue>): Queue => ({
   remove: 0,
   downsize: 0,
   frees: 0,
+  adds: 0,
   download: 0,
   seconds: 60,
   days: 1,
@@ -1640,6 +1642,19 @@ describe("cleaning", () => {
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
       "Cleaning will take about 3 days.",
     );
+  });
+
+  it("says how much more storage is used until Trash is emptied, if it downsizes", async () => {
+    const adds = 1_234_000_000;
+    await openReady(reviewed({ remove: 1, downsize: 1, adds }));
+    await user.click(button("Clean 2 emails"));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "Until Trash is emptied, this uses about 1.2 GB more storage.",
+    );
+    send(reviewed({ remove: 2 }));
+    expect(dialog).toHaveTextContent("Remove the files from 2 emails?");
+    expect(dialog).not.toHaveTextContent("more storage");
   });
 
   it("warns only when cleaning takes more than an hour", async () => {

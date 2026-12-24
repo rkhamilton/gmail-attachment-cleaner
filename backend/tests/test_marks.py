@@ -240,6 +240,15 @@ def test_space_to_free_is_what_gmail_stores(marks, index, engine):
     assert found.queue.frees == 944_210 + STORED
 
 
+def test_only_the_copies_of_downsized_emails_count_as_storage_used_meanwhile(marks, engine, filmed):
+    marks.mark([C], "remove")
+    assert review(engine).queue.adds == 0
+    marks.mark([A, filmed], "downsize", TWO)
+    video = 2_500_000 * 78 / 57  # what halving it frees
+    copies = (5 * MB - 944_210) + (8 * MB - 944_210 - video)
+    assert review(engine).queue.adds == pytest.approx(copies, abs=1)
+
+
 def test_a_photo_that_would_hardly_get_smaller_frees_nothing(marks, index, engine):
     big = DownsizeSettings(megapixels=4, quality=95)  # about 1.3 MB each, and this one is 1 MB
     marks.mark([A], "downsize", big)

@@ -214,6 +214,8 @@ function Confirm({
                 {queue.days > 1
                   ? ". The space is freed 30 days after each email is cleaned."
                   : ` by ${day(back)}.`}
+                {queue.downsize > 0 &&
+                  ` Until Trash is emptied, this uses about ${size(queue.adds)} more storage.`}
               </span>
             </li>
           </ul>

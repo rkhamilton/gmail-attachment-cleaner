@@ -37,8 +37,9 @@ def start_app(engine, tmp_path, monkeypatch):
     monkeypatch.setattr(gmail, "UNITS_PER_MINUTE", 10**9)
     started = []
 
-    def start(messages, contents=None) -> App:
-        started.append(App(engine, tmp_path, messages, contents))
+    def start(messages, contents=None, indexed=False) -> App:
+        """`indexed` if the database has the emails already."""
+        started.append(App(engine, tmp_path, messages, contents, indexed))
         return started[-1]
 
     yield start
