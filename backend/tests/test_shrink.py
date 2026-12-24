@@ -225,6 +225,13 @@ def several_heic() -> bytes:
     return out.getvalue()
 
 
+def moving_heic() -> bytes:
+    """Its first picture alone, which is all that the app's library sees of one, but named a sequence too."""
+    still = heic()
+    assert still[16:28] == b"mif1heicmiaf"
+    return still[:16] + b"mif1heichevc" + still[28:]
+
+
 def heic_saying_something_else() -> bytes:
     file = pillow_heif.from_pillow(read(PHOTO))
     file.info["metadata"] = [{"type": "iptc", "content_type": "", "data": b"Beach at noon"}]
@@ -245,6 +252,7 @@ def png() -> bytes:
         (cmyk, "colors"),
         (lambda: heic(read(PHOTO).convert("RGBA")), "colors"),
         (several_heic, "several"),
+        (moving_heic, "several"),
         (lambda: two_in_one(struct.pack("<L", 0x020001)), "several"),  # a panorama
         (png, "format"),
         (lambda: cut_in_half(PHOTO), "damaged"),
@@ -263,7 +271,7 @@ def png() -> bytes:
         (heic_saying_something_else, "information"),
     ],
     ids=[
-        *("cmyk", "alpha", "several", "panorama", "png", "cut", "cut-heic", "cut-tiled-heic"),
+        *("cmyk", "alpha", "several", "moving", "panorama", "png", "cut", "cut-heic", "cut-tiled-heic"),
         *("cut-with-an-ending", "zeros", "faulty-exif", "wide-colors", "hdr", "broken", "empty", "bad-exif"),
         *("long-xmp", "other-information"),
     ],

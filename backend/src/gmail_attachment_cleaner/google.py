@@ -5,6 +5,7 @@ import hashlib
 import json
 import secrets
 import ssl
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, Protocol
 from urllib.parse import urlencode
@@ -60,6 +61,21 @@ def network_error(error: BaseException) -> NetworkError:
     while cause and not isinstance(cause, ssl.SSLCertVerificationError):
         cause = cause.__cause__ or cause.__context__
     return Intercepted() if cause else NetworkError()
+
+
+type Auth = Callable[[requests.PreparedRequest], requests.PreparedRequest]
+
+
+def authorization(access_token: str | None) -> Auth:
+    """The `auth` for a request to Google. Every request must have one, even if it needs no token. Otherwise,
+    the web library looks for a `.netrc` file on the computer, and may send Google another site's password."""
+
+    def add(request: requests.PreparedRequest) -> requests.PreparedRequest:
+        if access_token:
+            request.headers["Authorization"] = f"Bearer {access_token}"
+        return request
+
+    return add
 
 
 @dataclass(frozen=True)
@@ -171,9 +187,7 @@ class RealGoogle:
 
     def address(self, access_token: str) -> str:
         try:
-            response = requests.get(
-                PROFILE_URL, headers={"Authorization": f"Bearer {access_token}"}, timeout=TIMEOUT
-            )
+            response = requests.get(PROFILE_URL, auth=authorization(access_token), timeout=TIMEOUT)
         except requests.RequestException as error:
             raise network_error(error) from error
         if response.status_code == 403 and _gmail_api_disabled(response):
@@ -202,7 +216,7 @@ class RealGoogle:
     @staticmethod
     def _post(url: str, data: dict) -> requests.Response:
         try:
-            return requests.post(url, data=data, timeout=TIMEOUT)
+            return requests.post(url, data=data, auth=authorization(None), timeout=TIMEOUT)
         except requests.RequestException as error:
             raise network_error(error) from error
 

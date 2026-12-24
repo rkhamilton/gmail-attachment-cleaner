@@ -4,6 +4,7 @@ A video goes in, and a smaller one of the same kind or a reason to leave it alon
 only what can be done simply and reliably is touched, and the result is checked against the original.
 """
 
+import logging
 import re
 import tempfile
 from collections.abc import Callable
@@ -14,6 +15,8 @@ from pathlib import Path
 from . import ffmpeg, mp4
 from .options import SMALLER_BY, VideoQuality, VideoSize
 from .shrink import LeftAlone
+
+log = logging.getLogger(__name__)
 
 MOST_SECONDS = 30 * 60  # on one video, and then it's left alone
 SHORT_SIDE = {"1080p": 1080, "720p": 720}
@@ -26,12 +29,11 @@ _LOWER: dict[VideoQuality, int] = {"best": 0, "balanced": 3, "smaller": 6}
 
 STEREO, MONO = 128_000, 80_000  # bits a second for sound
 
-# Tracks that aren't carried over: notes about each moment, such as where faces are, clocks, and an iPhone's
-# second sound track, for headphones that follow the head.
-NOTES = ("meta", "tmcd")
+# Tracks that aren't carried over: clocks, an iPhone's notes about each moment, such as where faces are, and
+# its second sound track, for headphones that follow the head.
+NOTES, CLOCK = "meta", "tmcd"
+IPHONE_NOTES = "mebx"  # any other camera's notes may say where it went or how it moved, which would be missed
 SPATIAL_SOUND = "apac"
-# Where a GoPro and Google's cameras keep where they were and how they moved, which would be missed.
-MOTION = ("gpmd", "camm")
 # How a video says it is 3D or all around. Without it, the new one would look wrong.
 SPECIAL = {b"st3d", b"sv3d", b"vexu", b"hfov", b"lhvC"}
 
@@ -93,12 +95,12 @@ def _tracks(movie: mp4.Movie) -> tuple[mp4.Track, mp4.Track | None]:
     """The pictures and the sound, if there is nothing else that would be missed."""
     pictures = movie.of("vide")
     sounds = [track for track in movie.of("soun") if track.codec != SPATIAL_SOUND]
-    others = [track for track in movie.tracks if track.kind not in ("vide", "soun", *NOTES)]
+    others = [track for track in movie.tracks if track.kind not in ("vide", "soun", NOTES, CLOCK)]
     if not pictures:
         raise LeftAlone("format")
     if len(pictures) > 1 or len(sounds) > 1 or others or (movie.of("soun") and not sounds):
         raise LeftAlone("several")
-    if any(track.codec in MOTION for track in movie.tracks):
+    if any(track.codec != IPHONE_NOTES for track in movie.of(NOTES)):
         raise LeftAlone("information")
     if pictures[0].extras & SPECIAL:
         raise LeftAlone("format")
@@ -198,3 +200,6 @@ def _ffmpeg(video: Path, arguments: list[str], check: Callable[[], None], say: s
         raise LeftAlone("slow") from None
     except ffmpeg.Failed:
         raise LeftAlone("damaged") from None
+    except (OSError, RuntimeError) as error:  # as in shrink.py
+        log.warning("Couldn't make a video smaller, so it stays as it is: %r", error)
+        raise LeftAlone("unchecked") from None

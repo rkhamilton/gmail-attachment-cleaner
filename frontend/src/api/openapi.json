@@ -2180,6 +2180,13 @@
             "type": "integer",
             "title": "Nothing To Downsize"
           },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skipped"
+          },
           "undo": {
             "anyOf": [
               {
@@ -2202,6 +2209,7 @@
           "signed",
           "running",
           "nothing_to_downsize",
+          "skipped",
           "undo",
           "queue"
         ],

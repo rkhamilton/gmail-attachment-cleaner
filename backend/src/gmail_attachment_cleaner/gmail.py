@@ -22,7 +22,7 @@ from uuid import uuid4
 import requests
 
 from .email_parts import MARKER
-from .google import NetworkError, SignInExpired, network_error
+from .google import NetworkError, SignInExpired, authorization, network_error
 from .reader import PauseFile, next_pause
 from .records import Records
 from .storage import write_private
@@ -88,16 +88,14 @@ type Send = Callable[[Request], Response]  # raises NetworkError if no answer ca
 
 
 def send_to_google(request: Request) -> Response:
-    headers = {"Authorization": f"Bearer {request.token}"}
-    if request.content_type:
-        headers["Content-Type"] = request.content_type
     try:
         response = requests.request(
             request.method,
             request.url,
             params=request.params,
-            headers=headers,
+            headers={"Content-Type": request.content_type} if request.content_type else {},
             data=request.body,
+            auth=authorization(request.token),
             timeout=TIMEOUT,
         )
     except requests.RequestException as error:

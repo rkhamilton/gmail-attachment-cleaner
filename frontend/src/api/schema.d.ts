@@ -983,6 +983,8 @@ export interface components {
       running: number;
       /** Nothing To Downsize */
       nothing_to_downsize: number;
+      /** Skipped */
+      skipped: string[];
       /** Undo */
       undo: number | null;
       queue: components["schemas"]["Queue"];

@@ -68,8 +68,9 @@ def test_the_queue_is_never_filtered(marks, index):
 
 def test_marks_that_cant_apply_leave_the_status_as_it_was(marks, index):
     marks.mark([C], "keep")
-    marked = marks.mark([A, B, C, DRAFT], "downsize")
+    marked = marks.mark([A, B, C, DRAFT, "gone"], "downsize")
     assert (marked.marked, marked.drafts, marked.nothing_to_downsize) == (1, 1, 2)
+    assert marked.skipped == [B, C, DRAFT, "gone"]
     assert statuses(index) == {
         A: "downsize",
         B: "unreviewed",
@@ -252,7 +253,9 @@ def test_only_the_copies_of_downsized_emails_count_as_storage_used_meanwhile(mar
 def test_a_photo_that_would_hardly_get_smaller_frees_nothing(marks, index, engine):
     big = DownsizeSettings(megapixels=4, quality=95)  # about 1.3 MB each, and this one is 1 MB
     marks.mark([A], "downsize", big)
-    assert (index.rows([A])[0].frees, review(engine).queue.frees) == (0, 0)
+    queue = review(engine).queue
+    assert (index.rows([A])[0].frees, queue.frees) == (0, 0)
+    assert queue.adds == 0  # it gets no copy
 
 
 FOUR = DownsizeSettings(megapixels=4)  # about 530 KB a photo, so a photo of 1 MB frees 470,000 * 78 / 57

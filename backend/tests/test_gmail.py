@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from gmail_attachment_cleaner import gmail as module
+from gmail_attachment_cleaner import google as sign_in
 from gmail_attachment_cleaner.gmail import Gmail, LimitReached, Refused, Response
 from gmail_attachment_cleaner.google import NetworkError, SignInExpired
 
@@ -391,6 +392,25 @@ def test_requests_go_through_the_web_library_as_written(web, over_the_web):
     assert json.loads(modify[4]) == {"addLabelIds": ["X"], "removeLabelIds": []}
     assert trash[:2] == ("POST", "/gmail/v1/users/me/messages/a/trash")
     assert {request[3]["Authorization"] for request in web.asked} == {"Bearer the-token"}
+
+
+def test_another_sites_password_on_the_computer_is_never_sent(web, over_the_web, tmp_path, monkeypatch):
+    netrc = tmp_path / "netrc"
+    netrc.write_text("default login pat password secret-of-another-site\n")
+    netrc.chmod(0o600)
+    monkeypatch.setenv("NETRC", str(netrc))
+    address = f"http://127.0.0.1:{web.server_address[1]}/"
+    monkeypatch.setattr(sign_in, "PROFILE_URL", address)
+    web.answers += [
+        (200, {}, b"{}"),
+        (200, {}, json.dumps({"emailAddress": "pat@example.com"}).encode()),
+        (200, {}, json.dumps({"access_token": "a"}).encode()),
+    ]
+    over_the_web.trash("a")
+    sign_in.RealGoogle().address("the-token")
+    sign_in.RealGoogle().access_token(sign_in.Key("id", "secret", address, address), "refresh")
+    sent = [request[3].get("Authorization") for request in web.asked]
+    assert sent == ["Bearer the-token", "Bearer the-token", None]
 
 
 def test_a_limit_is_recognised_over_the_web(web, over_the_web):

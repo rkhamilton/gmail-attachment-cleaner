@@ -166,7 +166,9 @@ function Confirm({
           <ul className="points">
             <li>
               <Icon name="undo" size={20} />
-              <span>You can undo this for 30 days on the Cleaned page.</span>
+              <span>
+                You can undo this for up to 30 days on the Cleaned page.
+              </span>
             </li>
             <li>
               {state.options?.save ? (
@@ -214,7 +216,7 @@ function Confirm({
                 {queue.days > 1
                   ? ". The space is freed 30 days after each email is cleaned."
                   : ` by ${day(back)}.`}
-                {queue.downsize > 0 &&
+                {queue.adds > 0 &&
                   ` Until Trash is emptied, this uses about ${size(queue.adds)} more storage.`}
               </span>
             </li>

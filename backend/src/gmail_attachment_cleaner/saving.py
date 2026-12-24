@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 
 SPARE = 1_000_000_000  # bytes a run leaves free on the disk
 SENT_BY_ME = "Sent by me"
+_FAILED = (errno.ENOSPC, errno.EDQUOT, errno.EIO)  # a drive failed to keep something. Others: it can't
 _lock = threading.Lock()  # a run and the preview may choose the same name at the same moment
 
 type Why = Literal["disk_full", "folder_gone", "no_room"]  # the last is about the app's own folder
@@ -100,11 +101,11 @@ def _write(folder: Path, date: datetime, name: str, data: bytes) -> Path:
         path = _claim(folder, f"{date.astimezone():%Y-%m-%d} {safe_name(name)}")
         try:
             temporary.replace(path)
+            _keep_names(folder)
+            _keep_names(folder.parent)  # the sender's folder may be new
         except OSError:
-            path.unlink(missing_ok=True)  # still the empty one just made
+            path.unlink(missing_ok=True)  # or the next try would take it for saved
             raise
-        _keep_names(folder)
-        _keep_names(folder.parent)  # the sender's folder may be new
         return path
     finally:
         with contextlib.suppress(OSError):
@@ -115,12 +116,15 @@ def _keep_names(folder: Path) -> None:
     """Put the names in a folder on the disk, or a power cut could lose one whose contents are there."""
     if sys.platform == "win32":  # which can't do this for a folder, and records names in its journal
         return
-    with contextlib.suppress(OSError):  # some drives can't either
+    try:
         descriptor = os.open(folder, os.O_RDONLY)
         try:
             _flush(descriptor)
         finally:
             os.close(descriptor)
+    except OSError as error:
+        if error.errno in _FAILED:
+            raise
 
 
 def _flush(descriptor: int) -> None:
@@ -131,7 +135,7 @@ def _flush(descriptor: int) -> None:
             fcntl.fcntl(descriptor, fcntl.F_FULLFSYNC)
             return
         except OSError as error:
-            if error.errno in (errno.ENOSPC, errno.EDQUOT, errno.EIO):  # it failed, not: it can't
+            if error.errno in _FAILED:
                 raise
     os.fsync(descriptor)
 

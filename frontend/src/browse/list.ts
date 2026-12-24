@@ -523,13 +523,18 @@ export class EmailListStore {
     }
     const result = await save;
     if (result.undo != null) this.undo.set(result.undo, before);
-    if (result.marked) for (const id of ids) this.decided.set(id, status);
+    const skipped = new Set(result.skipped);
+    for (const id of ids)
+      if (!skipped.has(id)) {
+        this.decided.set(id, status);
+        this.selected.delete(id);
+      }
     this.folds += 1;
     if (this.view === "queue")
       await this.relist(); // the Queue shows only what is queued
     else {
       this.refreshRows();
-      this.changed(); // their rows are out of date now, so what was decided on leaves the selection
+      this.changed();
     }
     // An open preview shows its email's status even if the email has left the list.
     if (ids.length === 1 && !this.index.has(ids[0])) await this.fetch(ids);

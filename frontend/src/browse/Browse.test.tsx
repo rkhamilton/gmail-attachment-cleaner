@@ -236,21 +236,23 @@ class FakeServer {
     if (path === "/api/marks") {
       const { ids, status, downsize } = body as Mark;
       this.before = structuredClone(this.rows);
-      let marked = 0;
+      const skipped = new Set(ids);
       for (const r of [...this.rows, ...this.others]) {
         if (!ids.includes(r.id)) continue;
         if (status !== "unreviewed" && !r.marks.includes(status)) continue;
         r.status = status;
         r.downsize = downsize ?? null;
         r.frees = isQueued(status) ? 1_000_000 : null;
-        marked += 1;
+        skipped.delete(r.id);
       }
+      const marked = ids.length - skipped.size;
       return json({
         marked,
         drafts: 0,
-        signed: ids.length - marked,
+        signed: skipped.size,
         running: 0,
         nothing_to_downsize: 0,
+        skipped: [...skipped],
         undo: marked ? 7 : null,
         queue: this.queue(),
       });
@@ -1652,9 +1654,12 @@ describe("cleaning", () => {
     expect(dialog).toHaveTextContent(
       "Until Trash is emptied, this uses about 1.2 GB more storage.",
     );
-    send(reviewed({ remove: 2 }));
-    expect(dialog).toHaveTextContent("Remove the files from 2 emails?");
-    expect(dialog).not.toHaveTextContent("more storage");
+    // Files are only removed, or nothing is expected to get smaller, so no copy is added.
+    for (const queue of [{ remove: 2 }, { downsize: 2 }]) {
+      send(reviewed(queue));
+      expect(dialog).toHaveTextContent("2 emails?");
+      expect(dialog).not.toHaveTextContent("more storage");
+    }
   });
 
   it("warns only when cleaning takes more than an hour", async () => {

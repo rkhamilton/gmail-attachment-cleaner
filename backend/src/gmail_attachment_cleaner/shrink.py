@@ -13,7 +13,7 @@ import re
 import struct
 import tempfile
 import warnings
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -39,7 +39,7 @@ type Why = Literal[
     "several",  # separate pictures in one file, or tracks of a video
     "information",  # something it says about itself couldn't be carried over
     "slow",  # it would take too long
-    "unchecked",  # ffmpeg couldn't be run to see whether a photo is damaged
+    "unchecked",  # ffmpeg couldn't be run, to see whether a photo is damaged or to make a video smaller
 ]
 
 
@@ -80,10 +80,13 @@ LEFT_OUT = [
 ]
 
 
-def shrink(data: bytes, megapixels: int, quality: int, folder: Path) -> bytes:
+def shrink(
+    data: bytes, megapixels: int, quality: int, folder: Path, check: Callable[[], None] = lambda: None
+) -> bytes:
     """The picture as a smaller JPEG. Raises LeftAlone if it should stay as it is.
 
-    `folder` is where the file that ffmpeg reads goes meanwhile.
+    `folder` is where the file that ffmpeg reads goes meanwhile. `check` is called often while it does, and
+    what it raises ends the work.
     """
     try:
         with warnings.catch_warnings():
@@ -97,6 +100,8 @@ def shrink(data: bytes, megapixels: int, quality: int, folder: Path) -> bytes:
                         image, blocks = _from_jpeg(picture, data, megapixels)
                     case "HEIF":
                         kind = "HEIC"
+                        if _says_it_moves(data):
+                            raise LeftAlone("several")
                         image, blocks = _from_heic(picture, megapixels)
                     case _:
                         raise LeftAlone("format")
@@ -111,7 +116,7 @@ def shrink(data: bytes, megapixels: int, quality: int, folder: Path) -> bytes:
     made = _joined(image, [_sized(block, *image.size) for block in blocks], quality)
     if len(made) > len(data) * (1 - SMALLER_BY):
         raise LeftAlone("small")
-    _read_strictly(data, kind, folder)  # last, so that only a photo that would be replaced is read
+    _read_strictly(data, kind, folder, check)  # last, so that only a photo that would be replaced is read
     return made
 
 
@@ -124,7 +129,7 @@ _READ = {
 }
 
 
-def _read_strictly(data: bytes, kind: str, folder: Path) -> None:
+def _read_strictly(data: bytes, kind: str, folder: Path, check: Callable[[], None]) -> None:
     """Raise LeftAlone unless ffmpeg reads the whole photo without a complaint."""
     reading, taking = _READ[kind]
     try:
@@ -132,7 +137,8 @@ def _read_strictly(data: bytes, kind: str, folder: Path) -> None:
             photo = Path(read_in, "photo")
             photo.write_bytes(data)
             reading = ["-err_detect", "explode", *reading]
-            said = ffmpeg.run(photo, reading, [*taking, "-f", "null", "-"], seconds=MOST_SECONDS)
+            taking = [*taking, "-f", "null", "-"]
+            said = ffmpeg.run(photo, reading, taking, seconds=MOST_SECONDS, check=check)
     except ffmpeg.Failed:
         raise LeftAlone("damaged") from None
     except ffmpeg.TooSlow:
@@ -166,6 +172,14 @@ def _from_jpeg(picture, data: bytes, megapixels: int) -> tuple[Image.Image, list
         and not any(marker == out and contents.startswith(start) for out, start in LEFT_OUT)
     ]
     return _resized(picture, size), blocks
+
+
+def _says_it_moves(heic: bytes) -> bool:
+    """Whether the names of its kinds, at the start, include one of a sequence. The library reads only the
+    first picture of one. A sequence usually has the names of a still too."""
+    end = min(int.from_bytes(heic[:4]), len(heic))
+    kinds = {heic[at : at + 4] for at in (8, *range(16, end, 4))}
+    return not kinds.isdisjoint((b"msf1", b"hevc", b"hevx"))
 
 
 def _from_heic(picture, megapixels: int) -> tuple[Image.Image, list[Block]]:

@@ -3,6 +3,7 @@
 import logging
 import os
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Callable
@@ -13,7 +14,7 @@ import imageio_ffmpeg
 
 log = logging.getLogger(__name__)
 
-LOOK_EVERY = 0.25  # seconds between checks that the person hasn't pressed Stop
+LOOK_EVERY = 0.25  # seconds between checks that the person hasn't pressed Stop or closed the app
 THREADS = str(max(1, (os.cpu_count() or 2) // 2))  # so the computer can still be used
 
 
@@ -52,7 +53,14 @@ def run(
         # On Windows, these keep it at a low priority and without a window of its own.
         flags = [getattr(subprocess, name, 0) for name in ("BELOW_NORMAL_PRIORITY_CLASS", "CREATE_NO_WINDOW")]
         process = subprocess.Popen(
-            command, stdin=subprocess.DEVNULL, stdout=said, stderr=said, creationflags=sum(flags)
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=said,
+            stderr=said,
+            creationflags=sum(flags),
+            # Ctrl+C, which stops the app, would otherwise stop ffmpeg too, and the file would seem damaged.
+            # On Windows, not having a window prevents that.
+            process_group=None if sys.platform == "win32" else 0,
         )
         try:
             if hasattr(os, "setpriority"):

@@ -1,6 +1,6 @@
 # Photo and video settings
 
-Size and quality are chosen each time you click **Downsize**. The app never enlarges a file, and leaves it unchanged unless the new one is at least 20% smaller. It also leaves a photo unchanged if it finds damage in it or a fault in its metadata, and a video that records where a GoPro or Google camera went or how it moved.
+Size and quality are chosen each time you click **Downsize**. The app never enlarges a file, and leaves it unchanged unless the new one is at least 20% smaller. It also leaves a photo unchanged if it notices damage in it or a fault in its metadata, and a video with a camera's own record of each moment, such as where a drone or a GoPro went. An iPhone's notes don't count.
 
 | | Photos | Videos |
 |---|---|---|
@@ -9,7 +9,7 @@ Size and quality are chosen each time you click **Downsize**. The app never enla
 | Quality | 60, 70, **80**, or 90% | Best quality, **balanced**, or smaller file |
 | Result | JPEG | The same name and kind of file |
 | Kept | Date, place, camera, and other metadata | Date, place, and camera |
-| Not kept | HDR, the video inside a motion photo, and the depth information in a portrait photo, which lets you change the blur later | See the details below |
+| Not kept | HDR, anything that a phone hides after the picture, such as the video of a motion photo or a sound recording, and the depth information in a portrait photo, which lets you change the blur later | See the details below |
 
 **Bold** is the default. Other files, such as PNG pictures and AVI videos, are not changed.
 

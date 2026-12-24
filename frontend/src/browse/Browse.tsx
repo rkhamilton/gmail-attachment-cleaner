@@ -550,7 +550,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
               </strong>
               <br />
               Choose emails to add them to Ready to clean. Nothing changes in
-              Gmail until you click Clean, and you can undo for 30 days.
+              Gmail until you click Clean, and you can undo for up to 30 days.
             </p>
             <button
               type="button"

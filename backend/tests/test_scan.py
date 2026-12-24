@@ -1,5 +1,6 @@
 import imaplib
 import time
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -8,9 +9,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from gmail_attachment_cleaner import reader, scan
-from gmail_attachment_cleaner.database import Message
+from gmail_attachment_cleaner.database import Decision, Message
 from gmail_attachment_cleaner.google import Intercepted, SignInExpired
 from gmail_attachment_cleaner.imap import AllMailHidden, Throttled
+from gmail_attachment_cleaner.marks import Marks
 from gmail_attachment_cleaner.reader import GmailReader, PauseFile
 from gmail_attachment_cleaner.scan import Scanner, totals
 
@@ -224,6 +226,30 @@ def test_renumbered_folder_starts_the_index_again(engine):
     run.scan()
     assert set(index(engine)) == {11, 12}
     assert sorted(gmail.fetched) == [11, 12]
+
+
+def test_a_scan_never_touches_what_the_person_decided(engine):
+    gmail = FakeGmail([message(1), message(2)], uidvalidity=1)
+    run = Run(engine, gmail)
+    run.scan()
+    marks = Marks(engine)
+    marks.mark(["10"], "keep")
+    marks.mark(["20"], "remove")
+
+    def decided():
+        with Session(engine) as session:
+            return dict(session.execute(select(Decision.message_id, Decision.status)).all())
+
+    both = decided()
+    assert both == {"10": "keep", "20": "remove"}
+    gone = gmail.messages.pop(2)  # moved to Trash, for example, from which the person may take it back
+    run.scan()
+    assert (set(index(engine)), decided()) == ({1}, both)
+
+    gmail.uidvalidity = 2  # Gmail renumbered the folder
+    gmail.messages = {11: replace(gmail.messages[1], uid=11), 12: replace(gone, uid=12)}
+    run.scan()
+    assert (set(index(engine)), decided()) == ({11, 12}, both)
 
 
 def test_message_without_attachment_parts_is_kept_but_not_counted(engine):

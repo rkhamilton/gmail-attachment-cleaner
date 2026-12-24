@@ -246,6 +246,13 @@ def test_whole_message_text_is_fetched_once(setup):
     assert len(setup.gmail.part_requests) == 1
 
 
+def test_the_text_is_never_taken_from_another_email_that_has_its_number_now(setup):
+    setup.gmail.messages[1] = replace(setup.gmail.messages[1], id="ff0")  # Gmail renumbered All Mail
+    with pytest.raises(NotFound):
+        setup.files.message_text("10")
+    assert not setup.files.folder.exists()  # nothing was kept
+
+
 def test_missing_attachment_is_not_found(setup):
     with pytest.raises(NotFound):
         setup.files.attachment(9999)

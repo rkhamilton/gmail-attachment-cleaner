@@ -1,6 +1,8 @@
 """Runs that make videos smaller, which can take minutes for one email."""
 
 import shutil
+import subprocess
+import sys
 import threading
 import time
 from base64 import encodebytes
@@ -8,7 +10,7 @@ from email import message_from_bytes
 
 import pytest
 
-from gmail_attachment_cleaner import copies
+from gmail_attachment_cleaner import copies, ffmpeg
 from gmail_attachment_cleaner.reader import ReaderClosed
 from gmail_attachment_cleaner.saving import SPARE
 from gmail_attachment_cleaner.shrink import LeftAlone
@@ -139,6 +141,24 @@ def test_closing_the_app_ends_a_video_at_once(app, endless):
     assert time.monotonic() - began < 2
     assert A in app.mail.outside_trash()
     assert app.queue() == [A]
+
+
+def test_closing_the_app_ends_the_check_of_a_photo_at_once(app, monkeypatch):
+    real, begun = subprocess.Popen, []
+
+    def popen(command, **how):  # an ffmpeg that takes long
+        begun.append(real([sys.executable, "-c", "import time; time.sleep(20)"], **how))
+        return begun[-1]
+
+    monkeypatch.setattr(ffmpeg.subprocess, "Popen", popen)
+    app.marks.mark([B], "downsize")
+    app.runner.run()
+    wait_for(lambda: begun)
+    began = time.monotonic()
+    app.runner.close()
+    assert time.monotonic() - began < 2
+    assert [process.poll() is None for process in begun] == [False]
+    assert app.queue() == [B]
 
 
 def test_what_a_video_left_halfway_goes_with_the_next_email(app):

@@ -73,6 +73,7 @@ class Marked(BaseModel):
     signed: int  # skipped: signed or encrypted, which a change would break
     running: int  # skipped: a run is cleaning them
     nothing_to_downsize: int  # skipped: no photos or videos that are worth making smaller
+    skipped: list[str]  # the IDs of all of those, and of any that have left the index
     undo: int | None  # pass to Marks.undo; None if nothing changed
     queue: Queue
 
@@ -176,8 +177,9 @@ def review(engine: Engine, running: Iterable[str] = (), options: Options | None 
             remove=len(work) - downsize,
             downsize=downsize,
             frees=sum(w.frees for w in work),
-            # Not `upload`, which counts videos as if they stayed as large.
-            adds=sum(max(0, w.size - w.frees) for w in work if w.action == "downsize"),
+            # Not `upload`, which counts videos as if they stayed as large. An email in which nothing gets
+            # smaller gets no copy.
+            adds=sum(max(0, w.size - w.frees) for w in work if w.action == "downsize" and w.frees > 0),
             download=sum(w.download for w in work if w.whole),
             seconds=plan.seconds(work),
             days=plan.days(work),
@@ -310,6 +312,7 @@ class Marks:
             signed=len(emails.signed),
             running=len(emails.running),
             nothing_to_downsize=len(emails.nothing),
+            skipped=[i for i in ids if i not in emails.can],
             undo=undo,
             queue=self.review().queue,
         )

@@ -3,8 +3,10 @@
 import os
 import struct
 import subprocess
+import sys
 import time
 
+import imageio_ffmpeg
 import pytest
 
 from gmail_attachment_cleaner import ffmpeg, mp4, video
@@ -198,14 +200,25 @@ def test_a_date_too_large_for_the_usual_place_is_kept(smaller):
     assert made[made.index(b"mvhd") + 8 :][:16] == struct.pack(">QQ", 0x1189E40BE0C, 0xD45FE269)
 
 
-@pytest.mark.parametrize("codec", [b"gpmd", b"camm"], ids=["gopro", "google"])
-def test_a_video_with_a_record_of_where_it_went_is_left_alone(smaller, codec):
-    # Made from a clock's track, which is of about the same shape.
-    clock = videos.video(more=("-timecode", "01:00:00:00"))
+CLOCK = ("-timecode", "01:00:00:00")
+
+
+def with_notes(codec: bytes) -> bytes:
+    """A video with a track of notes about each moment, made from a clock's, which has much the same shape."""
     entry = b"\x00\x00\x00\x01\x00\x00\x00$"  # one description, of 36 bytes
-    places = clock.replace(b"mhlrtmcd", b"mhlrmeta").replace(entry + b"tmcd", entry + codec)
-    assert [(t.kind, t.codec) for t in mp4.read(places).tracks][1] == ("meta", codec.decode())
-    assert left_alone(smaller, places) == "information"
+    noted = videos.video(more=CLOCK).replace(b"mhlrtmcd", b"mhlrmeta").replace(entry + b"tmcd", entry + codec)
+    assert [(t.kind, t.codec) for t in mp4.read(noted).tracks][1] == ("meta", codec.decode())
+    return noted
+
+
+@pytest.mark.parametrize("codec", [b"gpmd", b"camm", b"djmd"], ids=["gopro", "google", "dji"])
+def test_a_video_with_a_record_of_where_it_went_is_left_alone(smaller, codec):
+    assert left_alone(smaller, with_notes(codec)) == "information"
+
+
+@pytest.mark.parametrize("make", [lambda: with_notes(b"mebx"), lambda: videos.video(more=CLOCK)])
+def test_an_iphones_notes_and_a_clock_do_not_keep_a_video_from_getting_smaller(smaller, make):
+    assert [track.kind for track in mp4.read(smaller(make())).tracks] == ["vide"]
 
 
 def test_a_video_with_something_unknown_in_it_is_left_alone(smaller):
@@ -311,6 +324,28 @@ def test_stopping_ends_it_at_once(smaller):
     with pytest.raises(Stopped):
         smaller(slow, quality="best", check=stop)
     assert time.monotonic() - start < 2
+
+
+def test_a_video_is_left_alone_if_ffmpeg_cannot_be_run(smaller, monkeypatch):
+    monkeypatch.setattr(imageio_ffmpeg, "get_ffmpeg_exe", lambda: "no-such-ffmpeg")
+    assert left_alone(smaller, videos.video()) == "unchecked"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="there, ffmpeg has no window that Ctrl+C could reach")
+def test_ctrl_c_reaches_only_the_app(smaller):
+    """It goes to a whole group of programs. An ffmpeg that it stopped would make the video seem damaged."""
+    groups = []
+    real = subprocess.Popen
+
+    def popen(command, **how):
+        process = real(command, **how)
+        groups.append(os.getpgid(process.pid))
+        return process
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ffmpeg.subprocess, "Popen", popen)
+        smaller(videos.video())
+    assert groups and os.getpgrp() not in groups
 
 
 def test_a_video_that_takes_too_long_is_left_alone(smaller, monkeypatch):

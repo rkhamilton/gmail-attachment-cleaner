@@ -787,6 +787,11 @@ def other_line_endings(copy):
     copy.raw = copy.raw.replace(b"\r\n", b"\n")
 
 
+def other_line_endings_after_the_header(copy):
+    header, empty, body = copy.raw.partition(b"\r\n\r\n")
+    copy.raw = header + empty + body.replace(b"\r\n", b"\n")
+
+
 def no_last_line_ending(copy):
     assert copy.raw.endswith(b"\r\n")
     copy.raw = copy.raw.removesuffix(b"\r\n")
@@ -796,7 +801,8 @@ def no_last_line_ending(copy):
     "alter",
     [
         *(wrong_label, read_state, other_conversation, other_date, cut_short, other_header),
-        *(other_divider, other_encoding, no_mime_version, other_line_endings, no_last_line_ending),
+        *(other_divider, other_encoding, no_mime_version, other_line_endings),
+        *(other_line_endings_after_the_header, no_last_line_ending),
     ],
 )
 def test_the_original_is_left_alone_if_its_copy_does_not_match(app, alter):
@@ -1074,6 +1080,9 @@ def test_a_failed_search_for_snoozed_emails_never_loses_one(app, monkeypatch, se
 @pytest.mark.parametrize("where", ["TRASH", "SPAM", None], ids=["in Trash", "in Spam", "for good"])
 def test_a_copy_deleted_at_the_last_moment_keeps_the_original(app, monkeypatch, moment, where):
     monkeypatch.setattr(cleaner, "SET_ASIDE_FOR", 0)
+    if moment == "in:snoozed":
+        app.mail.stored[A].labels -= {"UNREAD"}  # so that nothing about the copy has to change
+        monkeypatch.setattr(cleaner, "LATELY", 0)
     check = app.mail.on_request
 
     def person(name, request):
@@ -1092,7 +1101,7 @@ def test_a_copy_deleted_at_the_last_moment_keeps_the_original(app, monkeypatch, 
 
 @pytest.mark.parametrize(
     ("what", "units"),  # which run out just before a version goes to Trash
-    [("clean", 125), ("reject", 165), ("undo", 142), ("undo refused", 142)],
+    [("clean", 125), ("reject", 165), ("undo", 142), ("undo refused", 142), ("undo, taken out", 84)],
 )
 def test_the_last_steps_never_wait_for_the_limit(app, monkeypatch, what, units):
     """Otherwise the person could delete one version between the app's last look at it and the other going."""
@@ -1109,6 +1118,9 @@ def test_the_last_steps_never_wait_for_the_limit(app, monkeypatch, what, units):
         app.mail.alter_copy = cut_short
     if what.startswith("undo"):
         app.clean(A, B)
+        if what == "undo, taken out":
+            take_out_and_file(app, A)
+            take_out_and_file(app, B)
         now[0] += 100
         app.gmail.usage.record(25, 0, 0, now[0])  # for the email before
         app.mail.sent.clear()
@@ -1396,10 +1408,10 @@ def test_undo_uses_the_recorded_labels_if_the_copy_is_gone(app, where):
 FILED = {"INBOX", "STARRED", "Label_Taxes"}
 
 
-def take_out_and_file(app):
+def take_out_and_file(app, original=A):
     """What the person does in Gmail with the original of a cleaned email."""
-    app.mail.send(app.gmail_request("POST", f"/messages/{A}/untrash"))
-    app.mail.stored[A].labels = set(FILED)
+    app.mail.send(app.gmail_request("POST", f"/messages/{original}/untrash"))
+    app.mail.stored[original].labels = set(FILED)
 
 
 @pytest.mark.parametrize("step", [None, 0, 1, 2])

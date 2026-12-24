@@ -1,6 +1,7 @@
 """Each account's local index: one SQLite database per account."""
 
 import json
+import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -28,6 +29,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+log = logging.getLogger(__name__)
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 SENT, DRAFT = "\\Sent", "\\Draft"  # Gmail's own labels, as IMAP names them
@@ -393,9 +396,16 @@ def among(column, ids: Iterable[str]) -> ColumnElement[bool]:
     return column.in_(select(values.c.value))
 
 
+class Damaged(Exception):
+    """A database that has lost something. It is left as it is, because it may hold the only record of what
+    the person decided."""
+
+
 def open_database(path: Path) -> Engine:
     """Open an account's database, creating it or bringing its structure up to date."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and not path.stat().st_size:
+        log.warning("An account's database was empty, so it starts again")  # or it was never finished
     engine = create_engine(
         f"sqlite:///{path}",
         connect_args={"check_same_thread": False},
@@ -410,6 +420,10 @@ def open_database(path: Path) -> Engine:
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
 
+    with engine.connect() as connection:
+        # SQLite itself notices a damaged part only once it reads that part.
+        if (found := connection.exec_driver_sql("PRAGMA quick_check(1)").scalar()) != "ok":
+            raise Damaged(found)
     migrate(engine)
     return engine
 

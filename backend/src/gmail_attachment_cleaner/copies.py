@@ -109,8 +109,8 @@ class _Indexed:
 class Copies:
     """Reads the parts of emails that are kept, several emails at a time, and builds their copies.
 
-    Making a video smaller can take minutes. `check` is called often meanwhile, and what it raises ends it.
-    `on_video` is told when one begins and ends.
+    Making a video smaller can take minutes. `check` is called often meanwhile, and while a photo is checked
+    for damage. What it raises ends that. `on_video` is told when a video begins and ends.
     """
 
     def __init__(
@@ -244,7 +244,7 @@ class Copies:
 
     def _photo(self, message_id: str, part: str, data: bytes, settings: DownsizeSettings) -> bytes:
         def make() -> bytes:
-            return shrink(data, settings.megapixels, settings.quality, self.folder)
+            return shrink(data, settings.megapixels, settings.quality, self.folder, self.check)
 
         return self._noted(message_id, part, data, settings, make)
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ListRequest, Status } from "../api/client";
+import type { Filters, ListRequest, Status } from "../api/client";
 import { fetchMock } from "../test-setup";
 import { noFilters } from "./filters";
 import { EmailListStore, previewWindow } from "./list";
@@ -7,6 +7,7 @@ import { EmailListStore, previewWindow } from "./list";
 let listed: string[];
 let conversations: Record<string, string[]>;
 let statuses: Record<string, Status>; // what the rows say, where it isn't "unreviewed"
+let cannot: Set<string>; // emails that no mark can apply to
 let requests: ListRequest[];
 
 const asList = (ids: string[]) => ({ ids, sizes: ids.map(() => 10) });
@@ -15,6 +16,7 @@ beforeEach(() => {
   listed = ids(0, 199);
   conversations = {};
   statuses = {};
+  cannot = new Set();
   requests = [];
   fetchMock.mockImplementation(async (input, init) => {
     const path = String(input);
@@ -35,7 +37,12 @@ beforeEach(() => {
       );
     if (path.startsWith("/api/conversations/"))
       return json(asList(conversations[path.split("/").at(-1)!]));
-    return json({ marked: body.ids.length, undo: 1 });
+    const skipped = body.ids.filter((id: string) => cannot.has(id));
+    return json({
+      marked: body.ids.length - skipped.length,
+      skipped,
+      undo: 1,
+    });
   });
 });
 
@@ -43,8 +50,11 @@ function ids(first: number, last: number): string[] {
   return Array.from({ length: last - first + 1 }, (_, i) => `e${first + i}`);
 }
 
-async function open(view: "review" | "queue" = "review") {
-  const store = new EmailListStore(view, noFilters, "biggest");
+async function open(
+  view: "review" | "queue" = "review",
+  filters: Filters = noFilters,
+) {
+  const store = new EmailListStore(view, filters, "biggest");
   await store.relist();
   return store;
 }
@@ -154,12 +164,28 @@ describe("emails decided on", () => {
     expect(store.selectable()).toBe(200);
   });
 
-  it("leave the selection when they're marked by a button on their row", async () => {
+  it.each(["unreviewed", "all"] as const)(
+    "leave the selection when they're marked by a button on their row, with Your decision set to %s",
+    async (status) => {
+      const store = await open("review", { ...noFilters, status });
+      store.toggle("e1");
+      store.toggle("e2");
+      await store.mark(["e1"], "keep");
+      expect([...store.selected]).toEqual(["e2"]);
+    },
+  );
+
+  it("don't include those that a mark skipped, so Select all takes these again", async () => {
     const store = await open();
-    store.toggle("e1");
-    store.toggle("e2");
-    await store.mark(["e1"], "keep");
-    expect([...store.selected]).toEqual(["e2"]);
+    cannot = new Set(ids(100, 199));
+    for (const id of ids(0, 99)) statuses[id] = "remove";
+    store.selectAll();
+    await store.mark([...store.selected], "remove");
+    store.show(95, 105);
+    await settled();
+    store.clearSelection();
+    store.selectAll();
+    expect([...store.selected]).toEqual(ids(100, 199));
   });
 
   it("leave the selection when their row arrives and says so", async () => {

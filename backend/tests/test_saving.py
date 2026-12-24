@@ -2,6 +2,7 @@
 
 import errno
 import os
+import stat
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -91,6 +92,27 @@ def test_a_disk_that_fills_up_leaves_nothing_behind(options, monkeypatch):
         put(options)
     assert problem.value.why == "disk_full"
     assert [p for p in options.save_folder().rglob("*") if p.is_file()] == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows can't be told to keep a folder's names")
+@pytest.mark.parametrize(("error", "saved"), [(errno.EINVAL, True), (errno.EIO, False)])
+def test_a_file_whose_name_the_drive_failed_to_keep_is_not_taken_for_saved(
+    options, monkeypatch, error, saved
+):
+    real = saving._flush
+
+    def flush(descriptor):
+        if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            raise OSError(error, os.strerror(error))
+        real(descriptor)
+
+    monkeypatch.setattr(saving, "_flush", flush)
+    for _ in range(2):  # nor is it at the next try, by its contents
+        if saved:
+            put(options)
+        else:
+            with pytest.raises(DiskProblem):
+                put(options)
 
 
 def full_flush_that(monkeypatch, action):

@@ -68,7 +68,8 @@ export function Cleaned({
         <div className="empty">
           <h2>{busy ? "Cleaning in progress" : "No cleaned emails"}</h2>
           <p>
-            Cleaned emails are listed here. You can undo a cleaning for 30 days.
+            Cleaned emails are listed here. You can undo a cleaning for up to 30
+            days.
           </p>
           <div className="empty-actions">
             <button type="button" className="primary" onClick={onChoose}>
