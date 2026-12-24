@@ -29,19 +29,22 @@ _LOWER: dict[VideoQuality, int] = {"best": 0, "balanced": 3, "smaller": 6}
 
 STEREO, MONO = 128_000, 80_000  # bits a second for sound
 
-# Tracks that aren't carried over: clocks, an iPhone's notes about each moment, such as where faces are, and
-# its second sound track, for headphones that follow the head.
-NOTES, CLOCK = "meta", "tmcd"
-IPHONE_NOTES = "mebx"  # any other camera's notes may say where it went or how it moved, which would be missed
-SPATIAL_SOUND = "apac"
+# The kinds of sound that are compressed. Any other track that isn't pictures is copied as it is, such as an
+# iPhone's spatial sound and its notes about each moment, or a drone's record of where it went.
+SOUND = {
+    *("mp4a", "alac", "ac-3", ".mp3"),
+    *("sowt", "twos", "raw ", "in24", "in32", "fl32", "lpcm", "ipcm"),  # uncompressed
+    *("ulaw", "alaw", "ima4", "samr", "sawb"),  # older cameras and phones
+}
 # How a video says it is 3D or all around. Without it, the new one would look wrong.
 SPECIAL = {b"st3d", b"sv3d", b"vexu", b"hfov", b"lhvC"}
 
 
 @dataclass(frozen=True)
 class Look:
-    """What ffmpeg says of a video's first picture, turned the right way up."""
+    """What ffmpeg says of a video's first picture, as it's stored, which may be on its side."""
 
+    starts: float  # seconds
     stored: str  # how its pixels are, such as "yuv420p"
     width: int
     height: int
@@ -60,79 +63,85 @@ def shrink_video(
     try:
         movie = mp4.read(data)
         said = mp4.information(data)
+        picture, sounds = _tracks(movie)
+        converted = [track.number for track in (picture, *sounds)]
+        mp4.check_tracks(data, converted)
     except mp4.Unreadable:
         raise LeftAlone("damaged" if b"moov" in data else "format") from None
     except mp4.Unknown:
         raise LeftAlone("information") from None
-    picture, sound = _tracks(movie)
     with tempfile.TemporaryDirectory(dir=folder) as made_in:
         original, smaller = Path(made_in, "original"), Path(made_in, "smaller")
         original.write_bytes(data)
-        look = _look(original, check)
-        command = [*_pictures(look, picture.codec, size, quality), *_sound(sound), *_kind(movie.brand)]
+        look = _look(original, picture, check)
+        command = [*_pictures(look, picture, size, quality), *_sounds(sounds), *_kind(movie)]
         _ffmpeg(original, [*command, str(smaller)], check)
         try:
-            sources = [movie.tracks.index(track) for track in (picture, sound) if track]
-            made = mp4.with_information(smaller.read_bytes(), data, sources)
-            if mp4.information(made) != said:
+            made = mp4.with_everything(smaller.read_bytes(), data, converted)
+            if len(made) > len(data) * (1 - SMALLER_BY):
+                raise LeftAlone("small")
+            if mp4.information(made) != said or not mp4.same_tracks(made, data, converted):
                 raise LeftAlone("information")
             new = mp4.read(made)
         except mp4.Unknown, mp4.Unreadable:
             raise LeftAlone("information") from None
-        if len(made) > len(data) * (1 - SMALLER_BY):
-            raise LeftAlone("small")
         smaller.write_bytes(made)
-        new_look = _look(smaller, check)
+        new_look = _look(smaller, picture, check)
         if new_look.colors != look.colors:
             raise LeftAlone("colors")
-        if abs(new_look.shape / look.shape - 1) > 0.02 or not _as_long(movie, sound, new):
+        # If the pictures began at another moment, the tracks that were copied wouldn't fit them.
+        if abs(new_look.shape / look.shape - 1) > 0.02 or abs(new_look.starts - look.starts) > 0.01:
             raise LeftAlone("damaged")
-        _ffmpeg(smaller, ["-f", "null", "-"], check)  # all of it plays
+        if not _as_long(movie, sounds, new):
+            raise LeftAlone("damaged")
+        everything = [word for number in converted for word in _only(number)]
+        _ffmpeg(smaller, [*everything, "-f", "null", "-"], check)  # all of it plays
     return made
 
 
-def _tracks(movie: mp4.Movie) -> tuple[mp4.Track, mp4.Track | None]:
-    """The pictures and the sound, if there is nothing else that would be missed."""
+def _tracks(movie: mp4.Movie) -> tuple[mp4.Track, list[mp4.Track]]:
+    """The pictures and each sound to convert. Every other track is copied."""
     pictures = movie.of("vide")
-    sounds = [track for track in movie.of("soun") if track.codec != SPATIAL_SOUND]
-    others = [track for track in movie.tracks if track.kind not in ("vide", "soun", NOTES, CLOCK)]
     if not pictures:
         raise LeftAlone("format")
-    if len(pictures) > 1 or len(sounds) > 1 or others or (movie.of("soun") and not sounds):
+    if len(pictures) > 1:
         raise LeftAlone("several")
-    if any(track.codec != IPHONE_NOTES for track in movie.of(NOTES)):
-        raise LeftAlone("information")
     if pictures[0].extras & SPECIAL:
         raise LeftAlone("format")
     if not pictures[0].samples:
         raise LeftAlone("damaged")
-    return pictures[0], sounds[0] if sounds else None
+    # ffmpeg reads all of a sound as what it is at the start, so one that changes would become noise.
+    known = [track for track in movie.of("soun") if track.codec in SOUND and not track.changes]
+    return pictures[0], [track for track in known if track.samples]
 
 
-def _as_long(old: mp4.Movie, sound: mp4.Track | None, new: mp4.Movie) -> bool:
-    """Whether the new video plays as long, with as many pictures and as much of the sound."""
+def _as_long(old: mp4.Movie, sounds: list[mp4.Track], new: mp4.Movie) -> bool:
+    """Whether the new video plays as long, with as many pictures and as much of each sound."""
     [was], [now] = old.of("vide"), new.of("vide")
     pictures, slack = was.samples, 0.01
-    if was.seconds > old.seconds + 0.25:  # it's trimmed, and holds more than it shows
-        pictures, slack = pictures * old.seconds / was.seconds, 0.1  # they may not be evenly spaced
-    heard = new.of("soun")
-    if sound:  # a trimmed video's sound holds more than plays, too
-        as_much = bool(heard) and heard[0].seconds >= min(sound.seconds, old.seconds) - 0.25
-    else:
-        as_much = not heard
+    if was.seconds > was.plays + 0.25:  # it's trimmed, and holds more than it shows
+        pictures, slack = pictures * was.plays / was.seconds, 0.1  # they may not be evenly spaced
+    lasts = {track.number: track.seconds for track in new.tracks}
     return (
-        abs(new.seconds - old.seconds) <= 0.25
+        # If a trim cuts through a picture, ffmpeg starts with the next one, before its time.
+        abs(now.plays - was.plays) <= 0.1
         and abs(now.samples - pictures) <= max(2, pictures * slack)
-        and as_much
+        # A trimmed video's sound holds more than plays, too.
+        and all(lasts[sound.number] >= min(sound.seconds, sound.plays) - 0.25 for sound in sounds)
     )
 
 
 # What ffmpeg is asked to do
 
 
-def _pictures(look: Look, codec: str, size: VideoSize, quality: VideoQuality) -> list[str]:
+def _only(number: int) -> list[str]:
+    """Take this track. ffmpeg's own order can differ from the file's, and may start with a cover picture."""
+    return ["-map", f"0:i:{number}"]
+
+
+def _pictures(look: Look, picture: mp4.Track, size: VideoSize, quality: VideoQuality) -> list[str]:
     """The same kind of video, in the same colors, so that it looks the same and plays wherever it did."""
-    h265 = codec in ("hvc1", "hev1")
+    h265 = picture.codec in ("hvc1", "hev1")
     full = look.stored.startswith("yuvj")
     if look.halves or "smpte2084" in look.colors:  # that is HDR10, which hasn't been tried
         raise LeftAlone("colors")
@@ -156,46 +165,56 @@ def _pictures(look: Look, codec: str, size: VideoSize, quality: VideoQuality) ->
     else:
         encoder = ["libx264", "-threads", ffmpeg.THREADS]
     return [
-        *("-map", "0:v:0", *filters, "-c:v", *encoder),
+        *(*_only(picture.number), *filters, "-c:v", *encoder),
         *("-preset", "medium", "-crf", str(number), "-pix_fmt", stored),
-        *("-fps_mode", "passthrough"),  # each picture at its own time, which phones vary
+        # Each picture at its own time, which phones vary. Otherwise, a time that isn't a whole number of
+        # pictures from zero, as when a video starts late, would be rounded to one.
+        *("-fps_mode", "passthrough", "-enc_time_base", "demux"),
     ]
 
 
-def _sound(sound: mp4.Track | None) -> list[str]:
-    if sound is None:
-        return []
-    channels, most = (1, MONO) if sound.channels == 1 else (2, STEREO)
-    if sound.codec == "mp4a" and 0 < sound.rate <= most * 1.1:
-        return ["-map", "0:a:0", "-c:a", "copy"]
-    return ["-map", "0:a:0", "-c:a", "aac", "-b:a", str(most), "-ac", str(channels)]
+def _sounds(sounds: list[mp4.Track]) -> list[str]:
+    asked = []
+    for n, sound in enumerate(sounds):
+        channels, most = (1, MONO) if sound.channels == 1 else (2, STEREO)
+        asked += _only(sound.number)
+        if sound.codec == "mp4a" and 0 < sound.rate <= most * 1.1:
+            asked += [f"-c:a:{n}", "copy"]
+        else:
+            asked += [f"-c:a:{n}", "aac", f"-b:a:{n}", str(most), f"-ac:a:{n}", str(channels)]
+    return asked
 
 
-def _kind(brand: str) -> list[str]:
-    kind = "mov" if brand == "qt  " else "3gp" if brand.startswith("3g") else "mp4"
-    # What the original says about itself is copied afterwards, exactly.
-    return ["-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact", "-f", kind]
+def _kind(movie: mp4.Movie) -> list[str]:
+    kind = "mov" if movie.brand == "qt  " else "3gp" if movie.brand.startswith("3g") else "mp4"
+    return [
+        # What the original says about itself is copied afterwards, exactly.
+        *("-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact"),
+        # The tracks that are copied say in these units when they start, and what starts late must stay so.
+        *("-movie_timescale", str(movie.scale), "-copyts", "-f", kind),
+    ]
 
 
-def _look(video: Path, check: Callable[[], None]) -> Look:
-    said = _ffmpeg(
-        video, ["-map", "0:v:0", "-vf", "showinfo", "-frames:v", "1", "-f", "null", "-"], check, "info"
-    )
-    picture = re.search(r" fmt:(\w+) .*?sar:(\d+)/(\d+) s:(\d+)x(\d+) i:(\w)", said)
+def _look(video: Path, picture: mp4.Track, check: Callable[[], None]) -> Look:
+    asked = [*_only(picture.number), "-copyts", "-vf", "showinfo", "-frames:v", "1", "-f", "null", "-"]
+    said = _ffmpeg(video, asked, check, "info")
+    found = re.search(r" pts_time:([\d.-]+) .*? fmt:(\w+) .*?sar:(\d+)/(\d+) s:(\d+)x(\d+) i:(\w)", said)
     colors = re.search(r"color_range:.*", said)
-    if not picture or not colors:
+    if not found or not colors:
         raise LeftAlone("damaged")
-    stored, across, down, width, height, order = picture.groups()
+    starts, stored, across, down, width, height, order = found.groups()
     pixel = Fraction(int(across), int(down)) if int(across) and int(down) else Fraction(1)
     shape = pixel * int(width) / int(height)
-    return Look(stored, int(width), int(height), shape, order != "P", colors[0].strip())
+    return Look(float(starts), stored, int(width), int(height), shape, order != "P", colors[0].strip())
 
 
 def _ffmpeg(video: Path, arguments: list[str], check: Callable[[], None], say: str = "error") -> str:
     """Have ffmpeg read a video, and return what it said. Raises LeftAlone if anything went wrong."""
     # It's read only as this kind of video, whatever it looks like: some others list more files to open.
+    # Pictures stay on their side, as they're stored: a camera's notes about places in them are, too.
+    reading = ["-f", "mov", "-noautorotate"]
     try:
-        return ffmpeg.run(video, ["-f", "mov"], arguments, seconds=MOST_SECONDS, check=check, say=say)
+        return ffmpeg.run(video, reading, arguments, seconds=MOST_SECONDS, check=check, say=say)
     except ffmpeg.TooSlow:
         raise LeftAlone("slow") from None
     except ffmpeg.Failed:
