@@ -158,10 +158,13 @@ class Files:
         """Download a file and open it in the computer's app for it."""
         info = self._info(attachment_id)
         # A folder of its own, so it never replaces one that is open, maybe with changes, in another app.
-        target = self.temporary / f"{time.time():.0f}-{uuid.uuid4().hex}" / safe_name(info.name)
+        original, when = self._original(attachment_id, info), round(time.time())
+        target = self.temporary / f"{when}-{uuid.uuid4().hex}" / safe_name(info.name)
         target.parent.mkdir(parents=True)
-        shutil.copyfile(self._original(attachment_id, info), target)
+        shutil.copyfile(original, target)
         mark_as_downloaded(target)
+        # The same time as in the folder's name, so that any other time means that the person changed it.
+        os.utime(target, (when, when))
         self.opener(target)
 
     def original(self, attachment_id: int) -> Original:
@@ -319,7 +322,7 @@ def clear_opened_files(folder: Path | None = None) -> None:
     for opened in (folder or temporary_folder()).glob("*-*"):
         with contextlib.suppress(OSError, ValueError):
             when = int(opened.name.partition("-")[0])
-            changed = any(path.stat().st_mtime > when + 60 for path in opened.rglob("*"))
+            changed = any(path.stat().st_mtime != when for path in opened.rglob("*"))
             if time.time() - when > FILES_KEPT and not changed:
                 shutil.rmtree(opened, ignore_errors=True)
 

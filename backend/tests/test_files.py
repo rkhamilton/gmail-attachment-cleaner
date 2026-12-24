@@ -220,14 +220,16 @@ def test_opening_a_file_never_replaces_one_opened_before(setup):
 
 def test_opened_files_are_deleted_after_a_week_unless_the_person_changed_them(setup, tmp_path, monkeypatch):
     now, day = time.time(), 24 * 3600
-    for days_ago, changed in ((9, False), (9, True), (2, False)):
+    # Changed a day after opening, and only seconds after.
+    for days_ago, changed_after in ((9, None), (9, day), (9, 5), (2, None)):
         when = now - days_ago * day
         monkeypatch.setattr(files_module.time, "time", lambda when=when: when)
         setup.files.open_in_app(setup.ids["report.pdf"])
-        os.utime(setup.opened[-1], (when + (day if changed else 0),) * 2)
+        if changed_after:
+            os.utime(setup.opened[-1], (when + changed_after,) * 2)
     monkeypatch.setattr(files_module.time, "time", lambda: now)
     clear_opened_files(tmp_path / "temporary")
-    assert [file.exists() for file in setup.opened] == [False, True, True]
+    assert [file.exists() for file in setup.opened] == [False, True, True, True]
 
 
 def test_whole_message_text_is_fetched_once(setup):
