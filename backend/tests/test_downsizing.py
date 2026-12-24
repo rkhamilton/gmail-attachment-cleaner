@@ -466,8 +466,8 @@ def test_an_incomplete_download_kept_on_the_disk_is_replaced(app):
 
 
 def test_nothing_changes_in_gmail_if_the_copy_would_lose_something(app, monkeypatch):
-    def forgetful(outline, parts, mark):
-        built = without_attachments(outline, parts, mark)
+    def forgetful(email, mark):
+        built = without_attachments(email, mark)
         return replace(built, raw=built.raw.replace(b"Subject:", b"X-Subject:"))
 
     monkeypatch.setattr(copies, "without_attachments", forgetful)

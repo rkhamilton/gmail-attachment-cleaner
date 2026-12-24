@@ -12,12 +12,12 @@ from sqlalchemy.orm import Session
 from gmail_attachment_cleaner import copies, history, runner
 from gmail_attachment_cleaner.copies import Copies
 from gmail_attachment_cleaner.database import Cleaned, FileFacts, Run
+from gmail_attachment_cleaner.email_parts import MARKER
 from gmail_attachment_cleaner.gmail import Response
 from gmail_attachment_cleaner.google import NetworkError, SignInExpired
 from gmail_attachment_cleaner.imap import Throttled
 from gmail_attachment_cleaner.marks import review
 from gmail_attachment_cleaner.reader import OpenFailed, ReaderClosed
-from gmail_attachment_cleaner.rebuild import MARKER
 from gmail_attachment_cleaner.runner import CantRun
 from gmail_attachment_cleaner.scan import add_messages
 

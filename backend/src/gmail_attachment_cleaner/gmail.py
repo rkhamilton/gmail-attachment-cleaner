@@ -21,9 +21,9 @@ from uuid import uuid4
 
 import requests
 
+from .email_parts import MARKER
 from .google import NetworkError, SignInExpired
 from .reader import PauseFile, next_pause
-from .rebuild import MARKER
 from .records import Records
 from .storage import write_private
 

@@ -2,6 +2,7 @@
 
 from email import message_from_bytes
 
+from gmail_attachment_cleaner.email_parts import Email
 from gmail_attachment_cleaner.imap import Attachment, Outline, Section, TextPart
 
 
@@ -71,10 +72,15 @@ QUJDRA==
 )
 
 
-def as_imap(raw: bytes, message_id: str = "10") -> tuple[Outline, dict[Section, bytes]]:
+def whole(raw: bytes) -> Email:
+    """This email as the app has it after downloading all of it."""
+    return Email.from_raw(as_imap(raw).outline, raw)
+
+
+def as_imap(raw: bytes) -> Email:
     """What Gmail would say about this email over IMAP. Attachments' contents are left out of the parts."""
     header, _, body = raw.partition(b"\r\n\r\n")
-    outline = Outline(message_id, [], [], {}, {}, {})
+    outline = Outline("10", [], [], {}, {}, {})
     parts = {Section("HEADER"): header + b"\r\n\r\n"}
 
     def look(header: bytes, body: bytes, number: str) -> None:
@@ -113,4 +119,4 @@ def as_imap(raw: bytes, message_id: str = "10") -> tuple[Outline, dict[Section, 
             outline.attachments.append(Attachment(part, name, kind, len(body) * 3 // 4, False, encoding))
 
     look(header, body, "")
-    return outline, parts
+    return Email(outline, parts)

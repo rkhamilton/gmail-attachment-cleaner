@@ -6,9 +6,10 @@ from dataclasses import replace
 import pytest
 
 from gmail_attachment_cleaner.compare import lost
-from gmail_attachment_cleaner.rebuild import Smaller, split, with_smaller, without_attachments
+from gmail_attachment_cleaner.imap import Section
+from gmail_attachment_cleaner.rebuild import Smaller, with_smaller, without_attachments
 
-from .emails import HEADERS, INLINE, MIXED, PDF, as_imap, crlf
+from .emails import HEADERS, INLINE, MIXED, PDF, as_imap, crlf, whole
 
 
 def changed(built, old: bytes, new: bytes):
@@ -27,10 +28,10 @@ def changed(built, old: bytes, new: bytes):
     ],
 )
 def test_a_change_to_the_email_around_the_text_is_noticed(old, new, what):
-    outline, parts = as_imap(MIXED)
-    built = without_attachments(outline, parts, "abc")
-    assert lost(outline, parts, built) is None
-    assert lost(outline, parts, changed(built, old, new)) == what
+    email = as_imap(MIXED)
+    built = without_attachments(email, "abc")
+    assert lost(email, built) is None
+    assert lost(email, changed(built, old, new)) == what
 
 
 @pytest.mark.parametrize(
@@ -43,29 +44,29 @@ def test_a_change_to_the_email_around_the_text_is_noticed(old, new, what):
     ],
 )
 def test_text_that_says_something_else_is_noticed(words):
-    outline, parts = as_imap(MIXED)
-    built = without_attachments(outline, parts, "abc")
+    email = as_imap(MIXED)
+    built = without_attachments(email, "abc")
     header, _, _ = built.raw.partition(b"base64\r\n\r\n")
     wrong = header + b"base64\r\n\r\n" + b64encode(words) + b"\r\n--B--\r\n"
-    assert lost(outline, parts, replace(built, raw=wrong)) == "text"
+    assert lost(email, replace(built, raw=wrong)) == "text"
 
 
 def test_missing_words_in_html_are_noticed():
-    outline, parts = as_imap(INLINE)
-    built = without_attachments(outline, parts, "abc")
-    assert lost(outline, parts, built) is None
+    email = as_imap(INLINE)
+    built = without_attachments(email, "abc")
+    assert lost(email, built) is None
     # As if the original had said more than the copy was made from.
-    [text] = [section for section in parts if section.part == "2.1"]
-    parts[text] = parts[text].replace(b"<p>Look</p>", b"<p>Look</p><p>Both ways</p>")
-    assert lost(outline, parts, built) == "text"
+    more = email.body("2.1").replace(b"<p>Look</p>", b"<p>Look</p><p>Both ways</p>")
+    email.parts[Section("2.1")] = more
+    assert lost(email, built) == "text"
 
 
 def test_a_file_that_was_to_stay_or_became_another_size_is_noticed():
     photo = PDF.replace("application/pdf", "image/jpeg").replace("menu.pdf", "dog.jpg")
     top = 'Content-Type: multipart/mixed; boundary="B"\n\n'
     raw = crlf(HEADERS + f"{top}--B\nContent-Type: text/plain\n\nHi\n--B\n{photo}--B\n{PDF}--B--\n")
-    outline, parts = as_imap(raw)[0], split(raw)
-    built = with_smaller(outline, parts, {"2": Smaller(b"a smaller dog", 9000)}, "abc")
-    assert lost(outline, parts, built) is None
-    assert lost(outline, parts, changed(built, b"QUJDRA==", b"QUJDRQ==")) == "file"
-    assert lost(outline, parts, changed(built, b64encode(b"a smaller dog"), b64encode(b"a dog"))) == "file"
+    email = whole(raw)
+    built = with_smaller(email, {"2": Smaller(b"a smaller dog", 9000)}, "abc")
+    assert lost(email, built) is None
+    assert lost(email, changed(built, b"QUJDRA==", b"QUJDRQ==")) == "file"
+    assert lost(email, changed(built, b64encode(b"a smaller dog"), b64encode(b"a dog"))) == "file"

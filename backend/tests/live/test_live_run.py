@@ -23,12 +23,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from gmail_attachment_cleaner.database import Cleaned, Message, open_database
+from gmail_attachment_cleaner.email_parts import MARKER, sections
 from gmail_attachment_cleaner.gmail import Gmail, send_to_google
 from gmail_attachment_cleaner.google import Key, RealGoogle
 from gmail_attachment_cleaner.imap import Outline, Section
 from gmail_attachment_cleaner.marks import Marks
 from gmail_attachment_cleaner.reader import GmailReader, Priority
-from gmail_attachment_cleaner.rebuild import MARKER, sections
 from gmail_attachment_cleaner.runner import Runner
 from gmail_attachment_cleaner.scan import Turns
 

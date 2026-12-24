@@ -27,25 +27,14 @@ from sqlalchemy.orm import Session, selectinload
 
 from .compare import lost
 from .database import Cleaned, Message
+from .email_parts import MARKER, Email, sections
 from .files import unnamed
 from .gmail import Gmail, Info
 from .imap import Attachment, Outline, Section
 from .marks import Reason
 from .options import DownsizeSettings, Options
 from .reader import GmailReader, Priority
-from .rebuild import (
-    MARKER,
-    Built,
-    CannotRebuild,
-    Smaller,
-    agrees,
-    complete,
-    contents,
-    sections,
-    split,
-    with_smaller,
-    without_attachments,
-)
+from .rebuild import Built, CannotRebuild, Smaller, with_smaller, without_attachments
 from .records import note_downsized
 from .saving import SPARE, DiskProblem
 from .shrink import LeftAlone, shrink
@@ -61,7 +50,6 @@ MISPLACED = "conversation"
 HEADERS = ("From", "To", "Cc", "Bcc", "Reply-To", "Subject", "Date", "In-Reply-To", "References")
 
 type Action = Literal["remove", "downsize"]
-type Parts = dict[Section, bytes]
 
 
 class Failure(Exception):
@@ -103,7 +91,9 @@ class File:
 
 
 @dataclass
-class _Email:
+class _Indexed:
+    """An email as the index has it."""
+
     uid: int
     size: int
     files: list[tuple[str, int]]  # part and size of each attachment in the index
@@ -132,16 +122,16 @@ class Copies:
         self.check = check
         self.on_video = on_video
         self.folder = gmail.folder / "cleaning"
-        self._found: dict[str, tuple[Outline, Parts]] = {}  # an email's contents never change
+        self._found: dict[str, Email] = {}  # an email's contents never change
         # The latest that took a whole email:
         self._outline: Outline | None = None
         self._built: tuple[Job, Built] | None = None
 
     def says(self, message_id: str) -> str:
         """What an email will say without its files, for the person to see beforehand."""
-        outline, parts = self._pieces(message_id, [], Priority.ASKED)
+        email = self._pieces(message_id, [], Priority.ASKED)
         try:
-            return without_attachments(outline, parts, "preview").text
+            return without_attachments(email, "preview").text
         except CannotRebuild as cannot:
             raise Failure(cannot.reason) from None
 
@@ -150,18 +140,17 @@ class Copies:
         if self._built and self._built[0] == job:
             return self._built[1]
         if job.whole:
-            outline, parts = self._whole(job.message_id)
+            email = self._whole(job.message_id)
         else:
-            outline, parts = self._pieces(job.message_id, upcoming or [], Priority.RUN)
+            email = self._pieces(job.message_id, upcoming or [], Priority.RUN)
         try:
             if job.downsize:
-                smaller = self._smaller(job.message_id, job.downsize, outline, parts)
-                built = with_smaller(outline, parts, smaller, job.mark)
+                built = with_smaller(email, self._smaller(email, job.downsize), job.mark)
             else:
-                built = without_attachments(outline, parts, job.mark)
+                built = without_attachments(email, job.mark)
         except CannotRebuild as cannot:
             raise Failure(cannot.reason) from None
-        if problem := lost(outline, parts, built):
+        if problem := lost(email, built):
             log.error("A copy would have lost something of its original: %s", problem)
             raise Failure("check")
         if job.whole:
@@ -170,11 +159,11 @@ class Copies:
 
     def originals(self, job: Job) -> list[File]:
         """The files that the copy no longer has, or has smaller, as they were."""
-        outline, parts = self._whole(job.message_id)
+        email = self._whole(job.message_id)
         changed = {file.part for file in self.build(job).files}
         return [
-            File(a.part, a.name or unnamed(a.content_type), _contents(a, parts))
-            for a in outline.attachments
+            File(a.part, a.name or unnamed(a.content_type), _contents(email, a))
+            for a in email.outline.attachments
             if a.part in changed
         ]
 
@@ -200,47 +189,45 @@ class Copies:
     def _file(self, message_id: str):
         return self.folder / f"{message_id}.eml"
 
-    def _whole(self, message_id: str) -> tuple[Outline, Parts]:
+    def _whole(self, message_id: str) -> Email:
         """All of an email. What Gmail describes over IMAP is still what decides which part is which."""
         if self._outline is None or self._outline.id != message_id:
-            email = self._emails([message_id]).get(message_id)
-            outlines = self._outlines([email.uid], Priority.RUN) if email else {}
+            indexed = self._index([message_id]).get(message_id)
+            outlines = self._outlines([indexed.uid], Priority.RUN) if indexed else {}
             if not outlines:
-                raise Failure("unreadable" if email else "changed")
-            self._outline = outlines[email.uid]
-        outline = self._outline
-        email = self._check(message_id, outline)
+                raise Failure("unreadable" if indexed else "changed")
+            self._outline = outlines[indexed.uid]
+        size = self._check(message_id, self._outline).size
         path = self._file(message_id)
         raw = path.read_bytes() if path.exists() else b""
-        if len(raw) != email.size:
-            answer = self.gmail.raw(message_id, email.size)
+        if len(raw) != size:
+            answer = self.gmail.raw(message_id, size)
             if answer is None:
                 raise Failure("changed")
             raw = answer[1]
-            if len(raw) != email.size:
-                log.warning("Gmail sent %d bytes of an email of %d", len(raw), email.size)
+            if len(raw) != size:
+                log.warning("Gmail sent %d bytes of an email of %d", len(raw), size)
                 raise Failure("unreadable")
             _keep(path, raw)
-        parts = split(raw)
-        if not agrees(outline, parts):
+        email = Email.from_raw(self._outline, raw)
+        if not email.agrees():
             log.warning("An email's parts aren't as Gmail describes them")
             raise Failure("unreadable")
-        return outline, parts
+        return email
 
-    def _smaller(
-        self, message_id: str, settings: DownsizeSettings, outline: Outline, parts: Parts
-    ) -> dict[str, Smaller]:
-        email = self._emails([message_id])[message_id]
-        if "" not in outline.groups:  # an email that is one file has nowhere for a note
+    def _smaller(self, email: Email, settings: DownsizeSettings) -> dict[str, Smaller]:
+        message_id = email.outline.id
+        indexed = self._index([message_id])[message_id]
+        if "" not in email.outline.groups:  # an email that is one file has nowhere for a note
             raise NothingSmaller("unshrinkable")
         smaller, reasons = {}, set()
-        for a in outline.attachments:
-            if a.part not in email.photos | email.videos:
+        for a in email.outline.attachments:
+            if a.part not in indexed.photos | indexed.videos:
                 continue
-            video = a.part in email.videos
+            video = a.part in indexed.videos
             make = self._video if video else self._photo
             try:
-                data = _contents(a, parts)
+                data = _contents(email, a)
                 smaller[a.part] = Smaller(make(message_id, a.part, data, settings), len(data), video)
             except LeftAlone as left:
                 reasons.add(left.why)
@@ -302,7 +289,7 @@ class Copies:
 
     # Only the parts that are kept
 
-    def _pieces(self, message_id: str, upcoming: list[str], priority: Priority) -> tuple[Outline, Parts]:
+    def _pieces(self, message_id: str, upcoming: list[str], priority: Priority) -> Email:
         email = self._found.get(message_id)
         if email is None:
             ids = [message_id, *(i for i in upcoming if i != message_id)]
@@ -314,22 +301,22 @@ class Copies:
             if priority == Priority.RUN:
                 self._found = found
             email = found[message_id]
-        self._check(message_id, email[0])
+        self._check(message_id, email.outline)
         return email
 
-    def _check(self, message_id: str, outline: Outline) -> _Email:
+    def _check(self, message_id: str, outline: Outline) -> _Indexed:
         """Gmail must describe the email as the index does, because that is what the person saw."""
-        indexed = self._emails([message_id]).get(message_id)
+        indexed = self._index([message_id]).get(message_id)
         # Not their names: the app may have learned to read one better since.
         files = [(a.part, a.size) for a in outline.attachments]
         if indexed is None or outline.id != message_id or files != indexed.files:
             raise Failure("changed")
         return indexed
 
-    def _emails(self, ids: list[str]) -> dict[str, _Email]:
+    def _index(self, ids: list[str]) -> dict[str, _Indexed]:
         with Session(self.engine) as session:
             return {
-                m.id: _Email(
+                m.id: _Indexed(
                     m.uid,
                     m.size,
                     [(a.part, a.size) for a in m.attachments],
@@ -350,8 +337,8 @@ class Copies:
             log.warning("Gmail refused to describe emails for a run: %r", error)
             return {}
 
-    def _read(self, ids: list[str], priority: Priority) -> dict[str, tuple[Outline, Parts]]:
-        uids = {email.uid: message_id for message_id, email in self._emails(ids).items()}
+    def _read(self, ids: list[str], priority: Priority) -> dict[str, Email]:
+        uids = {indexed.uid: message_id for message_id, indexed in self._index(ids).items()}
         found = {}
         outlines = self._outlines(list(uids), priority)
         try:
@@ -365,10 +352,11 @@ class Copies:
                 for uid in group:
                     if uid not in uids or uid not in parts:
                         continue
-                    if not complete(outlines[uid], parts[uid]):
+                    email = Email(outlines[uid], parts[uid])
+                    if not email.arrived_whole():
                         log.warning("Gmail sent parts of an email that aren't as long as it says")
                         continue
-                    found[uids[uid]] = (outlines[uid], parts[uid])
+                    found[uids[uid]] = email
         except imaplib.IMAP4.abort:
             raise
         except imaplib.IMAP4.error as error:
@@ -385,9 +373,9 @@ def _keep(path: Path, data: bytes) -> None:
         raise DiskProblem("no_room") from error
 
 
-def _contents(attachment: Attachment, parts: Parts) -> bytes:
+def _contents(email: Email, attachment: Attachment) -> bytes:
     """A file as it was attached. Raises Failure unless it is certain that this is all of it."""
-    data = contents(parts, attachment.part, attachment.encoding)
+    data = email.decoded(attachment.part, attachment.encoding)
     if data is None:
         raise Failure("damaged")
     if attachment.size and not data:
