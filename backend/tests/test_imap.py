@@ -263,7 +263,8 @@ def test_requests_go_through_pythons_library_as_written(ask, sent):
     imap = _Imap.__new__(_Imap)
     imap.state = "SELECTED"
     imap._simple_command = lambda *args: (commands.append(" ".join(args)), ("OK", [None]))[1]
-    imap._untagged_response = lambda status, data, name: (status, [None])
+    # A search always has an answer, though it may be empty.
+    imap._untagged_response = lambda status, data, name: (status, [b"" if name == "SEARCH" else None])
     mailbox = ImapMailbox.__new__(ImapMailbox)
     mailbox.imap, mailbox.received = imap, 0
     ask(mailbox)
@@ -318,6 +319,20 @@ def test_an_answer_with_an_old_uid_makes_the_reader_connect_again():
     assert mailbox.parts([3], [text]) == {3: {text: b"Hi"}}
     with pytest.raises(imaplib.IMAP4.abort):
         mailbox.parts([8], [text])
+
+
+@pytest.mark.parametrize("answer", [("NO", [b""]), ("NO", [b"[UNAVAILABLE] Try later"]), ("OK", [None])])
+def test_a_search_that_failed_is_not_taken_for_an_empty_mailbox(answer):
+    class Imap:
+        def uid(self, *command):
+            return answer
+
+    mailbox = ImapMailbox.__new__(ImapMailbox)
+    mailbox.imap, mailbox.received = Imap(), 0
+    with pytest.raises(imaplib.IMAP4.error):
+        mailbox.search("has:attachment")
+    answer = ("OK", [b""])
+    assert mailbox.search("has:attachment") == []
 
 
 def test_an_outline_has_each_parts_exact_size():

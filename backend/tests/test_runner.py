@@ -1000,6 +1000,25 @@ def test_emptying_trash_straight_after_cleaning_counts_as_freed(app, monkeypatch
     assert app.states() == {A: "freed"}
 
 
+def test_an_original_missing_from_the_list_of_trash_can_still_be_put_back(app, monkeypatch):
+    app.clean(A, B)
+    monkeypatch.setattr(app.gmail, "trashed", set)  # as if Gmail listed only part of Trash
+    app.runner._look_in_trash()
+    assert app.states() == {A: "cleaned", B: "cleaned"}
+
+
+def test_an_email_can_be_put_back_after_a_scan_found_nothing(app):
+    app.clean(A)
+    there, app.mail.messages = app.mail.messages, {}
+    app.scanner.start()
+    wait_for(lambda: not app.scanner.running)
+    assert app.rows(B) == []
+    app.mail.messages = there
+    app.runner.undo(cleaned_id=1)
+    assert app.done().done == 1
+    app.check_one_of_each()
+
+
 def test_an_original_only_just_trashed_is_not_taken_for_restored(app, monkeypatch):
     monkeypatch.setattr(cleaner, "NOT_YET", timedelta(hours=1))
     app.clean(A)

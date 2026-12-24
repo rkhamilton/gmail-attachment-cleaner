@@ -227,9 +227,12 @@ class ImapMailbox:
 
     def search(self, query: str) -> list[int]:
         quoted = query.replace("\\", "\\\\").replace('"', '\\"')
-        _, data = self.imap.uid("SEARCH", "X-GM-RAW", f'"{quoted}"')
-        self.received += sum(len(item) for item in data if isinstance(item, bytes))
-        return [int(uid) for uid in data[0].split()] if data and data[0] else []
+        status, data = self.imap.uid("SEARCH", "X-GM-RAW", f'"{quoted}"')
+        if status != "OK" or not data or data[0] is None:
+            # Not the same as finding nothing, after which a scan would take every email out of the index.
+            raise imaplib.IMAP4.error(f"SEARCH refused or not answered: {data!r}"[:300])
+        self.received += len(data[0])
+        return [int(uid) for uid in data[0].split()]
 
     def details(self, uids: list[int]) -> list[MessageDetails]:
         return readable_details(self._fetch(uid_set(uids), DETAILS))
