@@ -44,7 +44,7 @@ from .content import BROWSER_PICTURES, Uncertain
 from .copies import Failure
 from .core import Account, AppState, Busy, Core, NotSignedIn, UnknownAccount
 from .files import NotFound
-from .google import KeyProblem, KeyProblemCode, NetworkError, SignInExpired
+from .google import Intercepted, KeyProblem, KeyProblemCode, NetworkError, SignInExpired
 from .history import PastEmails, PastRun, emails, runs
 from .imap import AllMailHidden, Throttled
 from .marks import CantUndo, Choice, Estimate, Marked, Reason
@@ -570,6 +570,10 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
     @app.exception_handler(AllMailHidden)
     def offline(_request, _error) -> JSONResponse:
         return JSONResponse({"detail": "Gmail can't be reached"}, status_code=502)
+
+    @app.exception_handler(Intercepted)
+    def intercepted(_request, _error) -> JSONResponse:
+        return JSONResponse({"detail": "intercepted"}, status_code=502)
 
     if config.static_dir and config.static_dir.is_dir():
         app.mount("/", StaticFiles(directory=config.static_dir, html=True), name="interface")

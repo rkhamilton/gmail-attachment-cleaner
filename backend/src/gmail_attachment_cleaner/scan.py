@@ -12,7 +12,7 @@ from sqlalchemy import Engine, delete, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from .database import Attachment, Message, MessageLabel, Recipient, Scan, TextPart, kind_of
-from .google import NetworkError, SignInExpired
+from .google import Intercepted, NetworkError, SignInExpired
 from .imap import AllMailHidden, MessageDetails, Throttled, batches
 from .reader import GmailReader, Paused, Priority, ReaderClosed
 
@@ -26,7 +26,7 @@ QUICK_WAIT = 2.0  # seconds before the first quiet retry, doubling each time
 OFFLINE_WAIT = 60  # seconds between tries while Gmail can't be reached
 CLOCK_CHECK = 60  # seconds between looks at the clock while paused, so sleep and wake don't matter
 
-type Phase = Literal["counting", "checking", "offline", "all_mail_hidden", "failed", "paused"]
+type Phase = Literal["counting", "checking", "offline", "intercepted", "all_mail_hidden", "failed", "paused"]
 
 
 @dataclass(frozen=True)
@@ -35,7 +35,7 @@ class ScanProgress:
     checked: int = 0
     total: int | None = None
     seconds_left: int | None = None
-    retry_at: datetime | None = None  # when the app will try again, if offline or paused
+    retry_at: datetime | None = None  # when the app will try again, if offline, intercepted or paused
 
 
 @dataclass(frozen=True)
@@ -207,7 +207,8 @@ class Scanner:
                     self._try_again_after(QUICK_WAIT * 2 ** (failures - 1), quietly=True)
                 else:
                     retry_at = datetime.now(UTC) + timedelta(seconds=OFFLINE_WAIT)
-                    self._set(ScanProgress("offline", retry_at=retry_at))
+                    phase: Phase = "intercepted" if isinstance(error, Intercepted) else "offline"
+                    self._set(ScanProgress(phase, retry_at=retry_at))
                     self._try_again_after(OFFLINE_WAIT)
             except Exception:
                 log.exception("Scan failed")

@@ -2582,6 +2582,7 @@
           "counting",
           "checking",
           "offline",
+          "intercepted",
           "all_mail_hidden",
           "failed",
           "paused"
@@ -3008,7 +3009,14 @@
       },
       "RunPhase": {
         "type": "string",
-        "enum": ["working", "paused", "hour_limit", "daily_limit", "offline"]
+        "enum": [
+          "working",
+          "paused",
+          "hour_limit",
+          "daily_limit",
+          "offline",
+          "intercepted"
+        ]
       },
       "RunProgress": {
         "properties": {
@@ -3162,6 +3170,7 @@
           "already_added",
           "no_key",
           "cancelled",
+          "intercepted",
           "missing_access",
           "api_not_enabled",
           "other_account",

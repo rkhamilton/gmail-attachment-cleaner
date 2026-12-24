@@ -38,7 +38,7 @@ from sqlalchemy.orm import Session, selectinload
 from gmail_attachment_cleaner.database import Message, open_database
 from gmail_attachment_cleaner.gmail import UPLOADS_PER_DAY
 from gmail_attachment_cleaner.google import Key, RealGoogle
-from gmail_attachment_cleaner.imap import HOST, TIMEOUT, ImapMailbox, Throttled, _Imap
+from gmail_attachment_cleaner.imap import ImapMailbox, Throttled, _Imap
 from gmail_attachment_cleaner.storage import Storage, default_data_dir, hold
 
 from ..pictures import exif_with_preview
@@ -715,7 +715,7 @@ def throttled() -> None:
     close_app_first(storage)
     key = Key.parse(storage.key_file(address).read_bytes())
     token = RealGoogle().access_token(key, storage.refresh_token(address))
-    imap = _Imap(HOST, timeout=TIMEOUT)
+    imap = _Imap()
     imap.authenticate("XOAUTH2", lambda _: f"user={address}\x01auth=Bearer {token}\x01\x01".encode())
     start = time.perf_counter()
     try:

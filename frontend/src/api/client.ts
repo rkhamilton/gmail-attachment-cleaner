@@ -48,6 +48,7 @@ type KeyResult = Schemas["KeyResult"];
 export function isScanProblem(progress: ScanProgress | null): boolean {
   return (
     progress?.phase === "offline" ||
+    progress?.phase === "intercepted" ||
     progress?.phase === "all_mail_hidden" ||
     progress?.phase === "failed" ||
     progress?.phase === "paused"
@@ -158,6 +159,15 @@ export class RequestFailed extends Error {
     this.retryAt = retryAt;
     this.detail = detail;
   }
+}
+
+/** Why the app won't connect: what answered couldn't prove that it is Google. */
+export const INTERCEPTED =
+  "Something between this computer and Gmail, such as antivirus software or the network, seems to be reading or changing the connection. To protect your email, the app won't connect this way. Try a different network. If that doesn't help, check whether your antivirus software scans email connections.";
+
+/** Whether a request failed because of that. */
+export function isIntercepted(error: unknown): boolean {
+  return error instanceof RequestFailed && error.detail === "intercepted";
 }
 
 async function send<T>(

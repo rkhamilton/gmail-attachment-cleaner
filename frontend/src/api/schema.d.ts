@@ -1134,6 +1134,7 @@ export interface components {
       | "counting"
       | "checking"
       | "offline"
+      | "intercepted"
       | "all_mail_hidden"
       | "failed"
       | "paused";
@@ -1330,7 +1331,13 @@ export interface components {
     /** @enum {string} */
     RunKind: "clean" | "undo";
     /** @enum {string} */
-    RunPhase: "working" | "paused" | "hour_limit" | "daily_limit" | "offline";
+    RunPhase:
+      | "working"
+      | "paused"
+      | "hour_limit"
+      | "daily_limit"
+      | "offline"
+      | "intercepted";
     /** RunProgress */
     RunProgress: {
       kind: components["schemas"]["RunKind"];
@@ -1395,6 +1402,7 @@ export interface components {
       | "already_added"
       | "no_key"
       | "cancelled"
+      | "intercepted"
       | "missing_access"
       | "api_not_enabled"
       | "other_account"

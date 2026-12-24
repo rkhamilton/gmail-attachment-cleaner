@@ -80,6 +80,7 @@ describe("setup", () => {
 
   it.each([
     ["cancelled", "Google didn't finish signing you in."],
+    ["intercepted", "such as antivirus software or the network"],
     ["missing_access", "The app wasn't given full access to your email."],
   ] as const)("explains a %s sign-in", (problem, text) => {
     show({ key_added: true, sign_in_problem: problem });
@@ -175,18 +176,21 @@ describe("scanning", () => {
     expect(screen.queryByRole("button", { name: /Check|Try/ })).toBeNull();
   });
 
-  it("says when Gmail can't be reached", () => {
+  it.each([
+    ["offline", "Can't reach Gmail."],
+    ["intercepted", "such as antivirus software or the network"],
+  ] as const)("says when Gmail can't be reached: %s", (phase, text) => {
     show({
       ...signedIn,
       scan: {
-        phase: "offline",
+        phase,
         checked: 0,
         total: null,
         seconds_left: null,
         retry_at: null,
       },
     });
-    expect(screen.getByRole("alert")).toHaveTextContent("Can't reach Gmail.");
+    expect(screen.getByRole("alert")).toHaveTextContent(text);
     expect(screen.getByRole("button", { name: "Try now" })).toBeVisible();
   });
 

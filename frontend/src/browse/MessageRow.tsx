@@ -1,10 +1,12 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type Choice,
+  INTERCEPTED,
   type Row,
   getMessageText,
   getResult,
   gmailLink,
+  isIntercepted,
 } from "../api/client";
 import { Icon } from "../components/Icon";
 import { count as number, shortDate, size } from "../format";
@@ -202,6 +204,11 @@ function Whole({
       return;
     }
     setWhole({ state: "loading" });
+    const failed = (error: unknown) =>
+      show({
+        state: "failed",
+        why: isIntercepted(error) ? INTERCEPTED : undefined,
+      });
     // If the person hides it again before it arrives, it stays hidden.
     const show = (next: WholeText) =>
       setWhole((current) => (current.state === "loading" ? next : current));
@@ -216,13 +223,13 @@ function Whole({
                 }
               : { state: "shown", text: text ?? "" },
           ),
-        () => show({ state: "failed" }),
+        failed,
       );
       return;
     }
     getMessageText(row.id).then(
       (text) => show({ state: "shown", text }),
-      () => show({ state: "failed" }),
+      failed,
     );
   };
   const open = whole.state !== "closed";

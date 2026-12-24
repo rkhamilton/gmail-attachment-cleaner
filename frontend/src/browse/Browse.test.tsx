@@ -158,6 +158,7 @@ class FakeServer {
   time = { seconds: 60, days: 1 }; // what cleaning is expected to take
   offline = false; // files can't be downloaded
   damaged = false; // or can't be read
+  intercepted = false; // nothing can be read, because something on the way would see it
   past: PastEmail[] = []; // in every run, two at a time
   result: { text: string | null; problem: string | null } = {
     text: "Dear Pat,\n\n[Attachments removed:\nphoto10.jpg (2.4 MB)]",
@@ -283,6 +284,8 @@ class FakeServer {
       return json({ detail: "offline" }, 503);
     if (path.startsWith("/api/attachments/") && this.damaged)
       return json({ detail: "damaged" }, 422);
+    if (/^\/api\/(attachments|messages)\//.test(path) && this.intercepted)
+      return json({ detail: "intercepted" }, 502);
     if (/^\/api\/attachments\/\d+\/(open|thumbnail)$/.test(path))
       return new Response(null, { status: 204 });
     if (path.startsWith("/api/attachments/") && path.endsWith("/save"))
@@ -1316,6 +1319,23 @@ describe("keyboard", () => {
     expect(spinner()).toBeNull();
   });
 
+  it("says so, wherever Gmail is read, when something would intercept it", async () => {
+    await open();
+    server.intercepted = true;
+    const why = /such as antivirus software or the network/;
+    await user.click(
+      screen.getByRole("button", { name: /^Read “Subject 1” / }),
+    );
+    expect(await screen.findByText(why)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /photo10.jpg/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(why)).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(within(dialog).getAllByText(why)).toHaveLength(2),
+    );
+  });
+
   it("saves the file shown from the preview, and says where", async () => {
     await open();
     await user.keyboard("{ArrowDown}{Enter}");
@@ -1840,6 +1860,14 @@ describe("cleaning", () => {
     send({ run: { ...running, phase: "daily_limit", retry_at } });
     expect(screen.getByText(/reached its daily transfer limit/)).toBeVisible();
     expect(screen.queryByText(/Google asked/)).toBeNull();
+  });
+
+  it("explains a wait because something would intercept the connection", async () => {
+    await open(server.state());
+    send({ run: { ...running, phase: "intercepted" } });
+    expect(
+      screen.getByText(/antivirus software.*Retrying automatically/),
+    ).toBeVisible();
   });
 
   it("explains a wait asked for by Google", async () => {

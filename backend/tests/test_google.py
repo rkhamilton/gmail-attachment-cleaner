@@ -1,11 +1,13 @@
 import base64
 import hashlib
+from dataclasses import replace
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 import requests
 
 from gmail_attachment_cleaner import google
+from gmail_attachment_cleaner.gmail import Request, send_to_google
 from gmail_attachment_cleaner.google import Key, RealGoogle, SignInExpired, SignInProblem, new_pkce
 
 from .fakes import KEY_FILE
@@ -98,5 +100,20 @@ def test_no_network_is_reported_as_such(monkeypatch):
         raise requests.ConnectionError()
 
     monkeypatch.setattr(google.requests, "post", fail)
-    with pytest.raises(google.NetworkError):
+    with pytest.raises(google.NetworkError) as raised:
         RealGoogle().access_token(KEY, "r")
+    assert type(raised.value) is google.NetworkError
+
+
+def test_a_server_that_isnt_googles_is_recognised(impostor, monkeypatch):
+    server = impostor()
+    address = f"https://127.0.0.1:{server.port}/"
+    monkeypatch.setattr(google, "PROFILE_URL", address)
+    for ask in (
+        lambda: RealGoogle().access_token(replace(KEY, token_uri=address), "r"),
+        lambda: RealGoogle().address("a"),
+        lambda: send_to_google(Request("GET", address, "a")),
+    ):
+        with pytest.raises(google.Intercepted):
+            ask()
+    assert server.heard == []

@@ -24,6 +24,7 @@ from .files import Files, clear_opened_files, open_with_system
 from .gmail import Gmail, Send
 from .google import (
     Google,
+    Intercepted,
     Key,
     KeyProblem,
     NetworkError,
@@ -509,6 +510,8 @@ class Core:
             self._complete(flow, pending)
         except SignInProblem as problem:
             self._failed(flow, pending, problem.code)
+        except Intercepted:
+            self._failed(flow, pending, "intercepted")
         except NetworkError:
             self._failed(flow, pending, "cancelled")
         self.notify()
@@ -523,6 +526,8 @@ class Core:
                 self._complete(*waiting)
             except SignInProblem as problem:
                 self._failed(*waiting, problem.code)
+            except Intercepted:
+                self._failed(*waiting, "intercepted")
             except NetworkError:
                 self._failed(*waiting, "api_not_enabled")
         self.notify()

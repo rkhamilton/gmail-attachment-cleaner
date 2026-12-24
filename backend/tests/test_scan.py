@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from gmail_attachment_cleaner import reader, scan
 from gmail_attachment_cleaner.database import Message
-from gmail_attachment_cleaner.google import SignInExpired
+from gmail_attachment_cleaner.google import Intercepted, SignInExpired
 from gmail_attachment_cleaner.imap import AllMailHidden, Throttled
 from gmail_attachment_cleaner.reader import GmailReader, PauseFile
 from gmail_attachment_cleaner.scan import Scanner, totals
@@ -248,12 +248,15 @@ def test_brief_network_failure_is_retried_quietly(engine, error):
     assert "offline" not in run.phases
 
 
-def test_long_network_failure_says_so_and_tries_again_on_request(engine):
+@pytest.mark.parametrize(
+    ("error", "phase"), [(OSError("no network"), "offline"), (Intercepted(), "intercepted")]
+)
+def test_long_network_failure_says_so_and_tries_again_on_request(engine, error, phase):
     gmail = FakeGmail([message(1)])
-    gmail.failures = [OSError("no network")] * 4
+    gmail.failures = [error] * 4
     run = Run(engine, gmail)
     run.scanner.start()
-    wait_for(lambda: run.scanner.progress and run.scanner.progress.phase == "offline")
+    wait_for(lambda: run.scanner.progress and run.scanner.progress.phase == phase)
     assert run.scanner.progress.retry_at is not None
 
     run.scanner.start()  # "Try now"

@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import secrets
+import ssl
 from dataclasses import dataclass
 from typing import Literal, Protocol
 from urllib.parse import urlencode
@@ -17,7 +18,14 @@ TIMEOUT = 30
 
 type KeyProblemCode = Literal["not_a_key", "wrong_kind"]
 type SignInProblemCode = Literal[
-    "already_added", "no_key", "cancelled", "missing_access", "api_not_enabled", "other_account", "not_saved"
+    "already_added",
+    "no_key",
+    "cancelled",
+    "intercepted",
+    "missing_access",
+    "api_not_enabled",
+    "other_account",
+    "not_saved",
 ]
 
 
@@ -39,6 +47,19 @@ class SignInExpired(Exception):
 
 class NetworkError(Exception):
     """Google couldn't be reached."""
+
+
+class Intercepted(NetworkError):
+    """What answered couldn't prove that it is Google, so it was sent nothing. Antivirus software and some
+    networks answer in Google's place, to read what passes."""
+
+
+def network_error(error: BaseException) -> NetworkError:
+    """What to raise for an error of the web library, which wraps the refusal of a certificate in its own."""
+    cause: BaseException | None = error
+    while cause and not isinstance(cause, ssl.SSLCertVerificationError):
+        cause = cause.__cause__ or cause.__context__
+    return Intercepted() if cause else NetworkError()
 
 
 @dataclass(frozen=True)
@@ -154,7 +175,7 @@ class RealGoogle:
                 PROFILE_URL, headers={"Authorization": f"Bearer {access_token}"}, timeout=TIMEOUT
             )
         except requests.RequestException as error:
-            raise NetworkError() from error
+            raise network_error(error) from error
         if response.status_code == 403 and _gmail_api_disabled(response):
             raise SignInProblem("api_not_enabled")
         response.raise_for_status()
@@ -183,7 +204,7 @@ class RealGoogle:
         try:
             return requests.post(url, data=data, timeout=TIMEOUT)
         except requests.RequestException as error:
-            raise NetworkError() from error
+            raise network_error(error) from error
 
 
 def _error_code(response: requests.Response) -> str | None:

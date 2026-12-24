@@ -28,7 +28,7 @@ from .cleanings import KEPT_IN_TRASH, Cleanings, changed_since, options_of
 from .copies import Copies, Failure
 from .database import Cleaned, Run
 from .gmail import Gmail, LimitReached
-from .google import SignInExpired
+from .google import Intercepted, SignInExpired
 from .imap import Throttled
 from .marks import Marks
 from .options import Options
@@ -44,7 +44,7 @@ SUSPICIOUS = {"unreadable", "refused", "check", "unexpected"}
 MOST_IN_A_ROW = 3  # of those, before a run stops
 
 type RunKind = Literal["clean", "undo"]
-type RunPhase = Literal["working", "paused", "hour_limit", "daily_limit", "offline"]
+type RunPhase = Literal["working", "paused", "hour_limit", "daily_limit", "offline", "intercepted"]
 type End = Literal[
     "finished",
     "stopped",
@@ -579,8 +579,9 @@ class Runner:
                 log.warning("Gmail couldn't be reached during a run: %r", error)
                 wait = BACKOFF[tries] if tries < len(BACKOFF) else OFFLINE_WAIT
                 tries += 1
+                phase = "intercepted" if isinstance(error, Intercepted) else "offline"
                 self._wait_until(
-                    datetime.now(UTC) + timedelta(seconds=wait), "offline" if tries > 3 else "working"
+                    datetime.now(UTC) + timedelta(seconds=wait), phase if tries > 3 else "working"
                 )
 
     # Waiting

@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gmail_attachment_cleaner.core import Core
+from gmail_attachment_cleaner.google import Intercepted
 from gmail_attachment_cleaner.server import Broadcaster, ServerConfig, create_app
 from gmail_attachment_cleaner.storage import Storage
 
@@ -199,6 +200,16 @@ def test_a_file_that_may_not_be_read_right_is_not_offered(signed_in, gmail):
     assert signed_in.get(f"/api/attachments/{photo}").status_code == 422
     saved = signed_in.post(f"/api/attachments/{photo}/save", headers={"origin": ORIGIN})
     assert saved.status_code == 422
+
+
+def test_a_file_that_something_would_intercept_says_so_and_can_be_tried_again(signed_in, gmail):
+    photo = first_row(signed_in)["attachments"][0]["id"]
+    load = f"/api/attachments/{photo}/thumbnail"
+    gmail.failures = [Intercepted()]
+    refused = signed_in.post(load, headers={"origin": ORIGIN})
+    assert (refused.status_code, refused.json()["detail"]) == (502, "intercepted")
+    assert signed_in.post(load, headers={"origin": ORIGIN}).status_code == 204
+    assert signed_in.get(f"/api/thumbnails/{photo}").status_code == 200
 
 
 def test_thumbnails_are_cached_by_the_browser(signed_in):

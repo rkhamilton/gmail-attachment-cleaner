@@ -7,12 +7,14 @@ import {
   ModalOverlay,
 } from "react-aria-components";
 import {
+  INTERCEPTED,
   RequestFailed,
   type Row,
   type Choice,
   type Tile,
   attachmentUrl,
   gmailLink,
+  isIntercepted,
   openFolder,
   openInApp,
   saveAttachment,
@@ -29,6 +31,7 @@ type Load =
   | { state: "ready"; url: string }
   | { state: "paused"; retryAt: string | null }
   | { state: "unshowable" }
+  | { state: "intercepted" }
   | { state: "failed" };
 
 /**
@@ -177,7 +180,9 @@ function Save({ tile }: { tile: Tile }) {
                 ? pausedText(error.retryAt)
                 : isDamaged(error)
                   ? DAMAGED
-                  : "The file couldn't be saved. Try again later."),
+                  : isIntercepted(error)
+                    ? INTERCEPTED
+                    : "The file couldn't be saved. Try again later."),
           ),
       )
       .finally(() => setSaving(false));
@@ -284,8 +289,13 @@ function useDownload(tile: Tile): Load {
         if (!response.ok) {
           const body = (await response.json().catch(() => ({}))) as {
             retry_at?: string | null;
+            detail?: string;
           };
-          throw new RequestFailed(response.status, body.retry_at ?? null);
+          throw new RequestFailed(
+            response.status,
+            body.retry_at ?? null,
+            body.detail ?? null,
+          );
         }
         return response.blob();
       })
@@ -303,7 +313,7 @@ function useDownload(tile: Tile): Load {
         ) {
           setLoad({ state: "unshowable" }); // the app won't show this file in the page
         } else {
-          setLoad({ state: "failed" });
+          setLoad({ state: isIntercepted(error) ? "intercepted" : "failed" });
         }
       });
     return () => {
@@ -378,7 +388,13 @@ function Player({
 
 function File({ tile, note }: { tile: Tile; note?: string }) {
   const [state, setState] = useState<
-    "idle" | "opening" | "opened" | "paused" | "damaged" | "failed"
+    | "idle"
+    | "opening"
+    | "opened"
+    | "paused"
+    | "damaged"
+    | "intercepted"
+    | "failed"
   >("idle");
   const [retryAt, setRetryAt] = useState<string | null>(null);
   const open = () => {
@@ -389,7 +405,8 @@ function File({ tile, note }: { tile: Tile; note?: string }) {
         if (error instanceof RequestFailed && error.status === 503) {
           setRetryAt(error.retryAt);
           setState("paused");
-        } else setState(isDamaged(error) ? "damaged" : "failed");
+        } else if (isIntercepted(error)) setState("intercepted");
+        else setState(isDamaged(error) ? "damaged" : "failed");
       },
     );
   };
@@ -403,6 +420,7 @@ function File({ tile, note }: { tile: Tile; note?: string }) {
       {state === "opened" && <p>Opened in this computer's default app.</p>}
       {state === "paused" && <p>{pausedText(retryAt)}</p>}
       {state === "damaged" && <p>{DAMAGED}</p>}
+      {state === "intercepted" && <p>{INTERCEPTED}</p>}
       {state === "failed" && (
         <p>The file couldn't be downloaded from Gmail. Try again later.</p>
       )}
@@ -423,6 +441,7 @@ function Waiting({
     <div className="preview-message" aria-live="polite">
       <Icon name={KIND_ICONS[tile.kind]} size={48} />
       {load.state === "paused" && <p>{pausedText(load.retryAt)}</p>}
+      {load.state === "intercepted" && <p>{INTERCEPTED}</p>}
       {load.state === "failed" && (
         <p>{`${capitalize(what)} couldn't be downloaded from Gmail. Try again later.`}</p>
       )}

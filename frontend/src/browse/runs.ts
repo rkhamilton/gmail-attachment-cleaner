@@ -2,6 +2,7 @@
 
 import {
   type CarryOn,
+  INTERCEPTED,
   type PastRun,
   type Queue,
   RequestFailed,
@@ -42,6 +43,8 @@ export function progressText(run: RunProgress): string {
     );
   else if (run.phase === "offline")
     said.push("Can't connect to Gmail. Retrying automatically.");
+  else if (run.phase === "intercepted")
+    said.push(`${INTERCEPTED} Retrying automatically.`);
   else {
     if (run.making_video)
       said.push("Downsizing a video. This can take a few minutes.");

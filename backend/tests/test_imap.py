@@ -3,6 +3,8 @@ from datetime import UTC, datetime
 
 import pytest
 
+from gmail_attachment_cleaner import imap as imap_module
+from gmail_attachment_cleaner.google import Intercepted
 from gmail_attachment_cleaner.imap import (
     HEADER,
     LABELS,
@@ -270,6 +272,21 @@ def test_requests_go_through_pythons_library_as_written(ask, sent):
     mailbox.imap, mailbox.received = imap, 0
     ask(mailbox)
     assert commands == [sent]
+
+
+@pytest.mark.parametrize(("name", "trusted"), [("127.0.0.1", False), ("not-google.example", True)])
+def test_a_server_that_isnt_gmails_is_refused_before_the_sign_in_is_sent(
+    impostor, monkeypatch, tmp_path, name, trusted
+):
+    server = impostor(name)
+    monkeypatch.setattr(imap_module, "HOST", "127.0.0.1")
+    monkeypatch.setattr(imap_module, "PORT", server.port)
+    if trusted:  # the authority, so that only the name is wrong
+        server.authority.cert_pem.write_to_path(tmp_path / "authorities.pem")
+        monkeypatch.setattr(imap_module.certifi, "where", lambda: tmp_path / "authorities.pem")
+    with pytest.raises(Intercepted):
+        ImapMailbox("pat@example.com", "a-made-up-token")
+    assert server.heard == []
 
 
 SHORT = b"Subject: Fr\xf6sche\r\n\r\n"

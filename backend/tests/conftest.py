@@ -1,7 +1,12 @@
+import contextlib
+import ssl
+import threading
 import time
 from datetime import timedelta
+from socketserver import BaseRequestHandler, TCPServer
 
 import pytest
+import trustme
 
 from gmail_attachment_cleaner import cleaner, gmail, runner, scan
 from gmail_attachment_cleaner.database import open_database
@@ -42,6 +47,39 @@ def start_app(engine, tmp_path, monkeypatch):
         app.check_nothing_is_lost()
         lost = [i for i in app.lost if i not in app.may_go]
         assert not lost, f"lost: {lost}"
+
+
+@pytest.fixture
+def impostor():
+    """Starts a server on this computer that has a certificate for `name`, from an authority of its own."""
+    servers = []
+
+    def start(name="127.0.0.1"):
+        authority, heard = trustme.CA(), []
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        authority.issue_cert(name).configure_cert(context)
+
+        class Handler(BaseRequestHandler):
+            def handle(self):
+                self.request.settimeout(5)
+                with (
+                    contextlib.suppress(OSError),  # the other side hung up
+                    context.wrap_socket(self.request, server_side=True) as connection,
+                ):
+                    connection.sendall(b"* OK Gimap ready\r\n")
+                    if sent := connection.recv(4096):
+                        heard.append(sent)
+
+        server = TCPServer(("127.0.0.1", 0), Handler)
+        servers.append(server)
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        server.authority, server.heard, server.port = authority, heard, server.server_address[1]
+        return server
+
+    yield start
+    for server in servers:
+        server.shutdown()
+        server.server_close()
 
 
 def wait_for(condition, timeout=5.0):

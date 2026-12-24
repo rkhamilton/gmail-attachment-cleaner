@@ -1,5 +1,9 @@
 import { Button } from "react-aria-components";
-import { type ScanProgress, checkForNewEmails } from "../api/client";
+import {
+  INTERCEPTED,
+  type ScanProgress,
+  checkForNewEmails,
+} from "../api/client";
 import { ProblemReport } from "../components/ProblemReport";
 import { when } from "../format";
 
@@ -20,6 +24,12 @@ export function ScanProblem({ progress }: { progress: ScanProgress | null }) {
         <Problem action="Try now">
           Can't reach Gmail. Check your internet connection. The app will try
           again in 1 minute.
+        </Problem>
+      );
+    case "intercepted":
+      return (
+        <Problem action="Try now">
+          {INTERCEPTED} The app will try again in 1 minute.
         </Problem>
       );
     case "all_mail_hidden":

@@ -22,7 +22,7 @@ from uuid import uuid4
 import requests
 
 from .email_parts import MARKER
-from .google import NetworkError, SignInExpired
+from .google import NetworkError, SignInExpired, network_error
 from .reader import PauseFile, next_pause
 from .records import Records
 from .storage import write_private
@@ -100,7 +100,7 @@ def send_to_google(request: Request) -> Response:
             timeout=TIMEOUT,
         )
     except requests.RequestException as error:
-        raise NetworkError() from error
+        raise network_error(error) from error
     return Response(
         response.status_code, response.content, {k.lower(): v for k, v in response.headers.items()}
     )

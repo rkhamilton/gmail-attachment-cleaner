@@ -1,5 +1,10 @@
 import { Button, Link } from "react-aria-components";
-import { type AppState, retrySignIn, signInAddress } from "../api/client";
+import {
+  type AppState,
+  INTERCEPTED,
+  retrySignIn,
+  signInAddress,
+} from "../api/client";
 
 export const gmailApiPage =
   "https://console.cloud.google.com/apis/library/gmail.googleapis.com";
@@ -8,6 +13,7 @@ type Problem = NonNullable<AppState["sign_in_problem"]>;
 const problems: Record<Exclude<Problem, "api_not_enabled">, string> = {
   cancelled:
     "Google didn't finish signing you in. Check that you're signing in with the account you used to create the key, then try again.",
+  intercepted: `${INTERCEPTED} Then sign in again.`,
   missing_access:
     "The app wasn't given full access to your email. Sign in again and allow everything Google asks for.",
   other_account:

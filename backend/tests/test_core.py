@@ -12,7 +12,7 @@ import pytest
 from gmail_attachment_cleaner import cleaner, reader, runner
 from gmail_attachment_cleaner.browse import ListRequest
 from gmail_attachment_cleaner.core import Busy, Core, KnownAccount, NotSignedIn, UnknownAccount
-from gmail_attachment_cleaner.google import KeyProblem, NetworkError, PendingSignIn
+from gmail_attachment_cleaner.google import Intercepted, KeyProblem, NetworkError, PendingSignIn
 from gmail_attachment_cleaner.options import Options
 from gmail_attachment_cleaner.runner import CantRun, RunProgress
 from gmail_attachment_cleaner.storage import Settings, Storage, write_private
@@ -109,6 +109,20 @@ def test_cancelled_sign_in_says_so(app):
     app.sign_in(error="access_denied")
     state = app.core.state()
     assert (state.view, state.sign_in_problem) == ("setup", "cancelled")
+
+
+def test_a_sign_in_that_something_intercepts_says_so(app, monkeypatch):
+    def refuse(access_token):
+        raise Intercepted
+
+    app.core.add_key(KEY_FILE)
+    app.google.api_enabled = False
+    app.sign_in()
+    monkeypatch.setattr(app.google, "address", refuse)
+    app.core.retry_sign_in()
+    assert app.core.state().sign_in_problem == "intercepted"
+    app.sign_in()
+    assert app.core.state().sign_in_problem == "intercepted"
 
 
 def test_unticked_permission_says_so(app):
@@ -402,17 +416,18 @@ def test_the_app_can_close_while_an_account_takes_long_to(two, monkeypatch):
     go.set()
 
 
-def test_an_account_whose_cleaning_waits_for_gmail_can_be_left(two, monkeypatch):
+@pytest.mark.parametrize(("error", "phase"), [(NetworkError, "offline"), (Intercepted, "intercepted")])
+def test_an_account_whose_cleaning_waits_for_gmail_can_be_left(two, monkeypatch, error, phase):
     monkeypatch.setattr(cleaner, "LOOK_AGAIN", 0)
     monkeypatch.setattr(runner, "BACKOFF", (0,) * 6)
 
     def unreachable(name, request):
         if name == "messages.trash":
-            raise NetworkError
+            raise error
 
     two.mail[OTHER].on_request = unreachable
     clean(two, "10")
-    wait_for(lambda: two.core.state().run.phase == "offline")
+    wait_for(lambda: two.core.state().run.phase == phase)
     two.core.switch(ADDRESS)
     two.wait_for_scan()
     two.mail[OTHER].on_request = lambda name, request: None

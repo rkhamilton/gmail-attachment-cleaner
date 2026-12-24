@@ -8,6 +8,7 @@ import contextlib
 import imaplib
 import logging
 import re
+import ssl
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -16,9 +17,14 @@ from email.header import decode_header, make_header
 from typing import Protocol
 from urllib.parse import unquote
 
+import certifi
+
+from .google import Intercepted
+
 log = logging.getLogger(__name__)
 
 HOST = "imap.gmail.com"
+PORT = imaplib.IMAP4_SSL_PORT
 TIMEOUT = 60
 ALL_UNREADABLE = 100  # this many emails at once, with none readable, isn't about the emails
 DETAILS = "(UID X-GM-MSGID X-GM-THRID X-GM-LABELS FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE)"
@@ -166,9 +172,19 @@ class Mailbox(Protocol):
 
 
 class _Imap(imaplib.IMAP4_SSL):
-    """imaplib, stopping at the first reply Gmail marks [THROTTLED], a mark imaplib doesn't pass on."""
+    """imaplib, connected to Gmail and nothing else, and stopping at the first reply Gmail marks [THROTTLED],
+    a mark imaplib doesn't pass on."""
 
     throttled = False
+
+    def __init__(self):
+        # By itself, imaplib accepts any server. These are the authorities that the API's requests trust too.
+        trusted = ssl.create_default_context(cafile=certifi.where())
+        try:
+            super().__init__(HOST, PORT, ssl_context=trusted, timeout=TIMEOUT)
+        except ssl.SSLCertVerificationError as error:
+            # Python's error is also a ValueError, which elsewhere means that a file is damaged.
+            raise Intercepted() from error
 
     def _get_tagged_response(self, tag, expect_bye=False):
         typ, data = super()._get_tagged_response(tag, expect_bye)
@@ -185,7 +201,7 @@ class ImapMailbox:
     has_read_parts = False  # on this connection
 
     def __init__(self, address: str, access_token: str):
-        self.imap = _Imap(HOST, timeout=TIMEOUT)
+        self.imap = _Imap()
         self.received = 0
         try:
             auth = f"user={address}\x01auth=Bearer {access_token}\x01\x01".encode()
