@@ -1966,6 +1966,7 @@ describe("Cleaned", () => {
         size: 6_000_000,
         waiting: 5_000_000,
         freed_by: "2019-04-14T12:00:00Z",
+        undo_until: "2019-04-11T12:00:00Z",
       },
     ];
     server.past = [
@@ -1983,13 +1984,13 @@ describe("Cleaned", () => {
   it("says when the space will be freed, and how each run went", async () => {
     await openCleaned();
     expect(screen.getByText("5 MB will be freed")).toBeVisible();
-    expect(screen.getByText(/^5 MB by Apr/)).toHaveTextContent(
+    expect(screen.getByText(/^5 MB by Apr(il)? 14/)).toHaveTextContent(
       "when Gmail permanently deletes the originals",
     );
     expect(screen.getByText(/^3 emails, took/)).toHaveTextContent(
       "3 emails, took 13 minutes. 1 couldn't be cleaned",
     );
-    expect(screen.getByText(/^Can undo until Apr/)).toBeVisible();
+    expect(screen.getByText(/^Can undo until Apr(il)? 11/)).toBeVisible();
   });
 
   it("warns before an undo that takes more than an hour", async () => {

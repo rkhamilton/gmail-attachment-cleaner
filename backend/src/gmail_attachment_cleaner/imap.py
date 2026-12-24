@@ -38,7 +38,7 @@ class AllMailHidden(Exception):
 
 
 class Throttled(Exception):
-    """Gmail marked a reply [THROTTLED]: it is slowing this account down, so the app must stop for now."""
+    """Gmail says that this account is over its limit, so the app must stop for now."""
 
 
 @dataclass
@@ -163,7 +163,7 @@ class Mailbox(Protocol):
     # Bytes received so far on this connection.
     received: int
 
-    # Every request raises Throttled as soon as Gmail marks a reply [THROTTLED].
+    # Every request, and close(), raises Throttled as soon as Gmail says that the account is over its limit.
 
     def search(self, query: str) -> list[int]: ...
 
@@ -192,8 +192,8 @@ class Mailbox(Protocol):
 
 
 class _Imap(imaplib.IMAP4_SSL):
-    """imaplib, connected to Gmail and nothing else, and stopping at the first reply Gmail marks [THROTTLED],
-    a mark imaplib doesn't pass on."""
+    """imaplib, connected to Gmail and nothing else, and stopping at the first sign that the account is over
+    its limit. imaplib doesn't always pass that on, and would go on to send more, if only to sign out."""
 
     throttled = False
 
@@ -209,10 +209,26 @@ class _Imap(imaplib.IMAP4_SSL):
     def _get_tagged_response(self, tag, expect_bye=False):
         typ, data = super()._get_tagged_response(tag, expect_bye)
         for item in data or ():
-            if isinstance(item, bytes) and b"[THROTTLED]" in item:
-                self.throttled = True
-                raise Throttled(item.decode(errors="replace"))
+            if isinstance(item, bytes):
+                self._stop_if_throttled(item.decode(errors="replace"))
         return typ, data
+
+    def _append_untagged(self, typ, dat):
+        # Everything else that Gmail sends comes through here. BYE is what it says as it hangs up. What is in
+        # an email never comes as one of these.
+        if typ in ("OK", "BYE", "NO", "BAD") and isinstance(dat, bytes):
+            self._stop_if_throttled(dat.decode(errors="replace"))
+        super()._append_untagged(typ, dat)
+
+    def _stop_if_throttled(self, answer: str) -> None:
+        """Stop if this is one of the ways in which Gmail says that the account is over its limit.
+
+        Google documents none of them. The first was seen with the test account. The others come from the
+        reports of other programs: "[OVERQUOTA] Account exceeded command or bandwidth limits".
+        """
+        if any(sign in answer.lower() for sign in ("[throttled]", "[overquota]", "bandwidth limits")):
+            self.throttled = True
+            raise Throttled(answer)
 
 
 class ImapMailbox:
@@ -340,12 +356,14 @@ class ImapMailbox:
         return responses
 
     def close(self) -> None:
-        # Once throttled, not even LOGOUT is sent: the connection is just closed.
-        with contextlib.suppress(OSError, imaplib.IMAP4.error, Throttled):
-            if not self.imap.throttled:
-                self.imap.logout()
-        with contextlib.suppress(OSError):
-            self.imap.shutdown()
+        try:
+            # Once throttled, not even LOGOUT is sent: the connection is just closed.
+            with contextlib.suppress(OSError, imaplib.IMAP4.error):
+                if not self.imap.throttled:
+                    self.imap.logout()
+        finally:
+            with contextlib.suppress(OSError):
+                self.imap.shutdown()
 
 
 def uid_set(uids: list[int]) -> str:

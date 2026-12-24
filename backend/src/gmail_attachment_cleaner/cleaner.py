@@ -8,6 +8,7 @@ Which email is next, and when to wait, stop, or try again, is up to runner.py.
 """
 
 import contextlib
+import hashlib
 import imaplib
 import json
 import logging
@@ -42,7 +43,11 @@ DISK = "disk"  # kept as the reason while the copy of an email whose files can't
 
 LOOK_AGAIN = 60  # seconds before deciding that a copy that isn't there was never added
 SET_ASIDE_FOR = 60  # seconds before asking again which conversations are snoozed or muted
-LAST_STEPS = 65  # units: looking at both versions, changing the copy, and trashing the original
+# The most units that each of these needs, from its first look at the two versions of an email to its last:
+TRASH_ORIGINAL = 65  # looking at both, changing the copy, and trashing the original
+TRASH_COPY = 80  # looking at both, trashing the copy, and looking at the original again
+UNDO = 140  # the same, with two searches, two changes to the original, and a look at it after each
+TRASH_AGAIN = 40  # looking at the copy, and trashing the original
 LATELY = 10  # seconds for which what Gmail said about an email is taken as still true
 ABOUT_A_COPY = 5000  # bytes, at most, sent with a copy to say where it goes
 NOT_YET = timedelta(hours=1)  # Gmail may not show yet that an original trashed this recently is in Trash
@@ -51,6 +56,10 @@ FIXED_LABELS = {"SENT", "DRAFT", "TRASH", "SPAM", "CHAT"}  # Gmail doesn't let a
 
 class Stopped(Exception):
     """The person pressed Stop while no email was half done in Gmail."""
+
+
+class NotListed(Exception):
+    """The email left the index since the run began, so nothing was done to it, and it keeps its mark."""
 
 
 CLOSING = (Cancelled, ReaderClosed, SignInExpired)
@@ -80,18 +89,18 @@ class Cleaner:
     # From the start, or from the step it reached
 
     def clean(self, run_id: int, options: Options, work: Work, upcoming: list[str]) -> None:
-        """Clean an email. Raises Failure if it wasn't. The text of those `upcoming` is read along with it."""
+        """Clean an email. Raises Failure if it wasn't, or NotListed. The text of those `upcoming` is read
+        along with it."""
         row = self.cleanings.new(run_id, work)
         if row is None:
-            self.cleanings.forget(work.id)
-            return
+            raise NotListed()  # which doesn't mean that it has left Gmail: a scan may have been cut off
         job = _job(row, options)
         # Started only if all of it fits, so that no email is left half done until the next day.
         there = as_sent(work.size) if work.whole and self.copies.has(work.id) else 0
         self.gmail.check_allowance(work.download - there, work.upload)
         try:
             info = self._look(work.id)
-            if info is None or info.in_trash:
+            if not _is_kept(info):
                 self.cleanings.forget(work.id)  # deleted in Gmail meanwhile, so there is nothing to clean
                 return
             if self._is_set_aside(info.thread_id):
@@ -118,7 +127,16 @@ class Cleaner:
 
     def undo(self, row_id: int) -> None:
         """Put an email back. Raises Failure if it wasn't."""
-        self.cleanings.advance(self.cleanings.row(row_id), "undoing")
+        row = self.cleanings.row(row_id)
+        try:
+            original = self._look(row.message_id)
+        except PASS_ON:
+            raise
+        except Exception as error:
+            log.exception("Couldn't find out where an original is")
+            raise Failure(_reason(error)) from None
+        # Written down now, because after an interruption nobody could tell who took it out of Trash.
+        self.cleanings.advance(row, "taken_out" if _is_kept(original) else "undoing")
         self.carry_on(row_id)
 
     def carry_on(self, row_id: int, first: Callable[[Cleaned], None] | None = None) -> None:
@@ -129,6 +147,7 @@ class Cleaner:
             "checked": self._trash_original,
             "rejected": self._reject_copy,
             "undoing": self._undo,
+            "taken_out": self._undo_taken_out,
         }
         while (row := self.cleanings.row(row_id)).state in steps:
             step, first = first or steps[row.state], None
@@ -159,18 +178,30 @@ class Cleaner:
                         self.gmail.trash(extra)
                 if found:
                     self.cleanings.advance(row, "rejected", copy_id=found[0], reason=reason)
+                elif row.reason == "check":  # its second copy: the app has trashed the first
+                    self._fail_if_kept(row, reason)
                 else:
                     self._fail(row, reason)
             case "rejected":
-                self._fail(row, reason)
+                self._fail_if_kept(row, reason, unsure="check" if row.reason == "check" else reason)
             case "added" | "checked":
                 self.cleanings.advance(row, "rejected", reason=reason)
-            case "undoing":
+            case "undoing" | "taken_out":
                 self.cleanings.advance(row, "cleaned")
                 raise Failure(reason)
 
     def _fail(self, row: Cleaned, reason: Reason) -> NoReturn:
         self.cleanings.fail(row, reason)
+        raise Failure(reason)
+
+    def _fail_if_kept(self, row: Cleaned, reason: Reason, unsure: Reason | None = None) -> NoReturn:
+        """Failed, if the original is where it was. If Gmail won't say, or it is in Trash, the record must go
+        on offering Undo, because the app may have moved it there itself. `look_in_trash` corrects that later
+        if it wasn't needed."""
+        with contextlib.suppress(Refused):
+            if _is_kept(self.gmail.info(row.message_id)):
+                self._fail(row, reason)
+        self.cleanings.finish(row, in_trash=True, reason=unsure or reason)
         raise Failure(reason)
 
     # What Gmail says
@@ -184,6 +215,11 @@ class Cleaner:
         if info:
             self._seen[message_id] = (time.time(), info)
         return info
+
+    def _copy(self, row: Cleaned) -> Info | None:
+        """An email's copy as Gmail has it now. None if it is gone, or if the ID that Gmail gave for it is
+        some other email's, which isn't the app's to change."""
+        return self.gmail.copy(row.copy_id, row.mark) if row.copy_id else None
 
     def _is_set_aside(self, thread_id: str) -> bool:
         """Whether the person snoozed or muted it. Replacing it would lose that, and a snoozed email would
@@ -230,7 +266,7 @@ class Cleaner:
         saved = []
         for file in self.copies.originals(job):
             path = saving.save(job.options, sender, sent, row.date, file.name, file.data)
-            saved.append([file.part, str(path), len(file.data)])
+            saved.append([file.part, str(path), len(file.data), hashlib.sha256(file.data).hexdigest()])
         return json.dumps(saved)
 
     def _add_copy(self, row: Cleaned, built: Built) -> None:
@@ -245,7 +281,13 @@ class Cleaner:
             self.wait(datetime.now(UTC) + timedelta(seconds=LOOK_AGAIN))
             found = self._copies_in_gmail(row)
         if not found:
-            if not _outside_trash(self.gmail.info(row.message_id)):
+            original = self.gmail.info(row.message_id)
+            if original and not _is_kept(original) and row.reason == "check":
+                # The app has trashed the first copy, which was in the wrong conversation, and the person has
+                # deleted the original since, so Undo is what brings the email back.
+                self.cleanings.finish(row, in_trash=True, reason="check")
+                return
+            if not _is_kept(original):
                 self._fail(row, "deleted")  # by the person, so there is nothing to add a copy of
             try:
                 built = self.copies.build(self._job(row))
@@ -277,7 +319,24 @@ class Cleaner:
             self.cleanings.advance(row, "checked")
 
     # Before either version goes to Trash, the app makes sure the other is outside it. The app may have been
-    # closed or paused for hours since the last step, and the person may have deleted one of the two.
+    # closed or paused for hours since the last step, and the person may have deleted one of the two. It must
+    # be outside Spam too, because Gmail deletes what is in there after 30 days as well.
+
+    def _wait_first(self, units: int) -> None:
+        """Whatever trashes a version calls this before it looks at the two. From that look to the version
+        going, nothing may wait, or the person could meanwhile delete the one that is to stay."""
+        if self.gmail.wait_for_room(units):
+            self._seen.clear()
+
+    def _make_sure_of_original(self, row: Cleaned) -> None:
+        """Look at the original once more after its copy went, before writing down an ending without Undo.
+
+        Something may have held up the request that trashed the copy, such as a new sign-in or the computer
+        going to sleep. If the original went meanwhile, the step is taken again, and finds both versions as
+        they are now: a rejected copy then ends with Undo on offer, and an undo restores the original."""
+        self._seen.clear()
+        if not _is_kept(self._look(row.message_id)):
+            raise Moved()
 
     def _trash_original(self, row: Cleaned) -> None:
         if self._is_set_aside(row.thread_id):  # while the app was closed, or just now
@@ -286,25 +345,25 @@ class Cleaner:
         if not self.repeats.still_kept(row.message_id):  # the same
             self.cleanings.advance(row, "rejected", reason="last_copy")
             return
-        if row.saved and not all(saving.is_there(Path(p), size) for _, p, size in json.loads(row.saved)):
+        saved = json.loads(row.saved or "[]")
+        if not all(saving.is_there(Path(path), *size_and_hash) for _, path, *size_and_hash in saved):
             try:
                 row.saved = self._save_files(row, self._job(row))
             except DiskProblem:
                 self.cleanings.advance(row, "rejected", reason=DISK)
                 return
             self.cleanings.advance(row, "checked", saved=row.saved)
-        # From here to the original going to Trash, nothing may wait: the person could delete the copy.
-        self.gmail.wait_for_room(LAST_STEPS)
-        if not _outside_trash(self._look(row.copy_id)):
+        self._wait_first(TRASH_ORIGINAL)
+        if not _is_kept(self._look(row.copy_id)):
             self.cleanings.advance(row, "rejected", reason="deleted")
             return
         original = self._look(row.message_id)
-        if _outside_trash(original):
+        if there := _outside_trash(original):
             before = set(json.loads(row.labels))
             added, removed = original.labels - before - FIXED_LABELS, before - original.labels - FIXED_LABELS
             if added or removed:  # it is unread, or the person filed it meanwhile
                 labels = self.gmail.modify(row.copy_id, add=set(added), remove=set(removed))
-                if labels is None or "TRASH" in labels:
+                if labels is None or labels & {"TRASH", "SPAM"}:
                     self.cleanings.advance(row, "rejected", reason="deleted")
                     return
                 row.labels = json.dumps(sorted(original.labels))
@@ -312,20 +371,24 @@ class Cleaner:
             in_trash = self.gmail.trash(row.message_id)
         else:
             in_trash = original is not None
-        self.cleanings.finish(row, in_trash)
+        self.cleanings.finish(row, in_trash, just_now=there)
 
     def _reject_copy(self, row: Cleaned) -> None:
-        copy_there = _outside_trash(self.gmail.info(row.copy_id))
+        self._wait_first(TRASH_COPY)
+        copy = self._copy(row)
         original = self.gmail.info(row.message_id)
-        if not _outside_trash(original):
-            if not copy_there:
+        if not _is_kept(original):
+            if original is None and not _outside_trash(copy):
                 self._fail(row, "deleted")  # both, by the person
-            # The person deleted the original, so the copy is the one to keep.
+            # The person deleted the original, so the copy is the one to keep. If that is in Trash too, they
+            # can still undo.
             unsure = "check" if row.reason == "check" else None
+            row.copy_id = copy and copy.id
             self.cleanings.finish(row, in_trash=original is not None, reason=unsure)
             return
-        if copy_there:
-            self.gmail.trash(row.copy_id)
+        if _outside_trash(copy):
+            self.gmail.trash(copy.id)
+            self._make_sure_of_original(row)
         if row.reason == DISK:
             # Nothing is wrong with the email, so it stays in the queue, and the run ends.
             self.cleanings.remove(row)
@@ -346,14 +409,31 @@ class Cleaner:
 
     # Putting one back
 
+    def _undo_taken_out(self, row: Cleaned) -> None:
+        """The person may have filed the original since they took it out of Trash, so it stays as it is."""
+        self._wait_first(TRASH_COPY)
+        if not _is_kept(self._look(row.message_id)):
+            self.cleanings.advance(row, "undoing")  # they put it back since, so this is like any other undo
+            return
+        copy = self._copy(row)
+        if _outside_trash(copy):
+            self.gmail.trash(copy.id)
+        self._make_sure_of_original(row)
+        self.cleanings.finish_undo(row)
+
     def _undo(self, row: Cleaned) -> None:
-        original = self.gmail.info(row.message_id)
+        self._wait_first(UNDO)
+        original = self._look(row.message_id)
         if original is None:
             self.cleanings.advance(row, "freed")
             raise Failure("changed")
-        copy = self.gmail.info(row.copy_id)
-        copied = copy is not None and not copy.in_trash
-        if copied:
+        # The person put it in Spam, so the app can't stand by it, and the copy stays. An original that the
+        # app moved from Spam to Trash isn't in Spam any more, because Gmail takes that label off.
+        if original.in_spam:
+            self.cleanings.advance(row, "cleaned")
+            raise Failure("changed")
+        copy = self._copy(row)
+        if _is_kept(copy):  # a copy in Spam has lost its Inbox label there, and the original must keep it
             labels = set(copy.labels)
             if self._is_set_aside(copy.thread_id):
                 if original.in_trash:
@@ -376,24 +456,27 @@ class Cleaner:
         except Refused as refused:
             log.warning("Gmail wouldn't put an email back: %s", refused)
             original = self.gmail.info(row.message_id)
-        out_of_trash = original is not None and not original.in_trash
-        if not out_of_trash or original.labels - FIXED_LABELS != wanted:
-            if copied and out_of_trash:
-                out_of_trash = not self._trash_again(row)
-            self.cleanings.advance(row, "restored" if out_of_trash else "cleaned")
+        if not _is_kept(original) or original.labels - FIXED_LABELS != wanted:
+            if _outside_trash(copy) and _is_kept(original):
+                self._trash_again(row)
+            self.cleanings.advance(row, "cleaned")
             raise Failure("refused")
-        if copied:
+        if _outside_trash(copy):
             try:
                 self.gmail.trash(row.copy_id)
             except Refused:
                 if self._trash_again(row):
                     raise
+            # Only after the copy went, which happens once. Otherwise an undo would never end if something
+            # kept moving the original to Trash.
+            self._make_sure_of_original(row)
         self.cleanings.finish_undo(row)
 
     def _trash_again(self, row: Cleaned) -> bool:
         """After an undo that failed, move the original back to Trash, rather than leave two of the email.
         False if the person has deleted the copy since the undo began, so the original is the one to keep."""
-        if not _outside_trash(self.gmail.info(row.copy_id)):
+        self._wait_first(TRASH_AGAIN)
+        if not _is_kept(self._copy(row)):
             return False
         self.gmail.trash(row.message_id)
         return True
@@ -418,7 +501,7 @@ class Cleaner:
                 if info is None:
                     self.cleanings.advance(self.cleanings.row(row_id), "freed")
                     changed = True
-                elif not info.in_trash and cleaned_at < settled:
+                elif _is_kept(info) and cleaned_at < settled:
                     self.cleanings.advance(self.cleanings.row(row_id), "restored")
                     changed = True
             return changed
@@ -439,3 +522,9 @@ def _reason(error: Exception) -> Reason:
 
 def _outside_trash(info: Info | None) -> bool:
     return info is not None and not info.in_trash
+
+
+def _is_kept(info: Info | None) -> bool:
+    """Whether Gmail keeps this version of an email. It deletes what is in Spam after 30 days too, and a mail
+    program's junk filter may take the copy of an old newsletter for new mail."""
+    return _outside_trash(info) and not info.in_spam

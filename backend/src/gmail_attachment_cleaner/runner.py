@@ -23,8 +23,8 @@ from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session
 
 from . import saving
-from .cleaner import CLOSING, UNREACHABLE, Cleaner, Stopped
-from .cleanings import KEPT_IN_TRASH, Cleanings, changed_since, options_of
+from .cleaner import CLOSING, UNREACHABLE, Cleaner, NotListed, Stopped
+from .cleanings import KEPT_IN_TRASH, UNDOING, Cleanings, changed_since, options_of
 from .copies import Copies, Failure
 from .database import Cleaned, Run
 from .gmail import Gmail, LimitReached
@@ -182,8 +182,10 @@ class Runner:
             self._wake_thread()
         row_id = self.cleanings.unfinished()
         if row_id is not None:
+            row = self.cleanings.row(row_id)
+            self.marks.running = {row.message_id}  # too late to change what becomes of it
             # Shown like a run of one, because it may have to wait for Google or the network.
-            self._begin("undo" if self.cleanings.row(row_id).state == "undoing" else "clean", 1)
+            self._begin("undo" if row.state in UNDOING else "clean", 1)
         if run_id is not None or row_id is not None:
             self._add_job(lambda: self._pick_up(run_id))
 
@@ -387,7 +389,7 @@ class Runner:
         row_id = self.cleanings.unfinished()
         if row_id is not None:
             log.info("Finishing the email that was in progress when the app closed")
-            undoing = self.cleanings.row(row_id).state == "undoing"
+            undoing = self.cleanings.row(row_id).state in UNDOING
             try:
                 self._settled(lambda: None)
             except Failure:
@@ -398,6 +400,8 @@ class Runner:
                 log.exception("Couldn't finish the email that was in progress")
         if self.cleanings.unfinished() is None:
             self.copies.clear()
+            if row_id is not None:  # or a run that the person has started since would lose its hold
+                self.marks.end_run()
         ended = self._close_run(run_id, "interrupted") if run_id is not None else None
         if row_id is not None:
             self._finish(ended)
@@ -531,6 +535,8 @@ class Runner:
             try:
                 self._settled(lambda n=n: start(n))
                 done, in_a_row = done + 1, 0
+            except NotListed:
+                log.info("An email left the list before it was cleaned")
             except Failure as failure:
                 log.warning("An email failed: %s", failure.reason)
                 failed += 1

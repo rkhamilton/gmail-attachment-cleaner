@@ -63,6 +63,7 @@ HOUR = 3600
 SLOT = 60  # seconds: what is downloaded in the same minute is counted together
 SMALL_ANSWER = 2000  # bytes, about, for a request that downloads no contents
 SET_ASIDE = ("in:snoozed", "is:muted")
+_WITH_MARK = [("format", "metadata"), ("metadataHeaders", MARKER)]
 LIMIT_REASONS = ("rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "quotaExceeded")
 
 
@@ -132,6 +133,10 @@ class Info:
     @property
     def in_trash(self) -> bool:
         return "TRASH" in self.labels
+
+    @property
+    def in_spam(self) -> bool:
+        return "SPAM" in self.labels
 
 
 class Usage:
@@ -260,7 +265,13 @@ class Gmail:
     def info(self, message_id: str) -> Info | None:
         """An email's labels, conversation and date, or None if it no longer exists."""
         found = self._call("messages.get", "GET", f"/messages/{message_id}", [("format", "minimal")])
-        return _info(found) if found else None
+        return None if found is None else _info(found)
+
+    def copy(self, message_id: str, mark: str) -> Info | None:
+        """The same, and also None if it isn't the copy that the app added with this mark. Costs the same."""
+        found = self._call("messages.get", "GET", f"/messages/{message_id}", _WITH_MARK)
+        info = None if found is None else _info(found)
+        return info if info and _has_mark(found, mark) else None
 
     def raw(self, message_id: str, size: int) -> tuple[Info, bytes] | None:
         """A whole email of about this size, exactly as Gmail stores it."""
@@ -268,7 +279,12 @@ class Gmail:
         found = self._call(
             "messages.get.raw", "GET", f"/messages/{message_id}", params, download=as_sent(size)
         )
-        return (_info(found), _decoded(found["raw"])) if found else None
+        if found is None:
+            return None
+        info = _info(found)
+        if "raw" not in found:
+            raise NetworkError()
+        return info, _decoded(found["raw"])
 
     def insert(self, raw: bytes, labels: list[str], thread_id: str) -> str:
         """Add an email to the mailbox, dated by its Date header. Sends nothing. Returns its ID.
@@ -318,10 +334,9 @@ class Gmail:
         Looks in the conversation, which shows them at once, and everywhere, because Gmail sometimes puts
         one in another conversation.
         """
-        params = [("format", "metadata"), ("metadataHeaders", MARKER)]
         refused = None
         try:
-            thread = self._call("threads.get", "GET", f"/threads/{thread_id}", params) or {}
+            thread = self._call("threads.get", "GET", f"/threads/{thread_id}", _WITH_MARK) or {}
         except Refused as error:
             thread, refused = {}, error  # the search may still find it
         found = [m["id"] for m in thread.get("messages", []) if _is_copy(m, mark)]
@@ -333,7 +348,7 @@ class Gmail:
         for item in self._list([("q", query)]):
             if item["id"] in found:
                 continue
-            message = self._call("messages.get", "GET", f"/messages/{item['id']}", params)
+            message = self._call("messages.get", "GET", f"/messages/{item['id']}", _WITH_MARK)
             if message and _is_copy(message, mark):
                 found.append(message["id"])
         if refused and not found:
@@ -403,7 +418,11 @@ class Gmail:
                 raise NetworkError() from None  # the answer was cut short; what was asked may be done
         reason = _reason(response)
         if response.status == 404:
-            return None
+            if _is_googles_404(response):
+                return None
+            # Taking it for Google's would end an undo for good.
+            log.warning("Something other than Gmail answered %s with 404", name)
+            raise NetworkError()
         if response.status == 401:
             raise SignInExpired()
         if response.status == 429 or (response.status == 403 and reason in LIMIT_REASONS):
@@ -421,10 +440,14 @@ class Gmail:
             raise SignInExpired()
         self._checked = True
 
-    def wait_for_room(self, units: int) -> None:
-        """Wait until requests costing this much can follow each other without waiting."""
+    def wait_for_room(self, units: int) -> bool:
+        """Wait until requests costing this much can follow each other without waiting. Returns whether it
+        had to."""
+        waited = False
         while wait := self.usage.wait_for_units(units, self.clock()):
             self.sleep(wait)
+            waited = True
+        return waited
 
     def check_allowance(self, download: int, upload: int) -> None:
         """Raise LimitReached unless this many bytes can go each way now, within the app's own limits."""
@@ -480,18 +503,35 @@ def _decoded(encoded: str) -> bytes:
 
 
 def _info(message: dict) -> Info:
-    return Info(
-        id=message["id"],
-        thread_id=message["threadId"],
-        labels=frozenset(message.get("labelIds", [])),
-        date=datetime.fromtimestamp(int(message["internalDate"]) / 1000, UTC),
-    )
+    """Raises NetworkError if a field that every email has is missing. The email may still be there, so this
+    mustn't count as an answer. (One without labels is archived.)"""
+    try:
+        return Info(
+            id=message["id"],
+            thread_id=message["threadId"],
+            labels=frozenset(message.get("labelIds", [])),
+            date=datetime.fromtimestamp(int(message["internalDate"]) / 1000, UTC),
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        log.warning("Gmail described an email without %r", error)
+        raise NetworkError() from None
+
+
+def _has_mark(message: dict, mark: str) -> bool:
+    headers = message.get("payload", {}).get("headers", [])
+    return any(h["name"].lower() == MARKER.lower() and h["value"].strip() == mark for h in headers)
 
 
 def _is_copy(message: dict, mark: str) -> bool:
-    headers = message.get("payload", {}).get("headers", [])
-    marked = any(h["name"].lower() == MARKER.lower() and h["value"].strip() == mark for h in headers)
-    return marked and "TRASH" not in message.get("labelIds", [])
+    return _has_mark(message, mark) and "TRASH" not in message.get("labelIds", [])
+
+
+def _is_googles_404(response: Response) -> bool:
+    """Whether Gmail itself says that there is no such email, not a page from something on the network."""
+    try:
+        return json.loads(response.body)["error"]["code"] == 404
+    except ValueError, KeyError, TypeError:
+        return False
 
 
 def _reason(response: Response) -> str:

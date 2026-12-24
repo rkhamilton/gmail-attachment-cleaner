@@ -2,7 +2,8 @@
 
 Scans, the start of each message's text, thumbnails and downloads all go through it, one request at a
 time, with what the person asked for first. Gmail limits how much each account may read over IMAP, so it
-also owns the pause: at the first [THROTTLED] reply, nothing more is sent until the pause has passed.
+also owns the pause: at the first sign that the account is over its limit, nothing more is sent until the
+pause has passed.
 """
 
 import heapq
@@ -184,6 +185,8 @@ class GmailReader:
                 self._drop_connection()
                 if not reused:
                     raise
+                if until := self.paused_until:
+                    raise Paused(until) from None
                 log.info("Gmail connection had gone stale (%r); opening a new one", error)
                 return self._run(request, False)
         finally:
@@ -218,7 +221,10 @@ class GmailReader:
         mailbox, self._mailbox = self._mailbox, None
         if mailbox is not None:
             self._received_before += mailbox.received
-            mailbox.close()  # sends nothing more once throttled
+            try:
+                mailbox.close()  # sends nothing more once throttled
+            except Throttled as throttled:  # the answer to signing out
+                self._throttled(str(throttled))
 
     def close(self) -> None:
         """Close the connection, and make anyone still waiting give up."""

@@ -132,7 +132,7 @@ Removing attachments without saving them never downloads them, so it is quick an
   - The email contains the same message in several versions, and one of them is a file, such as a web page or an RTF document.
 - **See the result first:** pressing the text of a message in Ready to clean shows it as it will be, with the note, without changing anything.
 - Originals go to Trash, and the app never permanently deletes them. If it ever makes a mistake, the original is still there. Storage is freed when Gmail deletes them after 30 days, or sooner if the person empties Trash in Gmail. The Cleaned page links to it and warns that this deletes everything in Trash and ends undo.
-- **Undo:** for one message or a whole run, while the original is still in Trash: restore it, with any label changes made since, and move the cleaned copy to Trash.
+- **Undo:** for one message or a whole run, while the original is still in Trash: restore it, with any label changes made since, and move the cleaned copy to Trash. If the person already took the original out of Trash, it stays as they left it, and only the cleaned copy moves to Trash. An original in Spam has to be taken out of Spam first.
 - A persistent local log of every processed message: original ID, new ID, action, files affected, space freed, and where the attachments were saved, if they were.
 - Stays under Google's published limits. If Gmail asks the app to slow down, the app pauses and says until when.
 - **Problem report:** a button in Help, and on the pages for an unexpected error, saves a text file to attach to a GitHub issue: version, system, the latest log, and counts and sizes. Email addresses, file names, and quoted text are removed from the log. The app sends it nowhere.
@@ -168,7 +168,7 @@ Removing attachments without saving them never downloads them, so it is quick an
 - **Account switcher** in the header: shows the current account and can switch to another account or add one, except while emails are being cleaned or restored. Adding an account includes the steps for creating that account's own OAuth client. Data for one account is never shown while another is selected.
 - **Cleaned page** for the current account:
   - **Where the storage is:** freed (counting only originals that have been permanently deleted), waiting in Trash, and still in the email. It leads with how much will be freed, and when.
-  - **Each time emails were cleaned:** date, number of messages, how long it took, space, and until when it can be undone, or that it is freed or restored. Each opens to its emails, with what was removed or why it failed, and where the attachments were saved, if they were.
+  - **Each time emails were cleaned:** date, number of messages, how long it took, space, and until when it can be undone (a day before Gmail deletes the first of its originals), or that it is freed or restored. Each opens to its emails, with what was removed or why it failed, and where the attachments were saved, if they were.
   - **Check Gmail:** the same button as on Choose emails. It finds new emails, and which originals have left Trash.
 - When originals have been deleted from Trash, by Gmail or by the person, the app finds this at its next check and marks them as Freed.
 - Totals are calculated from the per-message log, so they stay correct across sessions and app updates.

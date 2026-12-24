@@ -1109,6 +1109,8 @@ export interface components {
       waiting: number;
       /** Freed By */
       freed_by: string | null;
+      /** Undo Until */
+      undo_until: string | null;
       /** Saved In */
       saved_in: string | null;
     };
@@ -1423,6 +1425,7 @@ export interface components {
       | "checked"
       | "rejected"
       | "undoing"
+      | "taken_out"
       | "cleaned"
       | "failed"
       | "kept"

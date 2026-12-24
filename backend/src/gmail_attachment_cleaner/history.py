@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import Engine, and_, case, func, select
 from sqlalchemy.orm import Session
 
-from .cleanings import IN_PROGRESS, KEPT_IN_TRASH, State, changed_since
+from .cleanings import CAN_UNDO, IN_PROGRESS, KEPT_IN_TRASH, State, changed_since
 from .copies import Action
 from .database import Cleaned, Run
 from .marks import Reason
@@ -39,6 +39,7 @@ class PastRun(BaseModel):
     size: int  # bytes freed, or that will be, without what was undone
     waiting: int  # bytes of those that will be, once the originals leave Trash
     freed_by: datetime | None  # about when Gmail deletes the last of the originals still in Trash
+    undo_until: datetime | None  # the last day on which all that can be undone still can
     saved_in: str | None  # the folder its files were saved in, if they were
 
 
@@ -60,7 +61,7 @@ class PastEmail(BaseModel):
     subject: str
     files: list[File]
     size: int  # freed
-    undo_until: datetime | None  # about when Gmail deletes the original, if it's in Trash
+    undo_until: datetime | None  # the day before Gmail deletes the original, about, if it's in Trash
     cleaned_again: bool  # since, and that has to be undone before this
     saved: bool  # its files are on the computer
 
@@ -89,12 +90,13 @@ def savings(engine: Engine) -> Savings:
 
 def runs(engine: Engine) -> list[PastRun]:
     """Every run, newest first."""
+    undoable = and_(Cleaned.state == "cleaned", ~changed_since())
     counts = {
         "cleaned": _count("cleaned", "freed", "undone", "restored"),
         "failed": _count("failed"),
         "kept": _count("kept"),
         "in_trash": _count("cleaned"),
-        "can_undo": func.count(case((and_(Cleaned.state == "cleaned", ~changed_since()), 1))),
+        "can_undo": func.count(case((undoable, 1))),
         "undone": _count("undone", "restored"),
         "size": _size("cleaned", "freed"),
         "waiting": _size("cleaned"),
@@ -104,6 +106,7 @@ def runs(engine: Engine) -> list[PastRun]:
             select(
                 Run,
                 func.max(case((Cleaned.state == "cleaned", Cleaned.cleaned_at))),
+                func.min(case((undoable, Cleaned.cleaned_at))),
                 func.count(Cleaned.saved),
                 *counts.values(),
             )
@@ -118,10 +121,11 @@ def runs(engine: Engine) -> list[PastRun]:
             ended=run.ended,
             seconds=seconds(run.started_at, run.finished_at, run.ended),
             freed_by=last and last + KEPT_IN_TRASH,
+            undo_until=earliest and earliest + CAN_UNDO,
             saved_in=str(Options.model_validate_json(run.options).save_folder()) if saved else None,
             **dict(zip(counts, counted, strict=True)),
         )
-        for run, last, saved, *counted in found
+        for run, last, earliest, saved, *counted in found
     ]
 
 
@@ -162,7 +166,7 @@ def _email(row: Cleaned, cleaned_again: bool) -> PastEmail:
             for name, size, *new in json.loads(row.files)
         ],
         size=row.size - row.copy_size if row.state not in ("failed", "kept") else 0,
-        undo_until=row.cleaned_at + KEPT_IN_TRASH if row.state == "cleaned" else None,
+        undo_until=row.cleaned_at + CAN_UNDO if row.state == "cleaned" else None,
         cleaned_again=cleaned_again,
         saved=bool(row.saved),
     )

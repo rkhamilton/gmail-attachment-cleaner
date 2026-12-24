@@ -2,6 +2,7 @@
 
 import contextlib
 import errno
+import hashlib
 import logging
 import os
 import shutil
@@ -148,9 +149,15 @@ def _claim(folder: Path, name: str) -> Path:
             number += 1
 
 
-def is_there(path: Path, size: int) -> bool:
+def is_there(path: Path, size: int, sha256: str | None = None) -> bool:
+    """Whether a file is there and has this size, and these contents if their SHA-256 is given."""
     try:
-        return path.is_file() and path.stat().st_size == size
+        if not path.is_file() or path.stat().st_size != size:
+            return False
+        if sha256 is None:
+            return True
+        with path.open("rb") as file:
+            return hashlib.file_digest(file, "sha256").hexdigest() == sha256
     except OSError:
         return False
 

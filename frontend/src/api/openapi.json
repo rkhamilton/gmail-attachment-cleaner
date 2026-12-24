@@ -2512,6 +2512,18 @@
             ],
             "title": "Freed By"
           },
+          "undo_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Until"
+          },
           "saved_in": {
             "anyOf": [
               {
@@ -2539,6 +2551,7 @@
           "size",
           "waiting",
           "freed_by",
+          "undo_until",
           "saved_in"
         ],
         "title": "PastRun"
@@ -3198,6 +3211,7 @@
           "checked",
           "rejected",
           "undoing",
+          "taken_out",
           "cleaned",
           "failed",
           "kept",

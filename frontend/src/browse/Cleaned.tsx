@@ -464,7 +464,7 @@ function RunState({ run }: { run: PastRun }) {
   if (run.in_trash > 0)
     return (
       <span className="run-state">
-        Can undo{run.freed_by && ` until ${day(run.freed_by)}`}
+        Can undo{run.undo_until && ` until ${day(run.undo_until)}`}
       </span>
     );
   const [name, look] =

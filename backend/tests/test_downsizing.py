@@ -1,6 +1,7 @@
 """Runs that download emails whole: making pictures smaller, and saving files first."""
 
 import errno
+import hashlib
 import io
 import json
 from base64 import encodebytes
@@ -431,7 +432,7 @@ def test_the_rest_are_saved_too_when_they_carry_on_the_next_day(saving_app, fold
     assert PHOTO in saved_files(folder).values(), kept
     with Session(app.engine) as session:
         saved = session.scalars(select(Cleaned.saved)).all()
-    assert all(Path(path).read_bytes() for each in saved for _, path, _ in json.loads(each))
+    assert all(Path(path).read_bytes() for each in saved for _, path, *_ in json.loads(each))
 
 
 def test_a_file_encoded_in_several_pieces_is_saved_whole(start_app, folder):
@@ -529,10 +530,26 @@ def before_the_original_goes(app, action):
     app.mail.on_request = look
 
 
-def test_a_saved_file_deleted_before_the_original_goes_is_saved_again(saving_app, folder):
-    before_the_original_goes(saving_app, lambda: next(folder.rglob("*.pdf")).unlink())
+@pytest.mark.parametrize("harm", [Path.unlink, lambda pdf: pdf.write_bytes(bytes(len(PDF)))])
+def test_a_saved_file_lost_or_damaged_before_the_original_goes_is_saved_again(saving_app, folder, harm):
+    before_the_original_goes(saving_app, lambda: harm(next(folder.rglob("*.pdf"))))
     assert saving_app.clean(A).done == 1
-    assert sorted(saved_files(folder).values()) == sorted([PHOTO, PDF])
+    assert {PHOTO, PDF} <= set(saved_files(folder).values())
+
+
+def test_an_email_whose_files_an_older_version_saved_is_finished(saving_app, folder):
+    app = saving_app
+    app.mail.api_failures = [None] * 4 + [ReaderClosed()]  # its copy was checked
+    app.run(A)
+    wait_for(lambda: not app.runner._thread.is_alive())
+    with Session(app.engine) as session:
+        row = session.get(Cleaned, 1)
+        assert row.state == "checked"
+        row.saved = json.dumps([[part, path, size] for part, path, size, _ in json.loads(row.saved)])
+        session.commit()
+    app.restart()
+    assert app.done().done == 1
+    assert len(saved_files(folder)) == 2
 
 
 def test_an_email_whose_files_cannot_be_saved_again_never_holds_up_the_others(
@@ -625,6 +642,7 @@ def test_a_run_without_room_for_its_files_never_starts(saving_app, monkeypatch):
 def test_a_record_of_a_saved_file_says_where_it_is(saving_app, folder):
     saving_app.clean(B)
     row = saving_app.runner.cleanings.row(1)
-    [[part, path, size]] = json.loads(row.saved)
+    [[part, path, size, sha256]] = json.loads(row.saved)
     assert (part, Path(path).read_bytes(), size) == ("2", PHOTO, len(PHOTO))
+    assert sha256 == hashlib.sha256(PHOTO).hexdigest()
     assert row.state not in IN_PROGRESS

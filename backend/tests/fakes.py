@@ -1,6 +1,7 @@
 """Stand-ins for Google and Gmail's IMAP folder, so tests run without a network."""
 
 import base64
+import itertools
 import json
 import re
 from collections.abc import Callable
@@ -38,6 +39,9 @@ KEY_FILE = json.dumps(
         }
     }
 ).encode()
+
+
+NOT_FOUND = Response(404, b'{"error": {"code": 404, "message": "Requested entity was not found."}}')
 
 
 class FakeGoogle:
@@ -151,6 +155,7 @@ class FakeGmail:
         self.closed = 0  # connections closed
         # The API's side.
         self.stored = {m.id: _stored(m) for m in messages}
+        self._copy_ids = (f"c{n:x}" for n in itertools.count(len(self.stored)))  # never used twice
         self.trashed: dict[str, MessageDetails] = {}  # emails with attachments, while in Trash
         self.sent: list[Request] = []  # every API request
         self.whole: list[str] = []  # the originals downloaded whole
@@ -202,7 +207,7 @@ class FakeGmail:
             about, raw = _uploaded(request)
             message = message_from_bytes(raw)
             copy = Stored(
-                id=f"c{len(self.stored):x}",
+                id=next(self._copy_ids),
                 thread_id=about["threadId"],
                 labels=set(about["labelIds"]),
                 date=parsedate_to_datetime(message["Date"]),
@@ -219,12 +224,13 @@ class FakeGmail:
             return _ok({"messages": [{"id": m.id} for m in found]})
         if name == "threads.get":
             found = [m for m in self.stored.values() if m.thread_id == parts[1]]
-            return _ok({"messages": [_described(m, params) for m in found]}) if found else Response(404)
+            return _ok({"messages": [_described(m, params) for m in found]}) if found else NOT_FOUND
         message = self.stored.get(parts[1])
         if message is None:
-            return Response(404)
+            return NOT_FOUND
         if name == "messages.trash" and "TRASH" not in message.labels:
-            message.labels = (message.labels - {"INBOX"}) | {"TRASH"}
+            # Gmail takes it out of Spam too, so untrashed it is in neither the Inbox nor Spam.
+            message.labels = (message.labels - {"INBOX", "SPAM"}) | {"TRASH"}
             for uid, details in list(self.messages.items()):
                 if details.id == message.id:
                     self.trashed[message.id] = self.messages.pop(uid)

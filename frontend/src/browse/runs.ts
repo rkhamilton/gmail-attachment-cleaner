@@ -141,7 +141,7 @@ function undoEnding({ ended, done, failed, left, skipped }: RunEnded): Ending {
         `The other ${count(done)} ${done === 1 ? "was" : "were"} restored.`,
       );
     said.push(
-      "See the Cleaned page for details. If an email is snoozed or muted in Gmail, unsnooze or unmute it, then try again.",
+      "See the Cleaned page for details. If an email is in Spam, snoozed, or muted in Gmail, change that first, then try again.",
     );
   } else if (done)
     said.push(

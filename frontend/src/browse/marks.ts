@@ -38,7 +38,7 @@ export const PROBLEMS: Record<Reason, string> = {
   check:
     "The cleaned copy didn't match the original, so the copy was discarded.",
   deleted:
-    "The original or the cleaned copy was deleted in Gmail before cleaning finished.",
+    "The original or the cleaned copy was deleted or moved to Spam in Gmail before cleaning finished.",
   unexpected: "An unexpected error occurred.",
   small: "Downsizing would save too little space.",
   unshrinkable: "The pictures or videos can't be downsized.",

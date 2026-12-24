@@ -252,6 +252,26 @@ def test_a_missing_email_is_none_and_other_refusals_say_so(google):
     assert gmail.paused_until is None
 
 
+@pytest.mark.parametrize("page", [b"", b"<html>Not found</html>", b'"Not found"', b'{"error": "not found"}'])
+def test_a_404_that_is_not_gmails_never_makes_an_email_seem_gone(google, page):
+    """Such as from an office network that looks into the connection."""
+    google.answers = [Response(404, page)]
+    with pytest.raises(NetworkError):
+        google.open().info("a")
+
+
+@pytest.mark.parametrize(
+    "look",
+    [lambda g: g.info("a"), lambda g: g.copy("a", "mark"), lambda g: g.raw("a", 10)],
+    ids=["info", "copy", "raw"],
+)
+@pytest.mark.parametrize("missing", [["id"], ["threadId"], ["internalDate"], [*FOUND, "raw"]], ids=str)
+def test_an_answer_that_leaves_something_out_never_makes_an_email_seem_gone(google, look, missing):
+    google.answers = [ok({k: v for k, v in {**FOUND, "raw": "YQ"}.items() if k not in missing})]
+    with pytest.raises(NetworkError):
+        look(google.open())
+
+
 def test_a_whole_email_is_read_exactly_or_not_at_all(google):
     google.answers = [ok({**FOUND, "raw": raw}) for raw in ("_-8", "_-8=", "YQ==Yg==", "YWJj!!!!")]
     gmail = google.open()

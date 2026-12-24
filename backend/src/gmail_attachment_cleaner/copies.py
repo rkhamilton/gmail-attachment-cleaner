@@ -12,6 +12,7 @@ long to do again whenever the copy is compared.
 import imaplib
 import json
 import logging
+import re
 import shutil
 import time
 from collections.abc import Callable
@@ -30,7 +31,7 @@ from .database import Cleaned, Message
 from .email_parts import MARKER, Email, sections
 from .files import unnamed
 from .gmail import Gmail, Info
-from .imap import Attachment, Outline, Section
+from .imap import Attachment, Outline, Section, header_end
 from .marks import Reason
 from .options import DownsizeSettings, Options
 from .reader import GmailReader, Priority
@@ -48,7 +49,10 @@ SAME_DATE = timedelta(hours=1)
 # Kept as the reason while a copy that Gmail put in another conversation is replaced. Seen once in seven
 # copies on the test account, and the same copy added again went to the right one.
 MISPLACED = "conversation"
-HEADERS = ("From", "To", "Cc", "Bcc", "Reply-To", "Subject", "Date", "In-Reply-To", "References")
+HEADERS = (
+    *("From", "To", "Cc", "Bcc", "Reply-To", "Subject", "Date", "In-Reply-To", "References"),
+    *("MIME-Version", "Content-Type", "Content-Transfer-Encoding"),  # without which it can't be read
+)
 
 type Action = Literal["remove", "downsize"]
 
@@ -404,13 +408,21 @@ def differences(row: Cleaned, built: Built, copy: Info, raw: bytes) -> list[str]
         problems.append("labels")
     if abs(copy.date - row.date) > SAME_DATE:
         problems.append("date")
-    ours, theirs = message_from_bytes(built.raw), message_from_bytes(raw)
-    names = [*HEADERS, MARKER, *(["Message-ID"] if ours["Message-ID"] else [])]  # Gmail adds a missing one
-    problems += [name for name in names if ours.get_all(name) != theirs.get_all(name)]
-    if _body(raw) != _body(built.raw):
+    # The rest exactly, line endings included, because Gmail stores an added email almost as it is. It puts a
+    # Received field at the start, adds a missing Message-ID, and leaves out lines that aren't header fields.
+    # Found with the test account in 2026.
+    ours_from, theirs_from = header_end(built.raw), header_end(raw)
+    if ours_from is None or theirs_from is None:
+        return [*problems, "contents"]
+    ours, theirs = built.raw[:ours_from], raw[:theirs_from]
+    names = [*HEADERS, MARKER, *(["Message-ID"] if message_from_bytes(ours)["Message-ID"] else [])]
+    problems += [name for name in names if _fields(ours, name) != _fields(theirs, name)]
+    if built.raw[ours_from:] != raw[theirs_from:]:
         problems.append("contents")
     return problems
 
 
-def _body(raw: bytes) -> bytes:
-    return raw.replace(b"\r\n", b"\n").partition(b"\n\n")[2].rstrip()
+def _fields(header: bytes, name: str) -> list[bytes]:
+    """The lines of each header field with this name, as they are. Python's email library makes all letters
+    that aren't encoded look the same."""
+    return re.findall(rb"(?im)^%s[ \t]*:[^\n]*\n(?:[ \t][^\n]*\n)*" % re.escape(name.encode()), header)

@@ -1,5 +1,6 @@
 """Running the queue against a fake mailbox, and interrupting it at every step."""
 
+import json
 import re
 import threading
 import time
@@ -7,13 +8,14 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import delete as delete_rows
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from gmail_attachment_cleaner import cleaner, copies, history, runner
 from gmail_attachment_cleaner.cleanings import IN_PROGRESS, Moved
 from gmail_attachment_cleaner.copies import Copies
-from gmail_attachment_cleaner.database import Cleaned, FileFacts, Message, Run
+from gmail_attachment_cleaner.database import Cleaned, Decision, FileFacts, Message, Run
 from gmail_attachment_cleaner.email_parts import MARKER
 from gmail_attachment_cleaner.gmail import Response
 from gmail_attachment_cleaner.google import NetworkError, SignInExpired
@@ -139,6 +141,36 @@ def test_a_run_says_how_much_waits_in_trash_and_until_when(app):
     assert (run.waiting, run.freed_by) == (0, None)
 
 
+def set_when(app, column, row_id: int, when: datetime) -> None:
+    with Session(app.engine) as session:
+        session.execute(update(column.class_).where(column.class_.id == row_id).values({column: when}))
+        session.commit()
+
+
+def test_a_run_can_be_undone_until_the_day_before_its_first_original_goes(app):
+    app.clean(A, B)
+    first, second = datetime(2026, 12, 1, 9, tzinfo=UTC), datetime(2026, 12, 3, 9, tzinfo=UTC)
+    set_when(app, Cleaned.cleaned_at, 1, first)
+    set_when(app, Cleaned.cleaned_at, 2, second)
+    [run] = history.runs(app.engine)
+    assert run.undo_until == datetime(2026, 12, 30, 9, tzinfo=UTC)
+    assert run.freed_by == datetime(2027, 1, 2, 9, tzinfo=UTC)
+    one, two = history.emails(app.engine, 1, 0).emails
+    assert (one.undo_until, two.undo_until) == (run.undo_until, datetime(2027, 1, 1, 9, tzinfo=UTC))
+    app.runner.undo(cleaned_id=1)
+    app.done()
+    assert history.runs(app.engine)[0].undo_until == two.undo_until
+
+
+def test_an_original_found_in_trash_already_counts_from_the_start_of_its_run(app):
+    cut_off_as_the_original_goes(app)
+    began = datetime.now(UTC) - timedelta(days=5)
+    set_when(app, Run.started_at, 1, began)
+    app.restart()
+    app.done()
+    assert app.runner.cleanings.row(1).cleaned_at == began
+
+
 def test_cleaned_emails_count_as_reviewed(app):
     app.marks.mark([D], "keep")
     app.clean(A, B)
@@ -146,9 +178,10 @@ def test_cleaned_emails_count_as_reviewed(app):
     assert (found.reviewed, found.unreviewed) == (3, 1)
 
 
-def test_an_email_deleted_in_gmail_meanwhile_just_leaves_the_queue(app):
+@pytest.mark.parametrize("where", ["TRASH", "SPAM"])
+def test_an_email_deleted_in_gmail_meanwhile_just_leaves_the_queue(app, where):
     app.may_go = {A, B}
-    app.mail.stored[A].labels = {"TRASH"}
+    app.mail.stored[A].labels = {where}
     del app.mail.stored[B]
     app.mail.on_request = lambda name, request: None
     ended = app.clean(A, B, C)
@@ -315,6 +348,171 @@ def test_the_original_is_kept_if_its_copy_was_deleted(app, step, scanned):
     app.check_one_of_each()
 
 
+def test_the_original_is_kept_if_a_junk_filter_took_its_copy(app):
+    app.mail.stored[A].labels -= {"UNREAD"}  # so that nothing about the copy has to change
+    close_at(app, 3)
+    [copy] = app.copies(A)
+    copy.labels = {"SPAM"}
+    app.restart()
+    assert app.done().failed == 1
+    assert A in app.mail.outside_trash() and "TRASH" in copy.labels
+
+
+def test_an_email_with_both_versions_in_trash_can_still_be_undone(app):
+    """The app was cut off just as it moved the original there, and then the person deleted the copy."""
+    app.may_go = {A}
+    cut_off_as_the_original_goes(app)
+    delete(app, app.copies(A)[0].id)
+    app.restart()
+    app.done()
+    app.runner.undo(cleaned_id=1)
+    assert app.done().done == 1
+    assert app.mail.stored[A].labels == app.before[A][0]
+
+
+def cut_off_as_the_original_goes(app):
+    app.mail.lose_answers = True
+    app.mail.api_failures = [None] * 4 + [ReaderClosed()]
+    app.run(A)
+    wait_for(lambda: not app.runner._thread.is_alive())
+    assert "TRASH" in app.mail.stored[A].labels
+
+
+@pytest.mark.parametrize("what", ["reject", "undo", "taken out"])
+def test_an_original_deleted_just_before_its_copy_goes_is_not_lost(app, what):
+    """The person deletes it after the app's last look, as while the app has to sign in again."""
+    app.may_go = {A}
+    if what == "reject":
+        app.mail.alter_copy = cut_short
+    else:
+        app.clean(A)
+        if what == "taken out":
+            take_out_and_file(app)
+    real, gone = app.mail._answer, []
+
+    def answer(name, parts, params, request):
+        if name == "messages.trash" and parts[1] != A and not gone:
+            gone.append(True)
+            real("messages.trash", ["messages", A], {}, request)
+        return real(name, parts, params, request)
+
+    app.mail._answer = answer
+    if what == "reject":
+        app.clean(A)
+        assert gone and app.states() == {A: "cleaned"}
+    app.runner.undo(cleaned_id=1)
+    assert app.done().done == 1
+    assert gone and app.states() == {A: "undone"}
+    assert A in app.mail.outside_trash()
+
+
+@pytest.mark.parametrize("copy_deleted", [False, True])
+def test_undo_is_offered_if_gmail_will_not_say_where_the_original_is(app, copy_deleted):
+    """The app moved it to Trash, but didn't hear that it had, and then Gmail refuses every request."""
+    app.may_go = {A}
+    cut_off_as_the_original_goes(app)
+    app.mail.lose_answers = False
+    if copy_deleted:
+        delete(app, app.copies(A)[0].id)
+    real, app.mail._answer = app.mail._answer, lambda *args: Response(403)
+    app.restart()
+    app.done()
+    assert app.states() == {A: "cleaned"}
+    app.mail._answer = real
+    app.runner.undo(cleaned_id=1)
+    assert app.done().done == 1
+    assert A in app.mail.outside_trash()
+
+
+def test_a_copy_that_gmail_will_not_trash_is_a_failure(app):
+    app.mail.alter_copy = cut_short
+    app.mail._answer = refusing(app, "messages.trash", "c4")
+    assert app.clean(A).failed == 1
+    assert app.states() == {A: "failed"} and A in app.mail.outside_trash()
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_undo_is_offered_if_the_original_was_deleted_before_a_second_copy_was_added(app, refused):
+    """The app trashed the first copy itself, because it was in the wrong conversation."""
+    app.may_go = {A}
+    misplace(app, 1)
+    close_at(app, 7)
+    assert app.states() == {A: "adding"} and app.copies(A) == []
+    delete(app, A)
+    real = app.mail._answer
+    if refused:
+        app.mail._answer = lambda *args: Response(403)
+    app.restart()
+    app.done()
+    app.mail._answer = real
+    app.runner.undo(cleaned_id=1)
+    assert app.done().done == 1
+    assert A in app.mail.outside_trash()
+
+
+def test_a_copy_is_kept_if_the_person_marked_the_original_as_spam(app):
+    close_at(app, 3)
+    app.mail.stored[A].labels = {"SPAM"}
+    app.mail.set_aside["in:snoozed"] = {app.mail.stored[A].thread_id}  # so the copy would go
+    app.restart()
+    app.done()
+    assert len(app.copies(A)) == 1 and app.states() == {A: "cleaned"}
+
+
+def test_an_undo_leaves_the_copy_if_the_person_marked_the_original_as_spam(app):
+    app.clean(A)
+    app.mail.stored[A].labels = {"SPAM"}
+    app.runner.undo(cleaned_id=1)
+    assert app.done().failed == 1
+    app.runner._look_in_trash()
+    assert len(app.copies(A)) == 1 and app.states() == {A: "cleaned"}
+    assert app.mail.stored[A].labels == {"SPAM"}
+
+
+@pytest.mark.parametrize("copy_deleted", [False, True])
+def test_an_original_that_the_app_trashed_from_spam_can_be_undone(app, copy_deleted):
+    """Gmail takes it out of Spam as it moves it to Trash, so the person has nothing to do first."""
+    app.may_go = {A}
+    close_at(app, 3)
+    original, [copy] = app.mail.stored[A], app.copies(A)
+    original.labels = {"SPAM"}
+    app.restart()
+    app.done()
+    assert app.states() == {A: "cleaned"} and original.labels == {"TRASH"}
+    if copy_deleted:
+        delete(app, copy.id)
+    app.runner.undo(cleaned_id=1)
+    assert app.done().done == 1
+    assert original.labels == set() and app.states() == {A: "undone"}
+    assert A in app.mail.outside_trash() and "TRASH" in copy.labels
+
+
+@pytest.mark.parametrize("which", [A, B], ids=["the original", "another email"])
+@pytest.mark.parametrize("deleted", [False, True])
+def test_an_email_that_is_not_the_copy_is_never_taken_for_it(app, which, deleted):
+    """Gmail answers with the ID of an email that was there already, instead of adding the copy."""
+    app.may_go = {A} if deleted else set()
+    real = app.mail._answer
+
+    def answer(name, parts, params, request):
+        if name == "messages.insert":
+            return Response(200, json.dumps({"id": which}).encode())
+        response = real(name, parts, params, request)
+        if deleted and name == "messages.get" and params.get("format") == "raw":
+            app.mail.stored[A].labels = {"TRASH"}  # by the person, as the app checks its copy
+        return response
+
+    app.mail._answer = answer
+    app.clean(A)
+    if deleted:
+        assert app.states() == {A: "cleaned"}
+        app.runner.undo(cleaned_id=1)
+        assert app.done().done == 1
+    else:
+        assert app.rows(A)[0].problem == "check"
+    assert {A, B} <= set(app.mail.outside_trash())
+
+
 @pytest.mark.parametrize("step", [2, 3], ids=["added", "checked"])
 @pytest.mark.parametrize("scanned", [False, True])
 def test_the_copy_is_kept_if_the_original_was_deleted(app, step, scanned):
@@ -340,6 +538,51 @@ def test_an_email_deleted_before_its_copy_was_added_is_not_brought_back(app):
     app.restart()
     app.done()
     assert app.copies(A) == []
+
+
+def test_an_email_half_cleaned_when_the_app_opens_cannot_be_marked(app):
+    close_at(app, 1)
+    app.mail.api_failures = [Response(429)]
+    app.restart()
+    wait_for(lambda: app.runner.progress and app.runner.progress.phase == "paused")
+    refused = app.marks.mark([A], "keep")
+    assert (refused.marked, refused.running, app.marks.review().queue.remove) == (0, 1, 0)
+    app.runner.close()
+    (app.folder / "gmail-api-pause.json").unlink()  # the pause passes
+    app.restart()
+    app.done()
+    assert app.states() == {A: "cleaned"} and not app.marks.running
+
+
+@pytest.mark.parametrize("step", [1, 2, 3], ids=["adding", "added", "checked"])
+def test_an_update_to_the_app_while_an_email_is_half_cleaned_leaves_one_version(app, monkeypatch, step):
+    close_at(app, step)
+    real = copies.without_attachments
+
+    def updated(email, mark):
+        """What the new version makes of the same email."""
+        built = real(email, mark)
+        return replace(built, raw=built.raw.replace(b"--B\r\n", b"--B\r\nX-New: 1\r\n", 1))
+
+    monkeypatch.setattr(copies, "without_attachments", updated)
+    monkeypatch.setattr(copies, "lost", lambda email, built: None)
+    app.restart()
+    app.done()
+    app.check_one_of_each()
+    assert app.states() == {A: "failed" if step == 2 else "cleaned"}
+
+
+@pytest.mark.parametrize("found", [False, True], ids=["copy lost", "copy found"])
+def test_another_email_with_the_same_message_id_is_left_alone(app, found):
+    for i in (A, B):  # which Gmail's search then finds too
+        app.mail.stored[i].raw = app.mail._raw(i).replace(b"<20@example.com>", b"<10@example.com>")
+    app.mail.lose_answers = found
+    app.mail.api_failures = [None, NetworkError()]
+    before = replace(app.mail.stored[B])
+    assert app.clean(A).done == 1
+    assert app.mail.stored[B] == before
+    assert "TRASH" in app.mail.stored[A].labels
+    assert [m.id for m in app.copies(A) if MARKER.encode() in m.raw] == ["c4"]
 
 
 def test_labels_changed_while_the_app_was_closed_are_kept(app):
@@ -448,14 +691,17 @@ def test_a_run_interrupted_for_good_is_still_closed_when_the_app_opens(app, monk
         assert session.scalar(select(Run.ended)) == "interrupted"
 
 
-def test_an_undo_that_is_refused_leaves_one_version(app):
+@pytest.mark.parametrize("what", ["messages.trash", "messages.untrash", "messages.untrash, silently"])
+def test_an_undo_that_is_refused_leaves_one_version(app, what):
     app.clean(A)
     [copy] = app.copies(A)
     real = app.mail._answer
+    refused, _, silently = what.partition(", ")
 
     def answer(name, parts, params, request):
-        if name == "messages.trash" and parts[1] == copy.id:
-            return Response(400)
+        if name == refused and parts[1] == (copy.id if refused == "messages.trash" else A):
+            # Or Gmail says that it did it, but it didn't:
+            return real("messages.get", parts, params, request) if silently else Response(400)
         return real(name, parts, params, request)
 
     app.mail._answer = answer
@@ -482,7 +728,7 @@ def test_a_refused_undo_keeps_the_original_if_the_copy_was_deleted_meanwhile(app
     app.runner.undo(run_id=1)
     app.done()
     assert "TRASH" not in app.mail.stored[A].labels
-    assert app.states() == {A: "restored" if refused == "messages.modify" else "undone"}
+    assert app.states() == {A: "cleaned" if refused == "messages.modify" else "undone"}
 
 
 def test_an_unreadable_message_id_does_not_stop_the_run(app):
@@ -525,8 +771,33 @@ def other_header(copy):
     copy.raw = copy.raw.replace(b"Subject: Message", b"Subject: Massage")
 
 
+def other_divider(copy):
+    copy.raw = copy.raw.replace(b'boundary="B"', b'boundary="Q"', 1)
+
+
+def other_encoding(copy):
+    copy.raw = b"Content-Transfer-Encoding: base64\r\n" + copy.raw
+
+
+def no_mime_version(copy):
+    copy.raw = copy.raw.replace(b"MIME-Version: 1.0\r\n", b"", 1)
+
+
+def other_line_endings(copy):
+    copy.raw = copy.raw.replace(b"\r\n", b"\n")
+
+
+def no_last_line_ending(copy):
+    assert copy.raw.endswith(b"\r\n")
+    copy.raw = copy.raw.removesuffix(b"\r\n")
+
+
 @pytest.mark.parametrize(
-    "alter", [wrong_label, read_state, other_conversation, other_date, cut_short, other_header]
+    "alter",
+    [
+        *(wrong_label, read_state, other_conversation, other_date, cut_short, other_header),
+        *(other_divider, other_encoding, no_mime_version, other_line_endings, no_last_line_ending),
+    ],
 )
 def test_the_original_is_left_alone_if_its_copy_does_not_match(app, alter):
     app.mail.alter_copy = alter
@@ -540,6 +811,71 @@ def test_the_original_is_left_alone_if_its_copy_does_not_match(app, alter):
     assert app.queue() == []
 
 
+def test_the_header_that_gmail_adds_is_no_difference_even_with_other_line_endings(app, monkeypatch):
+    """Gmail stores the rest exactly as it was added. Found with the test account."""
+    real = app.runner.copies.build
+
+    def build(*args):
+        built = real(*args)
+        return replace(built, raw=built.raw.replace(b"\r\n", b"\n"))
+
+    monkeypatch.setattr(app.runner.copies, "build", build)
+
+    def received(copy):
+        copy.raw = b"Received: from 1\r\n\tby gmailapi.google.com\r\n" + copy.raw
+
+    app.mail.alter_copy = received
+    assert app.clean(A).done == 1
+
+
+def test_another_letter_that_is_not_encoded_is_a_difference(app):
+    """Python's email library makes all of them look the same."""
+    header = app.mail.headers(app.mail.messages[1])["HEADER"]
+    header = header.replace(b"Subject: Message 1", b"Subject: M\xfcller")
+    app.mail.contents[1] = {"HEADER": header}
+
+    def other_letter(copy):
+        assert b"M\xfcller" in copy.raw
+        copy.raw = copy.raw.replace(b"M\xfcller", b"M\xe9ller")
+
+    app.mail.alter_copy = other_letter
+    assert app.clean(A).failed == 1
+    assert app.rows(A)[0].problem == "check"
+    app.mail.alter_copy = lambda copy: None
+    assert app.clean(A).done == 1
+
+
+@pytest.mark.parametrize(
+    ("change", "asked_again"),
+    [
+        (lambda answer: b"", True),
+        (lambda answer: b"{}", True),
+        *(
+            (lambda answer, key=key: json.dumps({k: v for k, v in answer.items() if k != key}).encode(), True)
+            for key in ("raw", "internalDate", "threadId")
+        ),
+        (lambda answer: json.dumps(answer | {"raw": ""}).encode(), False),
+        (lambda answer: json.dumps(answer | {"labelIds": []}).encode(), False),
+    ],
+    ids=["no body", "empty", "no raw", "no date", "no conversation", "blank", "no labels"],
+)
+def test_an_incomplete_answer_to_the_check_never_passes_for_a_match(app, change, asked_again):
+    real, spoiled = app.mail._answer, []
+
+    def answer(name, parts, params, request):
+        response = real(name, parts, params, request)
+        if name == "messages.get" and params.get("format") == "raw" and not spoiled:
+            spoiled.append(True)
+            assert A in app.mail.outside_trash()
+            return Response(200, change(json.loads(response.body)))
+        return response
+
+    app.mail._answer = answer
+    ended = app.clean(A)
+    assert (ended.done, ended.failed) == ((1, 0) if asked_again else (0, 1))
+    app.check_one_of_each()
+
+
 def misplace(app, times: int) -> None:
     """Gmail puts the next copies in other conversations, as it once did on the test account."""
     left = [other_conversation] * times
@@ -551,7 +887,7 @@ def test_a_copy_in_the_wrong_conversation_is_added_once_more(app):
     ended = app.clean(A)
     assert (ended.done, ended.failed) == (1, 0)
     app.check_one_of_each()
-    assert app.gmail.usage.total == 130 + 2 * 5 + 25 + 60 + 3 * 20  # another copy, and the first one to Trash
+    assert app.gmail.usage.total == 130 + 2 * 5 + 25 + 60 + 4 * 20  # another copy, and the first one to Trash
     with Session(app.engine) as session:
         assert session.scalar(select(Cleaned.reason)) is None
 
@@ -655,6 +991,33 @@ def test_an_email_unlike_the_index_is_a_failure(app):
     assert names(app) == ["GET /messages/10"]
 
 
+def test_another_email_with_the_same_files_is_not_taken_for_the_one_in_the_index(app):
+    """As after Gmail has numbered the folder again."""
+    app.mail.messages[1] = replace(app.mail.messages[1], id="999", subject="Another")
+    app.clean(A)
+    assert app.rows(A)[0].problem == "changed"
+    assert names(app) == ["GET /messages/10"]
+
+
+def test_emails_that_leave_the_list_during_a_run_keep_their_marks(app):
+    """As when a scan has to start the list again, and is cut off."""
+    check, done = app.mail.on_request, []
+
+    def lose_the_list(name, request):
+        check(name, request)
+        if name == "messages.trash":
+            with Session(app.engine) as session:
+                session.execute(delete_rows(Message))
+                session.commit()
+
+    app.mail.on_request = lose_the_list
+    app.runner.on_change = lambda: app.runner.progress and done.append(app.runner.progress.done)
+    ended = app.clean(A, B, C)
+    assert (ended.ended, ended.done, ended.failed, max(done)) == ("finished", 1, 0, 1)
+    with Session(app.engine) as session:
+        assert set(session.scalars(select(Decision.message_id))) == {B, C}
+
+
 @pytest.mark.parametrize("search", ["in:snoozed", "is:muted"])
 def test_a_snoozed_or_muted_email_is_left_alone(app, search):
     app.mail.set_aside[search] = {app.mail.stored[A].thread_id}
@@ -708,18 +1071,18 @@ def test_a_failed_search_for_snoozed_emails_never_loses_one(app, monkeypatch, se
 
 
 @pytest.mark.parametrize("moment", ["in:snoozed", "messages.modify"])
-@pytest.mark.parametrize("gone", [False, True], ids=["in Trash", "for good"])
-def test_a_copy_deleted_at_the_last_moment_keeps_the_original(app, monkeypatch, moment, gone):
+@pytest.mark.parametrize("where", ["TRASH", "SPAM", None], ids=["in Trash", "in Spam", "for good"])
+def test_a_copy_deleted_at_the_last_moment_keeps_the_original(app, monkeypatch, moment, where):
     monkeypatch.setattr(cleaner, "SET_ASIDE_FOR", 0)
     check = app.mail.on_request
 
     def person(name, request):
         if moment in (name, dict(request.params).get("q")):
             for copy in app.copies(A):
-                if gone:
-                    del app.mail.stored[copy.id]
+                if where:
+                    copy.labels = {where}
                 else:
-                    copy.labels = {"TRASH"}
+                    del app.mail.stored[copy.id]
         check(name, request)
 
     app.mail.on_request = person
@@ -727,9 +1090,12 @@ def test_a_copy_deleted_at_the_last_moment_keeps_the_original(app, monkeypatch, 
     assert A in app.mail.outside_trash()
 
 
-def test_the_last_steps_never_wait_for_the_limit(app, monkeypatch):
-    """Otherwise the person could delete the copy between the app's last look and the original going."""
-    monkeypatch.setattr("gmail_attachment_cleaner.gmail.UNITS_PER_MINUTE", 125)  # runs out before the trash
+@pytest.mark.parametrize(
+    ("what", "units"),  # which run out just before a version goes to Trash
+    [("clean", 125), ("reject", 165), ("undo", 142), ("undo refused", 142)],
+)
+def test_the_last_steps_never_wait_for_the_limit(app, monkeypatch, what, units):
+    """Otherwise the person could delete one version between the app's last look at it and the other going."""
     now, waited = [time.time()], []
     monkeypatch.setattr(app.gmail, "clock", lambda: now[0])
     monkeypatch.setattr(runner.time, "time", lambda: now[0])  # so that what it saw before a wait is too old
@@ -739,11 +1105,55 @@ def test_the_last_steps_never_wait_for_the_limit(app, monkeypatch):
         now[0] += seconds
 
     monkeypatch.setattr(app.gmail, "sleep", sleep)
-    app.clean(A, B)
+    if what == "reject":
+        app.mail.alter_copy = cut_short
+    if what.startswith("undo"):
+        app.clean(A, B)
+        now[0] += 100
+        app.gmail.usage.record(25, 0, 0, now[0])  # for the email before
+        app.mail.sent.clear()
+    if what == "undo refused":
+        [copy] = app.copies(A)
+        app.mail._answer = refusing(app, "messages.trash", copy.id)
+    monkeypatch.setattr("gmail_attachment_cleaner.gmail.UNITS_PER_MINUTE", units)
+    if what.startswith("undo"):
+        app.runner.undo(run_id=1)
+        app.done()
+    else:
+        app.clean(A, B)
     sent = names(app)
     changes = {n for n, name in enumerate(sent) if name.endswith(("/modify", "/trash"))}
-    assert len(changes) == 3 and waited
-    assert not set(waited) & changes
+    assert len([name for name in sent if name.endswith("/trash")]) == (3 if what == "undo refused" else 2)
+    assert waited and not set(waited) & changes
+
+
+def test_a_copy_deleted_during_a_short_wait_keeps_the_original(app, monkeypatch):
+    """The app has just looked at the copy, but that was before it waited."""
+    app.mail.stored[A].labels -= {"UNREAD"}  # so that nothing about the copy has to change
+    wait_for_room = app.gmail.wait_for_room
+
+    def waited(units):
+        copies_there = app.copies(A)
+        if units != cleaner.TRASH_ORIGINAL or not copies_there:
+            return wait_for_room(units)
+        delete(app, copies_there[0].id)
+        return True
+
+    monkeypatch.setattr(app.gmail, "wait_for_room", waited)
+    assert app.clean(A).failed == 1
+    assert A in app.mail.outside_trash()
+
+
+def refusing(app, name, message_id):
+    """Gmail's answers, but refusing this request about this email."""
+    real = app.mail._answer
+
+    def answer(asked, parts, params, request):
+        if asked == name and parts[1] == message_id:
+            return Response(400)
+        return real(asked, parts, params, request)
+
+    return answer
 
 
 @pytest.mark.parametrize("header", [True, False], ids=["Message-ID", "none"])
@@ -968,13 +1378,96 @@ def test_undo_puts_back_the_original_with_the_copys_labels(app):
     assert app.states() == {A: "undone"}
 
 
-def test_undo_uses_the_recorded_labels_if_the_copy_is_gone(app):
+@pytest.mark.parametrize("where", ["TRASH", "SPAM", None], ids=["in Trash", "in Spam", "for good"])
+def test_undo_uses_the_recorded_labels_if_the_copy_is_gone(app, where):
+    app.may_go = {A}
     app.clean(A)
-    del app.mail.stored[app.copies(A)[0].id]
-    app.mail.on_request = lambda name, request: None
+    [copy] = app.copies(A)
+    if where:
+        copy.labels = {where}
+    else:
+        del app.mail.stored[copy.id]
     app.runner.undo(cleaned_id=1)
-    app.done()
+    assert app.done().done == 1
     assert app.mail.stored[A].labels == app.before[A][0]
+    assert app.copies(A) == []
+
+
+FILED = {"INBOX", "STARRED", "Label_Taxes"}
+
+
+def take_out_and_file(app):
+    """What the person does in Gmail with the original of a cleaned email."""
+    app.mail.send(app.gmail_request("POST", f"/messages/{A}/untrash"))
+    app.mail.stored[A].labels = set(FILED)
+
+
+@pytest.mark.parametrize("step", [None, 0, 1, 2])
+@pytest.mark.parametrize("deleted", [False, True], ids=["copy there", "copy deleted"])
+def test_undo_leaves_an_original_as_it_is_if_the_person_took_it_out_of_trash(app, step, deleted):
+    app.clean(A)
+    take_out_and_file(app)
+    if deleted:
+        delete(app, app.copies(A)[0].id)
+    app.mail.api_failures = [] if step is None else [None] * step + [ReaderClosed()]
+    app.runner.undo(cleaned_id=1)
+    wait_for(lambda: not app.runner._thread.is_alive() or app.runner.ended)
+    if not app.runner._thread.is_alive():
+        app.restart()
+        app.idle()
+        if app.states() == {A: "cleaned"}:  # it was cut off before it began
+            app.runner.undo(cleaned_id=1)
+            app.done()
+    assert app.mail.stored[A].labels == FILED
+    assert app.copies(A) == [] and app.states() == {A: "undone"}
+
+
+def test_undo_restores_an_original_that_went_back_to_trash_while_the_app_was_closed(app):
+    app.clean(A)
+    take_out_and_file(app)
+    app.mail.api_failures = [None, ReaderClosed()]
+    app.runner.undo(cleaned_id=1)
+    wait_for(lambda: not app.runner._thread.is_alive())
+    delete(app, A)
+    app.restart()
+    app.idle()
+    assert app.states() == {A: "undone"}
+    app.check_one_of_each()
+
+
+def test_an_undo_ends_even_if_something_keeps_moving_the_original_to_trash(app):
+    """Another program does it each time, some moments after the app has restored the original."""
+    app.may_go = {A}
+    app.clean(A)
+    app.mail.sent.clear()
+    names = []
+
+    def on_request(name, request):
+        if len(names) == 50:
+            raise ReaderClosed()  # so that an undo without an end can't hold up the tests
+        looks = name == "messages.get" and request.url.endswith(f"/{A}")
+        if looks and names and names[-1] not in ("messages.untrash", "messages.modify"):
+            app.mail.stored[A].labels |= {"TRASH"}
+        names.append(name)
+
+    app.mail.on_request = on_request
+    app.runner.undo(cleaned_id=1)
+    wait_for(lambda: not app.runner._thread.is_alive() or app.runner.ended)
+    assert app.states() == {A: "undone"} and len(names) < 20
+    assert names.count("messages.trash") == 1
+    assert A in app.mail.outside_trash()
+
+
+def test_an_undo_of_an_original_taken_out_of_trash_that_is_refused_leaves_both(app):
+    app.clean(A)
+    take_out_and_file(app)
+    app.mail._answer = refusing(app, "messages.trash", app.copies(A)[0].id)
+    app.runner.undo(cleaned_id=1)
+    assert app.done().failed == 1
+    assert app.mail.stored[A].labels == FILED and len(app.copies(A)) == 1
+    assert app.states() == {A: "cleaned"}
+    app.runner._look_in_trash()
+    assert app.states() == {A: "restored"}
 
 
 def test_an_original_gone_from_trash_cannot_be_put_back(app):

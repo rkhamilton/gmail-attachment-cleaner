@@ -286,10 +286,11 @@ class Cleaned(Base):
     size: Mapped[int]  # of the original
     copy_size: Mapped[int]
     files: Mapped[str]  # JSON: [name, size] of each file removed, or [name, size, new size] if made smaller
-    cleaned_at: Mapped[datetime | None]  # when the original went to Trash
+    cleaned_at: Mapped[datetime | None]  # when the original went to Trash, or earlier if that isn't known
     action: Mapped[str] = mapped_column(server_default="remove")  # or "downsize"
     settings: Mapped[str | None]  # for "downsize", the decision's, so that the copy can be built again
-    saved: Mapped[str | None]  # JSON: [part, path, size] of each file saved to the computer first
+    # JSON: [part, path, size, SHA-256] of each file saved to the computer first. Older ones lack the last.
+    saved: Mapped[str | None]
 
 
 class FileFacts(Base):

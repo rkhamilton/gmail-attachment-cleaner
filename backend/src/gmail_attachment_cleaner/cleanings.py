@@ -24,6 +24,7 @@ type State = Literal[
     "checked",  # its copy matches: the original can go to Trash
     "rejected",  # its copy doesn't match, and is to go to Trash
     "undoing",
+    "taken_out",  # being undone too, but the person took the original out of Trash: only the copy is to go
     "cleaned",  # done, with the original in Trash
     "failed",  # the original wasn't touched
     "kept",  # nor here: none of its photos and videos came out smaller
@@ -31,9 +32,11 @@ type State = Literal[
     "undone",
     "restored",  # the person took the original out of Trash in Gmail
 ]
-IN_PROGRESS = ("adding", "added", "checked", "rejected", "undoing")
+UNDOING = ("undoing", "taken_out")
+IN_PROGRESS = ("adding", "added", "checked", "rejected", *UNDOING)
 
 KEPT_IN_TRASH = timedelta(days=30)  # then Gmail deletes it for good
+CAN_UNDO = KEPT_IN_TRASH - timedelta(days=1)  # because it may do so at any time on that day
 
 
 class Moved(Exception):
@@ -109,7 +112,7 @@ class Cleanings:
             session.commit()
 
     def forget(self, message_id: str) -> None:
-        """An email that is no longer in Gmail leaves the index, with its mark."""
+        """An email that Gmail says is gone or in Trash leaves the index, with its mark."""
         with Session(self.engine) as session:
             session.execute(delete(Decision).where(Decision.message_id == message_id))
             session.execute(delete(Message).where(Message.id == message_id))
@@ -130,14 +133,18 @@ class Cleanings:
             session.merge(_decision(row.message_id, "failed", reason))
             session.commit()
 
-    def finish(self, row: Cleaned, in_trash: bool, reason: Reason | None = None) -> None:
-        """The copy has taken the original's place."""
+    def finish(
+        self, row: Cleaned, in_trash: bool, reason: Reason | None = None, just_now: bool = False
+    ) -> None:
+        """The copy has taken the original's place. Unless that went to Trash `just_now`, nobody knows when
+        it did, only that it was after the run began."""
         with Session(self.engine) as session:
             state = "cleaned" if in_trash else "freed"
-            _change(session, row, state=state, reason=reason, cleaned_at=datetime.now(UTC))
+            when = datetime.now(UTC) if just_now else session.get_one(Run, row.run_id).started_at
+            _change(session, row, state=state, reason=reason, cleaned_at=when, copy_id=row.copy_id)
             session.execute(delete(Decision).where(Decision.message_id == row.message_id))
             session.execute(delete(Message).where(Message.id == row.message_id))
-            if row.action == "downsize":
+            if row.action == "downsize" and row.copy_id:
                 # The copy still has files, so the next scan finds it, but it has been decided on.
                 session.merge(_decision(row.copy_id, "keep"))
             session.commit()
