@@ -40,7 +40,7 @@ _WITH_ADDRESSES = {
 _ENCODED_WORD = re.compile(rb"=\?[^?\s]+\?[bq]\?[^?]*\?=", re.I)
 _PLAIN = b'Content-Type: text/plain; charset="utf-8"\r\nContent-Transfer-Encoding: base64\r\n'
 
-type Reason = Literal["signed", "nothing", "unreadable", "damaged"]
+type Reason = Literal["signed", "nothing", "only_text", "unreadable", "damaged"]
 
 
 class CannotRebuild(Exception):
@@ -146,7 +146,17 @@ def without_attachments(outline: Outline, parts: dict[Section, bytes], mark: str
         raise CannotRebuild("unreadable")
     if any(_rewritten(parts[s]) for s in sections(outline) if s == HEADER or s.part.endswith(".MIME")):
         raise CannotRebuild("damaged")
+    if any(a.content_type in ("text/plain", "text/html") for a in outline.attachments) and not any(
+        _says_something(parts, text) for text in outline.text_parts
+    ):
+        raise CannotRebuild("only_text")
     return _Builder(outline, parts, "Attachments removed:").build(mark)
+
+
+def _says_something(parts: dict[Section, bytes], text: TextPart) -> bool:
+    if text.subtype not in ("plain", "html"):  # such as an invitation
+        return True
+    return bool(message_text(parts[Section(text.part)], text.subtype, text.charset, text.encoding))
 
 
 def _rewritten(header: bytes) -> bool:

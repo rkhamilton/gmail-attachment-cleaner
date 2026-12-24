@@ -1208,6 +1208,7 @@ export interface components {
       | "draft"
       | "snoozed"
       | "nothing"
+      | "only_text"
       | "changed"
       | "date"
       | "unreadable"

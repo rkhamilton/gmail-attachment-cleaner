@@ -32,6 +32,7 @@ Google counts Trash as storage, so the space is freed when Gmail deletes the ori
 
 - Drafts, and signed or encrypted emails, can't have their attachments removed.
 - Emails that are damaged or stored in an unusual way are left alone if the app can't be sure to keep everything in them.
+- If the only text in an email is in an attached text file or web page, its attachments can't be removed. Some old mail programs gave the message itself a file name, so removing that file would remove everything the person wrote.
 - Snoozed and muted emails are left alone, because the new email would not have the snooze or mute status.
 - Downsizing changes only JPEG and HEIC photos, and MP4, MOV, M4V, and 3GP videos. [Photo and video settings](docs/photo-and-video-settings.md) lists the encoding choices.
 

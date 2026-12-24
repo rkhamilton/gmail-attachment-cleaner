@@ -253,6 +253,30 @@ def test_an_email_of_files_without_text_becomes_the_note():
     assert shape(clean(raw).raw) == ["text/plain"]
 
 
+NAMED_TEXT = 'Content-Type: text/plain; name="msg.txt"\n\nDear Pat\n'
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        crlf(HEADERS + NAMED_TEXT),
+        in_mixed(NAMED_TEXT),
+        in_mixed("Content-Type: text/plain\n\n \n", NAMED_TEXT),
+        in_mixed("Content-Type: text/html\n\n<p>&nbsp;</p>", NAMED_TEXT),
+    ],
+    ids=["whole", "with-a-file", "beside-blank-text", "beside-blank-html"],
+)
+def test_the_only_text_in_an_email_is_never_removed_as_a_file(raw):
+    """Some old programs gave the message itself a file name."""
+    with pytest.raises(CannotRebuild) as refused:
+        clean(raw)
+    assert refused.value.reason == "only_text"
+
+
+def test_a_text_file_beside_a_message_is_removed():
+    assert clean(in_mixed("Content-Type: text/plain\n\nSee the file", NAMED_TEXT)).text.startswith("See the")
+
+
 def test_a_calendar_invitation_is_kept_and_the_note_added_beside_it():
     raw = in_mixed("Content-Type: text/calendar; charset=utf-8; method=REQUEST\n\nBEGIN:VCALENDAR")
     built = clean(raw).raw

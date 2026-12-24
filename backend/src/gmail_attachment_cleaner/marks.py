@@ -29,6 +29,7 @@ type Reason = Literal[
     "draft",
     "snoozed",  # or muted, which no app can do to the copy
     "nothing",  # no attachments to remove
+    "only_text",  # its only text is in a file, which may be the message itself with a file name
     "changed",  # Gmail describes it differently from the index
     "date",  # its Date header isn't when Gmail says it arrived, so a copy would move
     "unreadable",  # Gmail didn't return all of it
