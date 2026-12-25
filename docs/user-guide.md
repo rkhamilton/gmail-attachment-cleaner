@@ -93,6 +93,8 @@ If you closed the web page while the app was still running, do the same thing in
 - **The web page doesn't load.** The app isn't running. Open it again, as described above.
 - **The app asks you to sign in again.** Google sometimes ends a sign-in, for example after you change your password. Your emails and choices aren't affected.
 - **The app says that Gmail asked it to slow down.** This protects your account. Wait until the time the app shows.
+- **Some emails were skipped.** This isn't an error. The app left them as they were, because cleaning them might have lost something, or because they changed in Gmail. To see why, choose **Skipped** at the top of the filters.
+- **You closed the app while it was cleaning.** Open it again, and choose **Resume** to clean the remaining emails. Nothing is lost.
 - **An email couldn't be cleaned.** The original is still in Gmail. The app says why, and you can try again, or skip that email.
 - **Something else.** Open **Help** in the app and click **Save problem report**. Then [report the problem on GitHub](https://github.com/rkhamilton/gmail-attachment-cleaner/issues/new/choose) and attach the file. Reports are public, so read the file first. You need a free GitHub account.
 

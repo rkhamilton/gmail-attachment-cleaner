@@ -103,6 +103,12 @@
   flex: 1;
 }
 
+.resume {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
 .saved-files {
   display: flex;
   flex-wrap: wrap;

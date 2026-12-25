@@ -88,7 +88,7 @@ def test_a_repeated_file_is_removed_and_the_earlier_email_keeps_its_own(conversa
 )
 def test_another_file_with_the_same_name_and_size_is_never_removed(conversation, first, reply):
     app = conversation(stored(first), stored(reply))
-    assert clean_repeated(app, REPLY).failed == 1
+    assert clean_repeated(app, REPLY).skipped == 1
     assert left_alone(app, REPLY)
 
 
@@ -140,7 +140,7 @@ def test_the_files_stay_if_the_earlier_email_is_deleted_while_this_one_is_cleane
             trashed(app)
 
     app.mail.on_request = delete
-    assert clean_repeated(app, REPLY).failed == 1
+    assert clean_repeated(app, REPLY).skipped == 1
     assert left_alone(app, REPLY)
 
 
@@ -164,7 +164,7 @@ def test_the_files_stay_if_the_earlier_email_is_deleted_during_a_wait(conversati
     app = conversation(stored(SMALL), stored(SMALL))
     app.replaced = REPLY
     delete_during_the_wait(app, monkeypatch, happens)
-    assert clean_repeated(app, REPLY).failed == 1
+    assert clean_repeated(app, REPLY).skipped == 1
     assert left_alone(app, REPLY)
     assert FIRST not in app.mail.outside_trash()
 
@@ -188,21 +188,21 @@ def test_every_file_must_be_in_an_earlier_email(start_app):
     day = datetime(2020, 1, 1, tzinfo=UTC)
     messages = [message(uid, thread=1, date=day.replace(day=uid), files=[plan, photo]) for uid in (1, 2)]
     app = start_app(messages, {1: {"2": stored(SMALL), "3": b"QUJD"}, 2: {"2": stored(SMALL), "3": b"QUJE"}})
-    assert clean_repeated(app, REPLY).failed == 1
+    assert clean_repeated(app, REPLY).skipped == 1
     assert left_alone(app, REPLY)
 
 
 def test_a_file_that_gmail_did_not_send_whole_proves_nothing(conversation):
     app = conversation(stored(SMALL), stored(SMALL))
     app.mail.cut_short = {"2"}
-    assert clean_repeated(app, REPLY).failed == 1
+    assert clean_repeated(app, REPLY).skipped == 1
     assert left_alone(app, REPLY)
 
 
 def test_a_file_that_gmail_did_not_send_whole_is_read_again_the_next_time(conversation):
     app = conversation(stored(SMALL), stored(SMALL))
     app.mail.cut_short = {"2"}
-    assert clean_repeated(app, REPLY).failed == 1
+    assert clean_repeated(app, REPLY).skipped == 1
     app.mail.cut_short = set()
     assert clean_repeated(app, REPLY).done == 1
 
@@ -295,5 +295,5 @@ def test_choosing_an_email_itself_takes_back_that_it_was_chosen_as_a_repeat(conv
     again = app.marks.mark([REPLY], "remove")
     app.marks.undo(again.undo)
     app.runner.run()
-    assert app.done().failed == 1  # undone, so it counts as a repeat again
+    assert app.done().skipped == 1  # undone, so it counts as a repeat again
     assert app.clean(REPLY).done == 1

@@ -18,7 +18,7 @@ import { day, size } from "../format";
 import { CleaningOptions, Folder } from "./CleaningOptions";
 import { LongWarning } from "./LongWarning";
 import { emails, queued } from "./marks";
-import { RunBar, StopButton } from "./RunCard";
+import { AskToCarryOn, RunBar, StopButton } from "./RunCard";
 import {
   carryOnText,
   diskProblem,
@@ -75,7 +75,7 @@ export function ReadySummary({
   }
   if (n === 0) return null;
   const about = queue.downsize > 0 ? "about " : "";
-  return (
+  const summary = (
     <section className="card ready" aria-label="Ready to clean">
       {state.carry_on && !state.carry_on.ask && (
         <p className="carry-on">
@@ -104,7 +104,7 @@ export function ReadySummary({
         </div>
         <button
           type="button"
-          className="primary"
+          className={state.carry_on?.ask ? "" : "primary"} // or Resume is
           disabled={undoing}
           onClick={() => setConfirming(true)}
         >
@@ -120,6 +120,18 @@ export function ReadySummary({
         onOpen={setConfirming}
       />
     </section>
+  );
+  return (
+    <>
+      {state.carry_on?.ask && !undoing && (
+        <AskToCarryOn
+          look="card resume"
+          rest={state.carry_on}
+          ended={state.run_ended ?? null}
+        />
+      )}
+      {summary}
+    </>
   );
 }
 

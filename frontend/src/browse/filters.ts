@@ -70,6 +70,7 @@ export function chips(filters: Filters, names: Record<string, string>): Chip[] {
       key: "status",
       label: {
         keep: "Keeping",
+        skipped: "Skipped",
         failed: "Couldn't be cleaned",
         all: "Decided or not",
       }[filters.status ?? "all"],

@@ -25,9 +25,15 @@ export function isLong({ seconds, days }: Time): boolean {
   return days > 1 || seconds > 3600;
 }
 
-/** "86 of 206. About 3 minutes left." */
+/** How many emails a run is through with, whatever became of them. */
+export function through(run: RunProgress): number {
+  return run.done + run.skipped + run.failed;
+}
+
+/** "86 of 206. 2 skipped. About 3 minutes left." */
 export function progressText(run: RunProgress): string {
-  const said = [`${count(run.done)} of ${count(run.total)}.`];
+  const said = [`${count(through(run))} of ${count(run.total)}.`];
+  if (run.skipped) said.push(`${count(run.skipped)} skipped.`);
   if (run.failed) said.push(`${count(run.failed)} failed.`);
   if (run.stopping) said.push("Finishing the current email, then stopping.");
   else if (run.phase === "paused" && run.retry_at)
@@ -66,6 +72,25 @@ export function carryOnText({ at, emails: n }: CarryOn): string {
   return `Cleaning will resume ${when(at)} if the app is open. ${emails(n)} remaining.`;
 }
 
+/**
+ * What is left of a clean that closing the app cut short, or that couldn't resume because it was closed.
+ * `ended` says how it went, if that was just now: "319 emails cleaned, 3 skipped, 1,121 remaining."
+ */
+export function remainingText(
+  { emails: n }: CarryOn,
+  ended: RunEnded | null,
+): string {
+  if (!ended)
+    return `The last cleaning didn't finish because the app was closed. ${emails(n)} ${n === 1 ? "remains" : "remain"}.`;
+  const parts = [
+    `${emails(ended.done)} cleaned`,
+    ended.skipped && `${count(ended.skipped)} skipped`,
+    ended.failed && `${count(ended.failed)} couldn't be cleaned`,
+    `${count(n)} remaining`,
+  ];
+  return `Cleaning stopped because the app was closed. ${parts.filter(Boolean).join(", ")}.`;
+}
+
 export interface Ending {
   title: string;
   text: string;
@@ -90,9 +115,10 @@ const EARLY: Partial<Record<RunEnded["ended"], string>> = {
 };
 
 function cleanEnding(
-  { ended, done, failed, left, ...run }: RunEnded,
+  { ended, done, failed, skipped, left, ...run }: RunEnded,
   carryOn: CarryOn | null,
 ): Ending {
+  const onlySkipped = skipped > 0 && !done && !failed;
   const early = EARLY[ended];
   const said: string[] = early ? [early] : [];
   if (failed) {
@@ -105,6 +131,16 @@ function cleanEnding(
         : []),
     );
   }
+  if (onlySkipped)
+    said.push(
+      skipped === 1
+        ? "The email was not changed in Gmail."
+        : "These emails were not changed in Gmail.",
+    );
+  else if (skipped)
+    said.push(
+      `${emails(skipped)} ${skipped === 1 ? "was" : "were"} skipped and not changed.`,
+    );
   if (run.small)
     said.push(
       `${emails(run.small)} ${run.small === 1 ? "was" : "were"} not changed because downsizing would save too little space.`,
@@ -123,7 +159,9 @@ function cleanEnding(
     ? `${emails(failed)} couldn't be cleaned`
     : done
       ? `${emails(done)} cleaned`
-      : "No emails were cleaned";
+      : onlySkipped
+        ? `${emails(skipped)} skipped`
+        : "No emails were cleaned";
   return {
     title,
     text: said.join(" "),

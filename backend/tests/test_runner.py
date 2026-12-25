@@ -343,7 +343,7 @@ def test_the_original_is_kept_if_its_copy_was_deleted(app, step, scanned):
     if scanned:
         app.scanner.start()
     ended = app.done()
-    assert (ended.done, ended.failed) == (0, 1)
+    assert (ended.done, ended.skipped) == (0, 1)
     assert "TRASH" not in app.mail.stored[A].labels
     app.check_one_of_each()
 
@@ -354,7 +354,7 @@ def test_the_original_is_kept_if_a_junk_filter_took_its_copy(app):
     [copy] = app.copies(A)
     copy.labels = {"SPAM"}
     app.restart()
-    assert app.done().failed == 1
+    assert app.done().skipped == 1
     assert A in app.mail.outside_trash() and "TRASH" in copy.labels
 
 
@@ -983,8 +983,8 @@ def test_emails_with_more_in_them_than_gmail_describes_are_left_alone(app, more,
         session.execute(larger)
         session.commit()
     ended = app.clean(A, B, C, D)
-    assert (ended.ended, ended.done, ended.failed) == ("finished", done, 4 - done)
-    if ended.failed:
+    assert (ended.ended, ended.done, ended.skipped) == ("finished", done, 4 - done)
+    if ended.skipped:
         assert [row.problem for row in app.rows(A, B, C)] == ["damaged"] * 3
     app.check_one_of_each()
 
@@ -1028,8 +1028,9 @@ def test_emails_that_leave_the_list_during_a_run_keep_their_marks(app):
 def test_a_snoozed_or_muted_email_is_left_alone(app, search):
     app.mail.set_aside[search] = {app.mail.stored[A].thread_id}
     ended = app.clean(A, C)
-    assert (ended.done, ended.failed) == (1, 1)
-    assert app.rows(A)[0].problem == "snoozed"
+    assert (ended.done, ended.failed, ended.skipped) == (1, 0, 1)
+    [row] = app.rows(A)
+    assert (row.status, row.problem) == ("skipped", "snoozed")
     assert app.copies(A) == [] and A in app.mail.outside_trash()
 
     app.mail.set_aside[search] = set()  # unsnoozed, and queued again at once
@@ -1040,7 +1041,7 @@ def test_an_email_snoozed_while_the_app_was_closed_keeps_its_original(app):
     close_at(app, 3)
     app.mail.set_aside["in:snoozed"] = {app.mail.stored[A].thread_id}
     app.restart()
-    assert app.done().failed == 1
+    assert app.done().skipped == 1
     assert app.copies(A) == [] and A in app.mail.outside_trash()
 
 
@@ -1095,7 +1096,7 @@ def test_a_copy_deleted_at_the_last_moment_keeps_the_original(app, monkeypatch, 
         check(name, request)
 
     app.mail.on_request = person
-    assert app.clean(A).failed == 1
+    assert app.clean(A).skipped == 1
     assert A in app.mail.outside_trash()
 
 
@@ -1152,7 +1153,7 @@ def test_a_copy_deleted_during_a_short_wait_keeps_the_original(app, monkeypatch)
         return True
 
     monkeypatch.setattr(app.gmail, "wait_for_room", waited)
-    assert app.clean(A).failed == 1
+    assert app.clean(A).skipped == 1
     assert A in app.mail.outside_trash()
 
 
@@ -1221,7 +1222,7 @@ def test_a_refused_search_fails_one_undo_and_the_rest_go_on(app, monkeypatch):
     assert (ended.ended, ended.done, ended.failed) == ("finished", 1, 1)
 
 
-def test_an_email_that_became_a_draft_is_a_failure(app):
+def test_an_email_that_became_a_draft_is_skipped(app):
     app.mail.stored[A].labels.add("DRAFT")
     app.clean(A)
     assert app.rows(A)[0].problem == "draft"
@@ -1238,7 +1239,69 @@ def test_emails_that_simply_cannot_be_cleaned_do_not_stop_the_run(app):
     for i in (A, B, C):
         app.mail.stored[i].date += timedelta(hours=5)
     ended = app.clean(A, B, C, D)
-    assert (ended.ended, ended.done, ended.failed) == ("finished", 1, 3)
+    assert (ended.ended, ended.done, ended.failed, ended.skipped) == ("finished", 1, 0, 3)
+
+
+def test_history_tells_what_was_skipped_from_what_failed(app):
+    app.mail.stored[A].labels.add("DRAFT")
+    app.clean(A, B)
+    app.mail.alter_copy = cut_short
+    app.clean(C)
+    second, first = history.runs(app.engine)
+    assert (first.cleaned, first.failed, first.skipped) == (1, 0, 1)
+    assert (second.cleaned, second.failed, second.skipped) == (0, 1, 0)
+    [skipped, _] = history.emails(app.engine, first.id, 0).emails  # listed first
+    assert (skipped.state, skipped.reason, skipped.size) == ("skipped", "draft", 0)
+
+
+# Carrying on with a run that closing the app cut short
+
+
+def cut_short_by_closing(app, *ids: str) -> None:
+    """The app closes once the first email is cleaned, and opens again."""
+    app.mail.api_failures = [None] * 4 + [ReaderClosed()]
+    app.run(*ids)
+    wait_for(lambda: not app.runner._thread.is_alive())
+    app.restart()
+    app.done()
+
+
+def test_the_person_is_asked_to_carry_on_with_a_run_that_closing_the_app_cut_short(app):
+    cut_short_by_closing(app, A, B, C)
+    left = app.queue()
+    assert left and app.runner.carry_on.ask
+    assert app.runner.carry_on.emails == len(left)
+    app.marks.mark([D], "remove")  # since, so it wasn't confirmed
+    time.sleep(0.1)
+    assert app.runner.progress is None  # nothing starts by itself
+
+    app.restart()  # still asked after another restart
+    app.idle()
+    assert app.runner.carry_on.ask and app.runner.progress is None
+    app.runner.carry_on_now()
+    assert app.done().done == len(left)
+    assert app.runner.carry_on is None
+    assert app.queue() == [D]
+    app.restart()
+    app.idle()
+    assert app.runner.carry_on is None
+
+
+def test_the_person_is_not_asked_again_once_they_said_no(app):
+    cut_short_by_closing(app, A, B, C)
+    left = app.queue()
+    app.runner.dont_carry_on()
+    app.restart()
+    app.idle()
+    assert app.runner.carry_on is None
+    assert app.queue() == left
+
+
+def test_nothing_is_asked_if_the_app_closed_during_the_last_email(app):
+    close_at(app, 2)
+    app.restart()
+    assert app.done().ended == "interrupted"
+    assert app.runner.carry_on is None
 
 
 def test_a_bug_in_the_app_leaves_the_original_alone(app, monkeypatch):

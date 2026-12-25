@@ -20,10 +20,11 @@ from .safety import SIGNATURE_NAMES, SIGNATURES, is_signature
 
 type Mark = Literal["keep", "remove", "downsize"]
 type Choice = Literal["unreviewed", "keep", "remove", "downsize"]  # what a person can mark an email
-type Status = Literal["unreviewed", "keep", "remove", "downsize", "failed"]  # failed: by a run
+type Unchanged = Literal["skipped", "failed"]  # by a run: see `outcome`
+type Status = Literal["unreviewed", "keep", "remove", "downsize", "skipped", "failed"]
 
 QUEUED: tuple[Mark, ...] = ("remove", "downsize")
-# Why a run couldn't clean an email.
+# Why a run didn't clean an email.
 type Reason = Literal[
     "signed",  # or encrypted
     "draft",
@@ -43,6 +44,13 @@ type Reason = Literal[
     "small",  # its photos and videos are small already
     "unshrinkable",  # they couldn't be made smaller
 ]
+# Those that say something may be wrong with the app or Gmail, not with one email.
+FAULTS: frozenset[Reason] = frozenset({"unreadable", "refused", "check", "unexpected"})
+
+
+def outcome(reason: Reason) -> Unchanged:
+    """Whether an email was left alone on purpose, which is no cause for concern, or something went wrong."""
+    return "failed" if reason in FAULTS else "skipped"
 
 
 class Queue(BaseModel):
@@ -94,7 +102,7 @@ class Estimate(BaseModel):
 class _Decided(NamedTuple):
     status: str
     marked_at: datetime
-    reason: str | None  # why it failed
+    reason: str | None  # why it failed or was skipped
     settings: str | None
     repeated: bool
 

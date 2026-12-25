@@ -112,17 +112,17 @@ class Cleaner:
             # Pictures may come out bigger than expected. What was downloaded is kept for the next day.
             self.gmail.check_allowance(as_sent(len(built.raw)), len(built.raw) + ABOUT_A_COPY)
         except NothingSmaller as nothing:
-            self.cleanings.add_unchanged(row, "kept", nothing.reason)
+            self.cleanings.add_unchanged(row, nothing.reason, keep=True)
             return
         except Failure as failure:
-            self.cleanings.add_unchanged(row, "failed", failure.reason)
+            self.cleanings.add_unchanged(row, failure.reason)
             raise
         except PASS_ON:
             raise
         except Exception as error:
             log.exception("An email couldn't be prepared")
             reason = _reason(error)
-            self.cleanings.add_unchanged(row, "failed", reason)
+            self.cleanings.add_unchanged(row, reason)
             raise Failure(reason) from None
         self.carry_on(self.cleanings.add(row), first=lambda row: self._add_copy(row, built))
 

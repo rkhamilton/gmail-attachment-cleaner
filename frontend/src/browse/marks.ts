@@ -14,10 +14,11 @@ export const STATUS_NAMES: Record<Status, string> = {
   keep: "Keep files",
   remove: "Remove files",
   downsize: "Downsize",
+  skipped: "Skipped",
   failed: "Couldn't be cleaned",
 };
 
-/** Why the app couldn't clean an email, or didn't change it. */
+/** Why the app skipped an email, couldn't clean it, or didn't change it. */
 export const PROBLEMS: Record<Reason, string> = {
   signed:
     "This email is signed or encrypted. Changing it would make it invalid.",
@@ -44,6 +45,24 @@ export const PROBLEMS: Record<Reason, string> = {
   unshrinkable: "The pictures or videos can't be downsized.",
 };
 
+// What may have changed in Gmail since an email was skipped, so that trying again can help.
+const MAY_PASS: Reason[] = ["snoozed", "changed", "deleted"];
+// What never changes about an email, so that removing its files would only skip it again.
+const LASTING: Reason[] = ["signed", "nothing", "only_text", "date"];
+
+/** Why an email is as it was, for a list of emails: "Skipped. This email is a draft." */
+export function problemText(status: string, reason: Reason): string {
+  return `${status === "skipped" ? "Skipped. " : ""}${PROBLEMS[reason]}`;
+}
+
+/** Whether Remove files is another try at what a run didn't do. */
+export function canRetry({ status, problem }: Row): boolean {
+  return (
+    status === "failed" ||
+    (status === "skipped" && problem !== null && MAY_PASS.includes(problem))
+  );
+}
+
 const CANNOT = {
   draft: PROBLEMS.draft,
   signed: PROBLEMS.signed,
@@ -52,6 +71,13 @@ const CANNOT = {
 
 /** Why a mark can't apply to an email, or null if it can. */
 export function whyNot(row: Row, status: Status): string | null {
+  if (
+    status === "remove" &&
+    row.status === "skipped" &&
+    row.problem &&
+    LASTING.includes(row.problem)
+  )
+    return PROBLEMS[row.problem];
   if (
     (status === "unreviewed" && row.cannot !== "running") ||
     row.marks.includes(status as Mark)

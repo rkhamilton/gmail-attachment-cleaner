@@ -400,6 +400,7 @@ def test_the_status_filter_counts_with_the_other_filters(marks, index):
     assert {c.value: (c.messages, c.size) for c in facets.status} == {
         "unreviewed": (2, 3 * MB),
         "keep": (1, 5 * MB),
+        "skipped": (0, 0),
         "failed": (0, 0),
         "all": (4, 12 * MB),
     }

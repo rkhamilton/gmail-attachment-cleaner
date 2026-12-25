@@ -3,6 +3,7 @@ import { Input, TextField } from "react-aria-components";
 import type { Count, Facets, Filters, NamedView, Period } from "../api/client";
 import { count, size } from "../format";
 import { type ListKey, choose, isActive } from "./filters";
+import { STATUS_NAMES } from "./marks";
 import { SavedViews } from "./SavedViews";
 import { Timeline } from "./Timeline";
 
@@ -13,6 +14,16 @@ export interface PeopleOptions {
 }
 
 export const PEOPLE_SHOWN = 5;
+
+// The statuses that cleaning gives, not the person. Each has a filter of its own while there are any.
+const BY_A_RUN = [
+  { status: "failed", look: "pill-caution", hint: null },
+  {
+    status: "skipped",
+    look: "",
+    hint: "The app didn't change these emails, because cleaning them might have lost something, or because they changed in Gmail. Each email says why.",
+  },
+] as const;
 
 /**
  * The filters beside the emails to choose from. Each value shows what choosing it would give, counting
@@ -47,7 +58,7 @@ export function FilterPanels({
     onFilters(choose(filters, key, value));
   const setStatus = (status: string) =>
     onFilters({ ...filters, status: status as Filters["status"] });
-  const failed = facets?.status.find((c) => c.value === "failed");
+  const statuses = facets?.status ?? [];
   const [more, setMore] = useState(
     filters.status !== "unreviewed" ||
       !!filters.who?.length ||
@@ -56,25 +67,31 @@ export function FilterPanels({
 
   return (
     <aside className="sidebar" aria-label="Filters">
-      {(!!failed?.messages || filters.status === "failed") && (
-        <section className="panel" aria-label="Couldn't be cleaned">
-          <label
-            className={filters.status === "failed" ? "facet chosen" : "facet"}
+      {BY_A_RUN.map(({ status, look, hint }) => {
+        const chosen = filters.status === status;
+        const n = statuses.find((c) => c.value === status)?.messages ?? 0;
+        if (n === 0 && !chosen) return null;
+        return (
+          <section
+            key={status}
+            className="panel"
+            aria-label={STATUS_NAMES[status]}
           >
-            <input
-              type="checkbox"
-              checked={filters.status === "failed"}
-              onChange={(event) =>
-                setStatus(event.target.checked ? "failed" : "unreviewed")
-              }
-            />
-            <span className="facet-label">Couldn't be cleaned</span>
-            <span className="pill pill-caution">
-              {count(failed?.messages ?? 0)}
-            </span>
-          </label>
-        </section>
-      )}
+            <label className={chosen ? "facet chosen" : "facet"}>
+              <input
+                type="checkbox"
+                checked={chosen}
+                onChange={(event) =>
+                  setStatus(event.target.checked ? status : "unreviewed")
+                }
+              />
+              <span className="facet-label">{STATUS_NAMES[status]}</span>
+              <span className={`pill ${look}`}>{count(n)}</span>
+            </label>
+            {chosen && hint && <p className="panel-hint">{hint}</p>}
+          </section>
+        );
+      })}
       {(!!facets?.repeated.messages || filters.repeated) && (
         <section className="panel" aria-label="Repeated files">
           <FacetList
@@ -141,7 +158,9 @@ export function FilterPanels({
         </Panel>
         <Panel title="Your decision">
           <FacetList
-            values={(facets?.status ?? []).filter((c) => c.value !== "failed")}
+            values={statuses.filter(
+              (c) => !BY_A_RUN.some(({ status }) => status === c.value),
+            )}
             chosen={[filters.status ?? "unreviewed"]}
             one
             onPick={setStatus}

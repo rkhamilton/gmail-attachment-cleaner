@@ -16,6 +16,7 @@ from .runner import End
 
 MOST_EMAILS = 100  # in one request
 _FREED = Cleaned.size - Cleaned.copy_size
+_UNCHANGED = ("failed", "skipped", "kept")
 
 
 class Savings(BaseModel):
@@ -32,6 +33,7 @@ class PastRun(BaseModel):
     seconds: int | None  # how long it took, unless it was cut short by the app closing
     cleaned: int  # emails, whatever happened to their originals since
     failed: int
+    skipped: int  # left as they were on purpose: see marks.outcome
     kept: int  # left as they were, because none of their pictures came out smaller
     in_trash: int  # emails whose originals are still in Trash
     can_undo: int  # of those, the ones that weren't cleaned again since: the latest is undone first
@@ -94,6 +96,7 @@ def runs(engine: Engine) -> list[PastRun]:
     counts = {
         "cleaned": _count("cleaned", "freed", "undone", "restored"),
         "failed": _count("failed"),
+        "skipped": _count("skipped"),
         "kept": _count("kept"),
         "in_trash": _count("cleaned"),
         "can_undo": func.count(case((undoable, 1))),
@@ -137,12 +140,12 @@ def seconds(started: datetime, finished: datetime | None, ended: End | None) -> 
 
 
 def emails(engine: Engine, run_id: int, offset: int) -> PastEmails:
-    """A run's emails, in the order they were cleaned, failures first."""
+    """A run's emails, in the order they were cleaned, after any that failed or were skipped."""
     with Session(engine) as session:
         found = session.execute(
             select(Cleaned, changed_since())
             .where(Cleaned.run_id == run_id, Cleaned.state.not_in(IN_PROGRESS))
-            .order_by(Cleaned.state != "failed", Cleaned.id)
+            .order_by(Cleaned.state != "failed", Cleaned.state != "skipped", Cleaned.id)
             .offset(offset)
             .limit(MOST_EMAILS + 1)
         ).all()
@@ -155,7 +158,7 @@ def _email(row: Cleaned, cleaned_again: bool) -> PastEmail:
         id=row.id,
         state=row.state,
         action=row.action,
-        reason=row.reason if row.state in ("failed", "kept", "cleaned", "freed") else None,
+        reason=row.reason if row.state in (*_UNCHANGED, "cleaned", "freed") else None,
         thread_id=row.thread_id,
         date=row.date,
         sender_name=row.sender_name,
@@ -165,7 +168,7 @@ def _email(row: Cleaned, cleaned_again: bool) -> PastEmail:
             File(name=name, size=size, new_size=new[0] if new else None)
             for name, size, *new in json.loads(row.files)
         ],
-        size=row.size - row.copy_size if row.state not in ("failed", "kept") else 0,
+        size=row.size - row.copy_size if row.state not in _UNCHANGED else 0,
         undo_until=row.cleaned_at + CAN_UNDO if row.state == "cleaned" else None,
         cleaned_again=cleaned_again,
         saved=bool(row.saved),

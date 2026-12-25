@@ -18,7 +18,7 @@ import {
 } from "./display";
 import type { EmailListStore } from "./list";
 import { MarkButtons } from "./MarkButtons";
-import { PROBLEMS, STATUS_NAMES } from "./marks";
+import { problemText, PROBLEMS, STATUS_NAMES } from "./marks";
 import { MoreTile, Tile } from "./Tile";
 import { isTyping } from "./useShortcuts";
 
@@ -147,18 +147,28 @@ function Folded({
         remove: `Files will be removed ${next}.`,
         downsize: `Files will be downsized ${next}.`,
         keep: "Files will be kept.",
+        skipped: "Skipped. No changes were made.",
         failed: "Couldn't be cleaned.",
         unreviewed: "Undecided.",
       }[row.status];
+  const byARun = row.status === "skipped" || row.status === "failed";
   return (
     <>
-      <Icon name={row.status === "failed" ? "warning" : "check"} />
+      <Icon
+        name={
+          row.status === "failed"
+            ? "warning"
+            : row.status === "skipped"
+              ? "shield"
+              : "check"
+        }
+      />
       <span className="folded-text">
         <strong>{who}</strong>, <span className="row-subject">{subject}</span>.{" "}
         <span className="muted">{said}</span>
       </span>
       <span className="folded-size">{size(row.size)}</span>
-      {!running && row.status !== back && row.status !== "failed" && (
+      {!running && row.status !== back && !byARun && (
         <button
           type="button"
           className="quiet small-button"
@@ -387,15 +397,21 @@ function Whole({
   );
 }
 
-/** The date and the start of the text, or why the email couldn't be cleaned. */
+/** The date and the start of the text, or why the email wasn't cleaned. */
 function Start({ row }: { row: Row }) {
   let start: ReactNode = row.text_start || "(no text)";
-  if (row.problem)
+  if (row.problem) {
+    const why = problemText(row.status, row.problem);
+    const failed = row.status === "failed";
     return (
-      <span className="row-start caution-text" title={PROBLEMS[row.problem]}>
-        {PROBLEMS[row.problem]}
+      <span
+        className={failed ? "row-start caution-text" : "row-start"}
+        title={why}
+      >
+        {why}
       </span>
     );
+  }
   if (row.text_start === null)
     start = <span className="bone waiting" aria-hidden="true" />;
   return (

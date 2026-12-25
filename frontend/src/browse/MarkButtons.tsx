@@ -1,6 +1,6 @@
 import type { Choice, Mark, Row } from "../api/client";
 import { Icon } from "../components/Icon";
-import { downsizeText, shrinkText, whyNot } from "./marks";
+import { canRetry, downsizeText, shrinkText, whyNot } from "./marks";
 
 const MARKS: {
   mark: Mark;
@@ -86,7 +86,7 @@ export function MarkButtons({
             title={reason ?? `${does(row)} this email (${key})`}
             onClick={() => onMark(row.status === mark ? "unreviewed" : mark)}
           >
-            {mark === "remove" && row.status === "failed" ? "Try again" : label}
+            {mark === "remove" && canRetry(row) ? "Try again" : label}
           </button>
         );
       })}

@@ -12,7 +12,7 @@ from sqlalchemy import Engine, delete, select, update
 from sqlalchemy.orm import Session, aliased
 
 from .database import Cleaned, Decision, Message, Run
-from .marks import Reason
+from .marks import Reason, outcome
 from .options import Options
 from .plan import Work
 from .records import note_files
@@ -26,7 +26,8 @@ type State = Literal[
     "undoing",
     "taken_out",  # being undone too, but the person took the original out of Trash: only the copy is to go
     "cleaned",  # done, with the original in Trash
-    "failed",  # the original wasn't touched
+    "failed",  # something went wrong, and the original wasn't touched
+    "skipped",  # nor here: the app couldn't be sure to lose nothing, or the person had changed it in Gmail
     "kept",  # nor here: none of its photos and videos came out smaller
     "freed",  # the original is gone from Trash, so its space is free
     "undone",
@@ -102,13 +103,14 @@ class Cleanings:
             session.commit()
             return row.id
 
-    def add_unchanged(self, row: Cleaned, state: Literal["failed", "kept"], reason: Reason) -> None:
-        """Write down a new record of an email that leaves the queue as it was."""
-        row.state, row.reason = state, reason
+    def add_unchanged(self, row: Cleaned, reason: Reason, keep: bool = False) -> None:
+        """Write down a new record of an email that leaves the queue as it was. With `keep`, the person needs
+        to do no more about it: it becomes Keep."""
+        row.state, row.reason = "kept" if keep else outcome(reason), reason
         message_id = row.message_id
         with Session(self.engine) as session:
             session.add(row)
-            session.merge(_decision(message_id, "keep" if state == "kept" else "failed", reason))
+            session.merge(_decision(message_id, "keep" if keep else outcome(reason), reason))
             session.commit()
 
     def forget(self, message_id: str) -> None:
@@ -127,10 +129,10 @@ class Cleanings:
             session.commit()
 
     def fail(self, row: Cleaned, reason: Reason) -> None:
-        """The email leaves the queue, marked Failed."""
+        """The email leaves the queue, marked Failed or Skipped."""
         with Session(self.engine) as session:
-            _change(session, row, state="failed", reason=reason)
-            session.merge(_decision(row.message_id, "failed", reason))
+            _change(session, row, state=outcome(reason), reason=reason)
+            session.merge(_decision(row.message_id, outcome(reason), reason))
             session.commit()
 
     def finish(
@@ -171,7 +173,9 @@ def _change(session: Session, row: Cleaned, **changes) -> None:
         raise Moved()
 
 
-def _decision(message_id: str, status: Literal["keep", "failed"], reason: Reason | None = None) -> Decision:
+def _decision(
+    message_id: str, status: Literal["keep", "skipped", "failed"], reason: Reason | None = None
+) -> Decision:
     now = datetime.now(UTC)
     return Decision(
         message_id=message_id, status=status, marked_at=now, reason=reason, settings=None, repeated=False

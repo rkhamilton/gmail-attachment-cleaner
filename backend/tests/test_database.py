@@ -97,6 +97,40 @@ def test_emails_queued_before_each_had_settings_keep_those_chosen_for_all(tmp_pa
     assert saved_options(engine).get().save == (chosen is not None)
 
 
+def test_emails_left_alone_on_purpose_before_count_as_skipped_now(tmp_path):
+    results = [
+        ("failed", "only_text"),
+        ("failed", "check"),
+        ("failed", None),
+        ("keep", "small"),
+        ("remove", None),
+    ]
+    with database_at(tmp_path, "d92f4b7c1e05") as connection:
+        for n, (status, reason) in enumerate(results):
+            row = {"id": str(n), "status": status, "reason": reason}
+            connection.execute(
+                text(
+                    "INSERT INTO decisions (message_id, status, marked_at, reason)"
+                    " VALUES (:id, :status, '2020-01-01', :reason)"
+                ),
+                row,
+            )
+            connection.execute(
+                text(
+                    "INSERT INTO cleaned (run_id, state, reason, mark, message_id, thread_id, labels, date,"
+                    " sender_name, sender_address, subject, size, copy_size, files)"
+                    " VALUES (1, :status, :reason, '', :id, '', '', '2020-01-01', '', '', '', 1, 0, '[]')"
+                ),
+                row,
+            )
+    with open_database(tmp_path / "index.sqlite3").connect() as connection:
+        statuses = (
+            connection.execute(text("SELECT status FROM decisions ORDER BY message_id")).scalars().all()
+        )
+        states = connection.execute(text("SELECT state FROM cleaned ORDER BY message_id")).scalars().all()
+    assert statuses == states == ["skipped", "failed", "failed", "keep", "remove"]
+
+
 def test_large_pictures_given_up_on_before_get_their_thumbnails_now(tmp_path):
     with database_at(tmp_path, "f47a0c2e81b9") as connection:
         connection.execute(

@@ -30,7 +30,7 @@ from .database import Cleaned, Run
 from .gmail import Gmail, LimitReached
 from .google import Intercepted, SignInExpired
 from .imap import Throttled
-from .marks import Marks
+from .marks import FAULTS, Marks, outcome
 from .options import Options
 from .plan import Work
 from .reader import GmailReader, OpenFailed, Paused, ReaderClosed
@@ -39,9 +39,7 @@ from .scan import Cancelled, Turns
 
 log = logging.getLogger(__name__)
 
-# Failures that say something may be wrong with the app or Gmail, not with one email.
-SUSPICIOUS = {"unreadable", "refused", "check", "unexpected"}
-MOST_IN_A_ROW = 3  # of those, before a run stops
+MOST_IN_A_ROW = 3  # emails that fail for one of the FAULTS, before a run stops
 
 type RunKind = Literal["clean", "undo"]
 type RunPhase = Literal["working", "paused", "hour_limit", "daily_limit", "offline", "intercepted"]
@@ -71,6 +69,7 @@ class RunProgress:
     done: int
     failed: int
     total: int
+    skipped: int = 0  # by a clean, on purpose: see marks.outcome
     phase: RunPhase = "working"
     stopping: bool = False
     making_video: bool = False  # smaller, which can take minutes for one email
@@ -92,16 +91,16 @@ class RunEnded:
     freed_by: datetime | None = None  # about when Gmail deletes the last of the originals
     small: int = 0  # left as they were, because their photos and videos are small already
     unshrinkable: int = 0  # or because they couldn't be made smaller
-    skipped: int = 0  # not undone, because they were cleaned again since
+    skipped: int = 0  # left as they were on purpose, or not undone, because they were cleaned again since
 
 
 @dataclass(frozen=True)
 class CarryOn:
-    """The emails that a new run cleans when the app may download or upload more."""
+    """The emails that a new run cleans when the app may download or upload more, or the person agrees."""
 
     at: datetime
     emails: int
-    ask: bool  # the time came while the app was closed, so it waits for the person
+    ask: bool  # closing the app cut the run short, or the time came while it was closed: wait for the person
 
 
 @dataclass
@@ -231,7 +230,7 @@ class Runner:
         return CarryOn(rest.at, emails, rest.ask) if emails else None
 
     def carry_on_now(self) -> None:
-        """The person agreed to carry on, after the time for it passed while the app was closed."""
+        """The person agreed to carry on with what was left when the app was closed."""
         rest = self._rest
         if rest is None:
             raise CantRun()
@@ -344,9 +343,9 @@ class Runner:
                 log.exception("Unexpected problem outside a run, or while ending one")
                 if progress := self.progress:  # or nothing else could ever start, nor the account be left
                     self.marks.end_run()
-                    done, failed = progress.done, progress.failed
-                    left = progress.total - done - failed
-                    self._finish(RunEnded(progress.kind, "problem", done, failed, left, 0))
+                    done, failed, skipped = progress.done, progress.failed, progress.skipped
+                    left = progress.total - done - failed - skipped
+                    self._finish(RunEnded(progress.kind, "problem", done, failed, left, 0, skipped=skipped))
 
     def _until_rest(self) -> float | None:
         """Seconds until the rest of an earlier run carry on, at most CLOCK_CHECK, or None if none do."""
@@ -402,13 +401,29 @@ class Runner:
             self.copies.clear()
             if row_id is not None:  # or a run that the person has started since would lose its hold
                 self.marks.end_run()
-        ended = self._close_run(run_id, "interrupted") if run_id is not None else None
+        ended = None
+        if run_id is not None:
+            ended = self._close_run(run_id, "interrupted")
+            with self._condition:
+                # Not if the person has started another run already.
+                if row_id is not None or self.progress is None:
+                    self._ask_to_carry_on(run_id)
         if row_id is not None:
             self._finish(ended)
             if undoing:
                 self.on_undone()
         elif self.progress is None:  # the person may have started another run already
             self._finish(ended)
+
+    def _ask_to_carry_on(self, run_id: int) -> None:
+        """Offer the person the rest of a run that closing the app cut short, until they answer."""
+        with Session(self.engine) as session:
+            run = session.get_one(Run, run_id)
+            if run.confirmed_at is None or not self.marks.queued(options_of(run), run.confirmed_at):
+                return
+            run.carry_on_at = datetime.now(UTC)  # passed at the next opening, so that asks too
+            self._rest = _Rest(options_of(run), run.confirmed_at, run.carry_on_at, ask=True)
+            session.commit()
 
     def _clean_all(self, run_id: int, options: Options, work: list[Work]) -> None:
         units, received = self.gmail.usage.total, self.reader.received
@@ -489,6 +504,7 @@ class Runner:
             last and last + KEPT_IN_TRASH,
             small=kept.get("small", 0),
             unshrinkable=kept.get("unshrinkable", 0),
+            skipped=counts.get("skipped", 0),
         )
 
     def _undo_all(self, ids: list[int], skipped: int) -> None:
@@ -527,7 +543,8 @@ class Runner:
     def _each(self, expected: list[float], start: Callable[[int], None]) -> End:
         self._waited = 0.0
         in_a_row, began = 0, time.monotonic()
-        done = failed = 0
+        done = failed = skipped = 0
+        cleaning = self.progress.kind == "clean"  # an undo skips nothing: what isn't restored needs a look
         by_then = list(accumulate(expected))
         for n in range(len(expected)):
             if self._stop.is_set():
@@ -538,13 +555,18 @@ class Runner:
             except NotListed:
                 log.info("An email left the list before it was cleaned")
             except Failure as failure:
-                log.warning("An email failed: %s", failure.reason)
-                failed += 1
-                in_a_row = in_a_row + 1 if failure.reason in SUSPICIOUS else 0
+                if cleaning and outcome(failure.reason) == "skipped":
+                    log.info("An email was skipped: %s", failure.reason)
+                    skipped += 1
+                else:
+                    log.warning("An email failed: %s", failure.reason)
+                    failed += 1
+                in_a_row = in_a_row + 1 if failure.reason in FAULTS else 0
             self.copies.clear()
             left = len(expected) - n - 1
             slower = max(1.0, (time.monotonic() - began - self._waited) / by_then[n])
-            self._show(done=done, failed=failed, seconds_left=round((by_then[-1] - by_then[n]) * slower))
+            seconds_left = round((by_then[-1] - by_then[n]) * slower)
+            self._show(done=done, failed=failed, skipped=skipped, seconds_left=seconds_left)
             if in_a_row == MOST_IN_A_ROW and left:
                 return "problem"
         return "finished"

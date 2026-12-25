@@ -531,9 +531,11 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
           <h1>
             {filters.status === "failed"
               ? "Emails that couldn't be cleaned"
-              : from
-                ? `Emails from ${from}`
-                : "Emails with attachments"}
+              : filters.status === "skipped"
+                ? "Skipped emails"
+                : from
+                  ? `Emails from ${from}`
+                  : "Emails with attachments"}
           </h1>
           <span className="title-count" aria-live="polite">
             {done ? "" : summary}
@@ -678,15 +680,16 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
         next={ready}
         ended={ended}
         carryOn={state.carry_on ?? null}
+        pageAsks={page === "ready"}
         onCleaned={page === "cleaned" ? null : () => changePage("cleaned")}
         onDismiss={() => {
           void runSeen().catch(() => {});
           setTimeout(keepFocus, 300); // once the app has said it's gone
         }}
-        onFailed={() => {
+        onShow={(status) => {
           choosePlace.current = null;
           changePage("choose");
-          changeFilters({ ...noFilters, status: "failed" });
+          changeFilters({ ...noFilters, status });
         }}
       />
       {!preview && said}

@@ -61,7 +61,7 @@ A local web app for freeing Google storage. It lets the user page through Gmail 
 ### 5. Filter panels (sidebar)
 Each panel lists its values together with a message count and total size. The counts reflect the other active filters, so the panels always describe what the list could show. Each value has a checkbox, so several can be chosen in one panel. The last four are under **More filters**.
 
-- **Couldn't be cleaned:** at the top, only when there are any.
+- **Couldn't be cleaned** and **Skipped:** at the top, each only when there are any.
 - **Repeated files:** only when there are any. Emails whose every file is also in an earlier email of the same conversation, by name and size. The earlier email must be keeping its files: one in Ready to clean, or a draft, doesn't count. If the user removes files from an email in this list, the app checks just before cleaning that an earlier email is still in Gmail and has the same files. If it can't confirm that, it leaves the email alone and says why. The user can still remove the files by choosing the email again without this filter. The app doesn't warn the user if they later delete the earlier email, or remove its files.
 - **Sender:** sorted by total size, with a toggle to group by company (domain) and a type-to-find box. With only Sent by you chosen below, it lists the people the emails were sent to.
 - **Type of file:** pictures, videos, documents, other files.
@@ -86,7 +86,8 @@ Each panel lists its values together with a message count and total size. The co
   - **Keep files:** leave as is and hide from the default view
   - **Remove files**
   - **Downsize**
-  - **Couldn't be cleaned.** The row says why, and it can be tried again.
+  - **Skipped:** the app left the email as it was on purpose, because cleaning it might have lost something, or because it changed in Gmail. This is not an error, so it is never shown as a warning. The row says why. Try again is offered only if the reason may have passed, for example after the email was unsnoozed. If the reason never changes, for example because the message itself may be in an attached file, Remove files is turned off and says why.
+  - **Couldn't be cleaned:** something went wrong. Gmail didn't return the whole email or didn't accept the change, the cleaned copy didn't match, or there was an unexpected error. The row says why, and it can be tried again.
 - Marking a message only records a decision. Nothing changes in Gmail until the person presses Clean.
 - Statuses persist across sessions. The app also remembers the last filters, sort order, and scroll position, so returning later picks up where the user left off.
 - **Ready to clean:** the message list showing only messages marked Remove files or Downsize. Above it are how many there are, the space they will free, about how long cleaning takes, whether to save the files to the computer first, and the **Clean** button. The **X** button removes a message from the list, so it isn't cleaned. A message marked Downsize shows its settings, which can be changed there.
@@ -117,7 +118,9 @@ For each message in Ready to clean:
    - all labels, including Inbox, Sent, Starred, Important, categories, read/unread, and user labels
 4. Check that the copy exists with the same date, thread, and labels, then move the original to Trash.
 
-Before running, show a confirmation with the number of messages, the space freed, and a plain-words summary of what will happen. If any emails will be downsized, it also says about how much more storage is used until Trash is emptied, because Gmail has both the original and the copy until then. During the run, show progress. Stop finishes the message in progress and leaves the rest in Ready to clean, so they can be cleaned later. Messages that couldn't be cleaned are listed with the reason and can be tried again.
+Before running, show a confirmation with the number of messages, the space freed, and a plain-words summary of what will happen. If any emails will be downsized, it also says about how much more storage is used until Trash is emptied, because Gmail has both the original and the copy until then. During the run, show progress. Stop finishes the message in progress and leaves the rest in Ready to clean, so they can be cleaned later. Messages that were skipped, and those that couldn't be cleaned, are counted and listed separately, each with the reason.
+
+**If the app is closed during a clean,** it finishes only the message that was in progress when it next opens. It then asks whether to resume, on every page, and says how many messages were cleaned, skipped, and are left. It never resumes by itself after being closed, because opening the app should not change anything in Gmail. The question stays until the user answers it, even if the app is closed again. If the user chooses not to resume, the messages stay in Ready to clean.
 
 **Anything expected to take more than an hour gets a warning** with the estimate, before it starts: in the Downsize dialog, on Ready to clean, and when confirming a clean or an undo.
 
@@ -168,7 +171,7 @@ Removing attachments without saving them never downloads them, so it is quick an
 - **Account switcher** in the header: shows the current account and can switch to another account or add one, except while emails are being cleaned or restored. Adding an account includes the steps for creating that account's own OAuth client. Data for one account is never shown while another is selected.
 - **Cleaned page** for the current account:
   - **Where the storage is:** freed (counting only originals that have been permanently deleted), waiting in Trash, and still in the email. It leads with how much will be freed, and when.
-  - **Each time emails were cleaned:** date, number of messages, how long it took, space, and until when it can be undone (a day before Gmail deletes the first of its originals), or that it is freed or restored. Each opens to its emails, with what was removed or why it failed, and where the attachments were saved, if they were.
+  - **Each time emails were cleaned:** date, number of messages, how long it took, space, and until when it can be undone (a day before Gmail deletes the first of its originals), or that it is freed or restored. Each opens to its emails, with what was removed, or why it was skipped or couldn't be cleaned, and where the attachments were saved, if they were.
   - **Check Gmail:** the same button as on Choose emails. It finds new emails, and which originals have left Trash.
 - When originals have been deleted from Trash, by Gmail or by the person, the app finds this at its next check and marks them as Freed.
 - Totals are calculated from the per-message log, so they stay correct across sessions and app updates.

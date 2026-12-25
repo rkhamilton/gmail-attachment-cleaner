@@ -5,6 +5,7 @@ import {
   type RunProgress,
   carryOn,
   dontCarryOn,
+  runSeen,
   stopRun,
 } from "../api/client";
 import { Icon } from "../components/Icon";
@@ -15,6 +16,8 @@ import {
   ending,
   progressText,
   progressTitle,
+  remainingText,
+  through,
   tookText,
 } from "./runs";
 
@@ -26,20 +29,24 @@ export function RunCard({
   next,
   ended,
   carryOn: rest,
+  pageAsks,
   onCleaned,
   onDismiss,
-  onFailed,
+  onShow,
 }: {
   run: RunProgress | null; // null too where the page itself shows it
   next: number; // emails waiting for the next clean
   ended: RunEnded | null;
-  carryOn: CarryOn | null; // what is left of a clean that has done enough for a day
+  carryOn: CarryOn | null; // what is left of a clean that did enough for a day, or was cut short
+  pageAsks: boolean; // the page itself asks whether to resume
   onCleaned: (() => void) | null; // null when already there
   onDismiss: () => void;
-  onFailed: () => void;
+  onShow: (status: "skipped" | "failed") => void;
 }) {
   const [small, setSmall] = useState(() => window.innerWidth <= NARROW);
-  const result = ended && ending(ended, rest);
+  // The question whether to resume says how it ended too.
+  const asked = rest?.ask && ended?.ended === "interrupted";
+  const result = ended && !asked && ending(ended, rest);
   const waiting = ended?.ended === "daily_limit" && rest !== null;
   return (
     <section className="run-card-area" aria-label="Cleaning">
@@ -92,13 +99,24 @@ export function RunCard({
             )}
             {!small &&
               ended.kind === "clean" &&
-              (ended.failed > 0 || onCleaned || waiting) && (
+              (ended.failed > 0 ||
+                ended.skipped > 0 ||
+                onCleaned ||
+                waiting) && (
                 <div className="run-card-actions">
                   {waiting && <DontCarryOn />}
-                  {ended.failed > 0 && (
-                    <button type="button" onClick={onFailed}>
-                      View failed {ended.failed === 1 ? "email" : "emails"}
-                    </button>
+                  {(["failed", "skipped"] as const).map(
+                    (status) =>
+                      ended[status] > 0 && (
+                        <button
+                          key={status}
+                          type="button"
+                          onClick={() => onShow(status)}
+                        >
+                          View {status}{" "}
+                          {ended[status] === 1 ? "email" : "emails"}
+                        </button>
+                      ),
                   )}
                   {ended.done > 0 && onCleaned && (
                     <button
@@ -113,26 +131,36 @@ export function RunCard({
               )}
           </div>
         )}
-        {rest?.ask && !run && !result && <AskToCarryOn rest={rest} />}
+        {rest?.ask && !run && !result && !pageAsks && (
+          <AskToCarryOn look="run-card" rest={rest} ended={ended} />
+        )}
       </div>
     </section>
   );
 }
 
-/** The time to carry on passed while the app was closed. Opening the app never changes Gmail by itself. */
-function AskToCarryOn({ rest }: { rest: CarryOn }) {
+/**
+ * Closing the app cut a clean short, or it was closed when a clean was to resume. Opening the app never
+ * changes Gmail by itself, so it asks until the person answers.
+ */
+export function AskToCarryOn({
+  look,
+  rest,
+  ended,
+}: {
+  look: string;
+  rest: CarryOn;
+  ended: RunEnded | null;
+}) {
   const [failed, setFailed] = useState<string | null>(null);
+  const justNow = ended?.ended === "interrupted" ? ended : null;
   return (
-    <div className="run-card">
+    <div className={look}>
       <div className="run-card-head">
         <Icon name="clock" size={20} />
         <h2>Resume cleaning?</h2>
       </div>
-      <p>
-        {emails(rest.emails)} {rest.emails === 1 ? "remains" : "remain"} from
-        the last cleaning. It couldn't resume automatically because the app was
-        closed.
-      </p>
+      <p>{remainingText(rest, justNow)}</p>
       {failed && (
         <p className="problem" role="alert">
           {failed}
@@ -154,15 +182,23 @@ function AskToCarryOn({ rest }: { rest: CarryOn }) {
         >
           Resume
         </button>
-        <DontCarryOn />
+        <DontCarryOn
+          onDone={() => {
+            // Or how it ended would show again, now without the question.
+            if (justNow) void runSeen().catch(() => {});
+          }}
+        />
       </div>
     </div>
   );
 }
 
-function DontCarryOn() {
+function DontCarryOn({ onDone }: { onDone?: () => void }) {
   return (
-    <button type="button" onClick={() => void dontCarryOn().catch(() => {})}>
+    <button
+      type="button"
+      onClick={() => void dontCarryOn().then(onDone, () => {})}
+    >
       Don't resume
     </button>
   );
@@ -190,7 +226,6 @@ function SizeButton({
 }
 
 export function RunBar({ run }: { run: RunProgress }) {
-  const through = run.done + run.failed;
   return (
     <div
       className="progress"
@@ -198,9 +233,9 @@ export function RunBar({ run }: { run: RunProgress }) {
       aria-label={progressTitle(run)}
       aria-valuemin={0}
       aria-valuemax={run.total}
-      aria-valuenow={through}
+      aria-valuenow={through(run)}
     >
-      <div style={{ width: `${(100 * through) / run.total}%` }} />
+      <div style={{ width: `${(100 * through(run)) / run.total}%` }} />
     </div>
   );
 }
@@ -226,5 +261,5 @@ export function StopButton({ run }: { run: RunProgress }) {
 
 function shortText(run: RunProgress): string {
   if (run.stopping || run.phase !== "working") return progressTitle(run);
-  return `${count(run.done + run.failed)} of ${count(run.total)}`;
+  return `${count(through(run))} of ${count(run.total)}`;
 }

@@ -41,7 +41,7 @@ from .repeats import in_an_earlier_email
 
 type Who = Literal["others", "me"]
 type SizeRange = Literal["over_25", "10_25", "5_10", "1_5", "under_1"]
-type StatusFilter = Literal["unreviewed", "keep", "failed", "all"]
+type StatusFilter = Literal["unreviewed", "keep", "skipped", "failed", "all"]
 type Sort = Literal["biggest", "newest", "oldest", "sender"]
 type ThumbnailSize = Literal["small", "large"]
 
@@ -119,7 +119,7 @@ class Row(BaseModel):
     status: Status
     shrinks: list[Literal["photo", "video"]]  # what Downsize would make smaller in it
     downsize: DownsizeSettings | None  # how small they become, if it's marked Downsize
-    problem: Reason | None  # why the app couldn't clean it, if it failed: see marks.Reason
+    problem: Reason | None  # why a run left it as it was, if one did: see marks.Reason
     cannot: Literal["draft", "signed", "running"] | None  # why its attachments can't be removed
     marks: list[Mark]  # the marks that can apply to it
     frees: int | None  # bytes that running the queue would free, if it is queued
@@ -440,6 +440,7 @@ class Index:
                 for value, label in (
                     ("unreviewed", "Undecided"),
                     ("keep", "Keeping"),
+                    ("skipped", "Skipped"),
                     ("failed", "Couldn't be cleaned"),
                     ("all", "All"),
                 )

@@ -462,7 +462,7 @@ def test_a_file_that_may_not_be_read_right_is_neither_saved_nor_removed(
     email.attachments[0] = replace(email.attachments[0], encoding=encoding)
     app = start_app([email], {1: {"2": contents}})
     app.marks.options.set(Options(save=True, folder=str(folder)))
-    assert app.clean(A).failed == 1
+    assert app.clean(A).done == 0
     [row] = app.rows(A)
     assert row.problem == reason
     assert "TRASH" not in app.mail.stored[A].labels and not app.copies(A)

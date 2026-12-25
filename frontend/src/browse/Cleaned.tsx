@@ -159,6 +159,7 @@ export function Cleaned({
                   {emails(run.cleaned)}
                   {run.seconds != null && `, took ${took(run.seconds)}`}
                   {run.kept > 0 && `. ${count(run.kept)} not changed`}
+                  {run.skipped > 0 && `. ${count(run.skipped)} skipped`}
                   {run.failed > 0 && (
                     <>
                       .{" "}
@@ -350,7 +351,7 @@ function RunEmails({
               </p>
               <p className="small">
                 {shortDate(email.date)} ·{" "}
-                {(email.state === "failed" || email.state === "kept") &&
+                {["failed", "skipped", "kept"].includes(email.state) &&
                 email.reason
                   ? PROBLEMS[email.reason]
                   : whatChanged(email)}
@@ -413,6 +414,7 @@ function RunEmails({
 
 const EMAIL_STATES: Partial<Record<PastEmail["state"], string>> = {
   failed: "Couldn't be cleaned",
+  skipped: "Skipped",
   kept: "Not changed",
   freed: "Freed",
   undone: "Restored",

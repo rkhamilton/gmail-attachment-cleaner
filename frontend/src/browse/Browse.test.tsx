@@ -199,12 +199,12 @@ class FakeServer {
     if (path === "/api/views") return json([]);
     if (path === "/api/facets") {
       const { filters } = body as { filters: Filters };
-      const status = (["unreviewed", "keep", "failed", "all"] as const).map(
-        (value) => {
-          const shown = this.matching({ ...filters, status: value });
-          return count(value, value, shown.length, total(shown));
-        },
-      );
+      const status = (
+        ["unreviewed", "keep", "skipped", "failed", "all"] as const
+      ).map((value) => {
+        const shown = this.matching({ ...filters, status: value });
+        return count(value, value, shown.length, total(shown));
+      });
       return json({ ...facets, status, cleaned: this.cleaned });
     }
     if (path === "/api/list") {
@@ -1560,6 +1560,7 @@ const running = {
   kind: "clean" as const,
   done: 38,
   failed: 0,
+  skipped: 0,
   total: 212,
   phase: "working" as const,
   stopping: false,
@@ -1703,6 +1704,99 @@ describe("cleaning", () => {
     ).toBeVisible();
     await user.click(button("Resume"));
     expect(server.actions()).toEqual(["/api/runs/carry-on"]);
+  });
+
+  describe("after closing the app cut it short", () => {
+    const cutShort = {
+      run_ended: {
+        ...ended,
+        ended: "interrupted" as const,
+        done: 319,
+        skipped: 3,
+        left: 1121,
+      },
+      carry_on: { at: nowAnd(-1), emails: 1121, ask: true },
+    };
+
+    it("asks whether to resume, in full even in a narrow window", async () => {
+      window.innerWidth = 1000;
+      await open(server.state());
+      window.innerWidth = 1440;
+      send(cutShort);
+      expect(
+        screen.getByText(
+          "Cleaning stopped because the app was closed. 319 emails cleaned, 3 skipped, 1,121 remaining.",
+        ),
+      ).toBeVisible();
+      expect(screen.queryByText("319 emails cleaned")).toBeNull(); // only once
+      await user.click(button("Resume"));
+      expect(server.actions()).toEqual(["/api/runs/carry-on"]);
+    });
+
+    it("still asks when the app was opened again since", async () => {
+      await open(server.state());
+      send({ carry_on: cutShort.carry_on });
+      expect(
+        screen.getByText(/didn't finish because.*1,121 emails remain\./),
+      ).toBeVisible();
+    });
+
+    it("asks on Ready to clean itself, and takes no for an answer", async () => {
+      await openReady();
+      send(cutShort);
+      expect(
+        screen.getAllByRole("heading", { name: "Resume cleaning?" }),
+      ).toHaveLength(1);
+      expect(document.querySelector(".run-card")).toBeNull();
+      await user.click(button("Don't resume"));
+      await waitFor(() =>
+        expect(server.asked.map(({ path }) => path)).toEqual(
+          expect.arrayContaining(["/api/runs/carry-on", "/api/runs/seen"]),
+        ),
+      );
+    });
+  });
+
+  it("says what was skipped without a warning, and leads to it", async () => {
+    await open(server.state());
+    server.rows[0].status = "skipped";
+    server.rows[0].problem = "only_text";
+    server.rows[1].status = "skipped";
+    server.rows[1].problem = "snoozed";
+    send({ run: { ...running, skipped: 2 } });
+    expect(screen.getByText(/^40 of 212\. 2 skipped\./)).toBeVisible();
+    send({ run_ended: { ...ended, skipped: 2 } });
+    expect(
+      screen.getByRole("heading", { name: "2 emails cleaned" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/2 emails were skipped and not changed/),
+    ).toBeVisible();
+    expect(document.querySelector(".run-card.warn")).toBeNull();
+
+    await user.click(button("View skipped emails"));
+    await waitFor(() => expect(server.lastFilters().status).toBe("skipped"));
+    const why = await screen.findByText(/^Skipped\. Some or all of this/);
+    expect(why).not.toHaveClass("caution-text");
+    // Removing its files would only skip it again, but the snoozed one may be ready now.
+    const [first, second] = screen.getAllByRole("button", {
+      name: /^Remove the files from/,
+    });
+    expect(first).toHaveAttribute("aria-disabled", "true");
+    await user.click(first);
+    expect(server.marks()).toEqual([]);
+    expect(second).toHaveTextContent("Try again");
+    await user.click(second);
+    await waitFor(() => expect(server.marks()).toHaveLength(1));
+  });
+
+  it("says so when every email was skipped", async () => {
+    await open(server.state());
+    send({ run_ended: { ...ended, done: 0, skipped: 3 } });
+    expect(
+      screen.getByRole("heading", { name: "3 emails skipped" }),
+    ).toBeVisible();
+    expect(screen.getByText(/^These emails were not changed/)).toBeVisible();
   });
 
   it("doesn't count emails left as they were as failures", async () => {
@@ -1963,6 +2057,7 @@ describe("Cleaned", () => {
         seconds: 754,
         cleaned: 3,
         failed: 1,
+        skipped: 2,
         kept: 0,
         saved_in: null,
         in_trash: 2,
@@ -1975,7 +2070,7 @@ describe("Cleaned", () => {
       },
     ];
     server.past = [
-      pastEmail(1, { state: "failed", reason: "date", undo_until: null }),
+      pastEmail(1, { state: "skipped", reason: "date", undo_until: null }),
       pastEmail(2),
       pastEmail(3, { state: "freed", undo_until: null }),
     ];
@@ -1993,7 +2088,7 @@ describe("Cleaned", () => {
       "when Gmail permanently deletes the originals",
     );
     expect(screen.getByText(/^3 emails, took/)).toHaveTextContent(
-      "3 emails, took 13 minutes. 1 couldn't be cleaned",
+      "3 emails, took 13 minutes. 2 skipped. 1 couldn't be cleaned",
     );
     expect(screen.getByText(/^Can undo until Apr(il)? 11/)).toBeVisible();
   });
@@ -2009,13 +2104,14 @@ describe("Cleaned", () => {
     );
   });
 
-  it("lists a run's emails, with what was removed and what failed", async () => {
+  it("lists a run's emails, with what was removed and what was skipped", async () => {
     await openCleaned();
     await user.click(
       screen.getByRole("button", { expanded: false, name: /2019/ }),
     );
     expect(await screen.findByText(/Removed: old2.jpg \(2 MB\)/)).toBeVisible();
     expect(screen.getByText(/date doesn't match/)).toBeVisible();
+    expect(screen.getByText("Skipped")).toBeVisible();
     expect(screen.queryByText(/Past 3/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Show more" }));
     expect(await screen.findByText(/Past 3/)).toBeVisible();

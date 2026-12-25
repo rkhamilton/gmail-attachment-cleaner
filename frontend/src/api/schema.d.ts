@@ -699,7 +699,7 @@ export interface components {
     };
     /**
      * CarryOn
-     * @description The emails that a new run cleans when the app may download or upload more.
+     * @description The emails that a new run cleans when the app may download or upload more, or the person agrees.
      */
     CarryOn: {
       /**
@@ -1097,6 +1097,8 @@ export interface components {
       cleaned: number;
       /** Failed */
       failed: number;
+      /** Skipped */
+      skipped: number;
       /** Kept */
       kept: number;
       /** In Trash */
@@ -1356,6 +1358,11 @@ export interface components {
       failed: number;
       /** Total */
       total: number;
+      /**
+       * Skipped
+       * @default 0
+       */
+      skipped: number;
       /** @default working */
       phase: components["schemas"]["RunPhase"];
       /**
@@ -1430,14 +1437,16 @@ export interface components {
       | "taken_out"
       | "cleaned"
       | "failed"
+      | "skipped"
       | "kept"
       | "freed"
       | "undone"
       | "restored";
     /** @enum {string} */
-    Status: "unreviewed" | "keep" | "remove" | "downsize" | "failed";
+    Status:
+      "unreviewed" | "keep" | "remove" | "downsize" | "skipped" | "failed";
     /** @enum {string} */
-    StatusFilter: "unreviewed" | "keep" | "failed" | "all";
+    StatusFilter: "unreviewed" | "keep" | "skipped" | "failed" | "all";
     /** @enum {string} */
     ThumbnailSize: "small" | "large";
     /** Tile */

@@ -240,9 +240,10 @@ class Decision(Base):
     __tablename__ = "decisions"
 
     message_id: Mapped[str] = mapped_column(primary_key=True)
-    status: Mapped[str] = mapped_column(index=True)  # "keep", "remove" or "downsize", or "failed" by a run
+    # "keep", "remove" or "downsize", or "skipped" or "failed" by a run
+    status: Mapped[str] = mapped_column(index=True)
     marked_at: Mapped[datetime]
-    reason: Mapped[str | None]  # why it failed: see marks.Reason
+    reason: Mapped[str | None]  # why it failed or was skipped: see marks.Reason
     settings: Mapped[str | None]  # JSON: for "downsize", its options.DownsizeSettings
     # For "remove": chosen from Repeated files, so only while an earlier email has the same files.
     repeated: Mapped[bool] = mapped_column(default=False, server_default=false())
@@ -262,7 +263,8 @@ class Run(Base):
     # When the person confirmed it: later than a decision, or the run doesn't act on that. One that carries
     # on from another run has that run's time.
     confirmed_at: Mapped[datetime | None]
-    # When the rest carry on in a new run, if the day's allowance ran out. None once that's settled.
+    # When the rest carry on in a new run, if the day's allowance ran out, or when the app found that closing
+    # had cut the run short. None once that's settled.
     carry_on_at: Mapped[datetime | None]
 
 
@@ -275,7 +277,7 @@ class Cleaned(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"), index=True)
     state: Mapped[str] = mapped_column(index=True)  # see cleanings.State
-    reason: Mapped[str | None]  # why it failed, or "check" if the copy kept was never found to match
+    reason: Mapped[str | None]  # why it wasn't cleaned, or "check" if the copy kept was never found to match
     mark: Mapped[str]  # in the copy's header, so the app recognises its own copy
     message_id: Mapped[str] = mapped_column(index=True)  # the original
     copy_id: Mapped[str | None]

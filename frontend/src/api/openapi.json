@@ -1647,7 +1647,7 @@
         "type": "object",
         "required": ["at", "emails", "ask"],
         "title": "CarryOn",
-        "description": "The emails that a new run cleans when the app may download or upload more."
+        "description": "The emails that a new run cleans when the app may download or upload more, or the person agrees."
       },
       "Choice": {
         "type": "string",
@@ -2484,6 +2484,10 @@
             "type": "integer",
             "title": "Failed"
           },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped"
+          },
           "kept": {
             "type": "integer",
             "title": "Kept"
@@ -2552,6 +2556,7 @@
           "seconds",
           "cleaned",
           "failed",
+          "skipped",
           "kept",
           "in_trash",
           "can_undo",
@@ -3061,6 +3066,11 @@
             "type": "integer",
             "title": "Total"
           },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "default": 0
+          },
           "phase": {
             "$ref": "#/components/schemas/RunPhase",
             "default": "working"
@@ -3222,6 +3232,7 @@
           "taken_out",
           "cleaned",
           "failed",
+          "skipped",
           "kept",
           "freed",
           "undone",
@@ -3230,11 +3241,18 @@
       },
       "Status": {
         "type": "string",
-        "enum": ["unreviewed", "keep", "remove", "downsize", "failed"]
+        "enum": [
+          "unreviewed",
+          "keep",
+          "remove",
+          "downsize",
+          "skipped",
+          "failed"
+        ]
       },
       "StatusFilter": {
         "type": "string",
-        "enum": ["unreviewed", "keep", "failed", "all"]
+        "enum": ["unreviewed", "keep", "skipped", "failed", "all"]
       },
       "ThumbnailSize": {
         "type": "string",
