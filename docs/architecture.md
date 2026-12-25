@@ -116,6 +116,12 @@ We found these with a test account:
 - **The interface calculates the height of every row before it loads any thumbnails or text,** so the list doesn't jump as they arrive. The heights are calculated in `display.ts`, and `rows.css` must match them.
 - **The interface keeps the IDs of all the emails in the list, in order, and asks the server for rows by ID, not by position.** The list normally shows only emails that aren't marked yet. When the user marks one, the server no longer counts it in that list, and every email after it moves up one position. If the interface asked for rows 101 to 200 at that point, it would miss the email that had just moved from 101 to 100.
 
+## Installing and building
+
+- **Users run the app from its source code, and their own computer builds the interface.** The app asks for full access to a person's email, so they, or someone they trust, should be able to read the code that they run. A package on PyPI would be easier to install, and wouldn't need git or fnm. But users would have to trust that it was built from this code, and that nobody had taken over the account that publishes it. For the same reason, the built interface isn't in the repo: it would be one large compressed file that nobody could readily review.
+- **The start command installs only the npm packages that the build needs.** Any package that is installed could read the Gmail sign-in on the same computer, so fewer is safer. In `frontend/package.json`, the packages that the build needs are in `dependencies`, even those that aren't part of the finished interface, such as Vite. Tools for tests and checks are in `devDependencies`, and users don't get them. That is why the start command doesn't check the TypeScript types, and why the settings for tests are in their own file, `vitest.config.ts`. If a developer has already installed the test tools, the start command keeps them.
+- **The start command doesn't let npm packages run code while they are installed** (`--ignore-scripts`). Harmful packages often use install scripts, and the build doesn't need any. The packages that do the build still run code, so `package-lock.json` fixes the version and checksum of every package.
+
 ## Security
 
 Any website that the user visits could try to send requests to the local server, and any email could contain a harmful file.

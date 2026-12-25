@@ -206,8 +206,13 @@ def build_interface() -> None:
     version = (FRONTEND / ".node-version").read_text().strip()
     _run([fnm, "install", version])
     npm = "npm.cmd" if sys.platform == "win32" else "npm"
-    _run([fnm, "exec", f"--using={version}", "--", npm, "ci", "--no-audit", "--no-fund"])
-    _run([fnm, "exec", f"--using={version}", "--", npm, "run", "build"])
+    # The packages run on the computer that holds the Gmail sign-in. So users get only those that the build
+    # needs, and none may run code while it is installed. A developer who has the test tools keeps them.
+    install = ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+    if not (FRONTEND / "node_modules" / "vitest").exists():
+        install.append("--omit=dev")
+    _run([fnm, "exec", f"--using={version}", "--", npm, *install])
+    _run([fnm, "exec", f"--using={version}", "--", npm, "run", "bundle"])
     BUILD_HASH.write_text(wanted)
 
 
