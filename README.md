@@ -6,9 +6,11 @@ Free up Google storage by removing or shrinking old email attachments, while kee
 
 **Not a developer?** Start with the [user guide](docs/user-guide.md). It explains in plain words what the app does to your email and how to use it.
 
-An AI assistant that can run commands on your computer, such as Claude Code or Codex, can install the app for you. Give it this message:
+An AI assistant, such as Claude or ChatGPT, can guide you through installing the app. Paste this message into a new chat:
 
-> Install Gmail Attachment Cleaner on this computer, following the README at https://github.com/rkhamilton/gmail-attachment-cleaner. Put it in my home folder, not in a temporary folder. Tell me what else needs to be installed before you install it. When everything is installed, walk me through opening a separate terminal window and starting the app there myself, so that it keeps running outside this chat. Then walk me through the Google setup and sign-in. Once installed, I will use the app and choose which emails to clean. Don't access my Google key file or the app's data folder.
+> Walk me through installing Gmail Attachment Cleaner on my computer, following the README at https://github.com/rkhamilton/gmail-attachment-cleaner. If you can't open that page, tell me instead of guessing. I'm not a developer, so start by asking whether I have a Mac or Windows. Then give me one step at a time, and wait for me to say that it worked. Include how to open a terminal, the Google setup, and how to open the app again later. Never ask me for the contents of the key file I download from Google, and don't open that file or the app's data folder.
+
+If the assistant can't open the page, copy the text of this page and paste it into the chat. Don't give the assistant your Google key file, or screenshots that show your email.
 
 ## What it does
 
@@ -44,6 +46,12 @@ Google counts Trash as storage, so the space is freed when Gmail deletes the ori
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), which installs Python and the backend's packages
 - [fnm](https://github.com/Schniz/fnm#installation), which installs Node.js to build the interface
 
+On a Mac, you can install all three with [Homebrew](https://brew.sh). If you don't have Homebrew, install it first with the command on its website. When it finishes, run any commands that it lists under "Next steps", so that the terminal can find it. Homebrew's installer also installs git. Then run this in Terminal:
+
+```sh
+brew install uv fnm
+```
+
 On Windows, you can install all three in PowerShell:
 
 ```powershell
@@ -71,6 +79,9 @@ The app runs until you press Ctrl+C or close the terminal. To open it again, run
 
 ### If you are an AI assistant installing the app
 
+These rules are for an assistant that can run commands on the user's computer.
+
+- Before you install anything, tell the user what needs to be installed.
 - Install the app in the user's home folder, not in a temporary or scratch folder that belongs to your session.
 - Once everything is installed, walk the user through opening a separate terminal window and starting the app there. Don't start it from your own shell, because it may stop when your session ends. On Windows, the Claude desktop app also redirects new folders that its assistant's shell creates in `%LOCALAPPDATA%` to a private place. The app's sign-in and history would be stored there, and would seem to be missing when the user opens the app normally.
 - Don't open the user's Google key file or the app's data folder.

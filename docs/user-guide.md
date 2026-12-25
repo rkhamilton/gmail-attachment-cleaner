@@ -32,7 +32,7 @@ You choose which emails to clean, and how to clean them. Emails that you want to
 - **The app limits how much it downloads,** so that Google doesn't slow down or lock your account. A big job may take several days. It continues while the app is open. You can leave the app running in the background as long as needed for it to complete.
 - **Your sign-in is stored on your computer.** Anyone who can open your files on your computer could use it to read your email. This is a similar risk to how anyone who sits at your computer could open a web browser you are logged into and see your email on the Gmail site. Don't install the app on a computer account that you share.
 
-**If you use an AI assistant, can it see your email?** The app doesn't send anything to it. But an assistant that can open files on your computer is able to open the app's private files, and one that can see your screen or browser could see what the app shows. The example message in the README asks it not to open the private files. Once the app is installed, you don't need the assistant to use it.
+**If you use an AI assistant, can it see your email?** The app doesn't send anything to it. An assistant in an ordinary chat sees only what you give it, so don't paste in your Google key file, or screenshots that show your email. But an assistant that can open files on your computer is able to open the app's private files, and one that can see your screen or browser could see what the app shows. You should know that your AI assistant with system access has always been able to view all sensitive files in your account. The example message in the README asks it not to open the private files. Once the app is installed, you don't need the assistant to use it.
 
 ## The app has two parts
 
@@ -46,7 +46,7 @@ The terminal window has to stay open while the app works. If you close only the 
 - A Mac or Windows computer
 - A personal Gmail account
 
-The app and the Google setup are free. To install the app, follow the [README](../README.md#install), or give an AI assistant [the message at the top of it](../README.md#gmail-attachment-cleaner).
+The app and the Google setup are free. To install the app, follow the [README](../README.md#install), or have an AI assistant, such as Claude or ChatGPT, guide you through it one step at a time. The README has [a message to paste into the chat](../README.md#gmail-attachment-cleaner).
 
 ## Connecting your Gmail account
 
