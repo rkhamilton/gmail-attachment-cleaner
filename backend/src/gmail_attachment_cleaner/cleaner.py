@@ -48,6 +48,7 @@ TRASH_ORIGINAL = 65  # looking at both, changing the copy, and trashing the orig
 TRASH_COPY = 80  # looking at both, trashing the copy, and looking at the original again
 UNDO = 140  # the same, with two searches, two changes to the original, and a look at it after each
 TRASH_AGAIN = 40  # looking at the copy, and trashing the original
+LOOK = 20  # looking at one more email, which has the same files
 LATELY = 10  # seconds for which what Gmail said about an email is taken as still true
 ABOUT_A_COPY = 5000  # bytes, at most, sent with a copy to say where it goes
 NOT_YET = timedelta(hours=1)  # Gmail may not show yet that an original trashed this recently is in Trash
@@ -105,7 +106,7 @@ class Cleaner:
                 return
             if self._is_set_aside(info.thread_id):
                 raise Failure("snoozed")
-            if not self.repeats.still_kept(work.id):
+            if self.repeats.keepers(work.id) is None:
                 raise Failure("last_copy")
             built = self._prepare(row, job, info, upcoming)
             # Pictures may come out bigger than expected. What was downloaded is kept for the next day.
@@ -342,7 +343,8 @@ class Cleaner:
         if self._is_set_aside(row.thread_id):  # while the app was closed, or just now
             self.cleanings.advance(row, "rejected", reason="snoozed")
             return
-        if not self.repeats.still_kept(row.message_id):  # the same
+        keepers = self.repeats.keepers(row.message_id)  # the same
+        if keepers is None:
             self.cleanings.advance(row, "rejected", reason="last_copy")
             return
         saved = json.loads(row.saved or "[]")
@@ -353,7 +355,9 @@ class Cleaner:
                 self.cleanings.advance(row, "rejected", reason=DISK)
                 return
             self.cleanings.advance(row, "checked", saved=row.saved)
-        self._wait_first(TRASH_ORIGINAL)
+        self._wait_first(TRASH_ORIGINAL + LOOK * len(keepers))
+        if not all(map(self.repeats.is_there, keepers)):
+            raise Moved()  # so this step is taken again, and finds out whether another email has the files
         if not _is_kept(self._look(row.copy_id)):
             self.cleanings.advance(row, "rejected", reason="deleted")
             return

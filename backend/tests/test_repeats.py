@@ -1,14 +1,17 @@
 """An email chosen from Repeated files keeps its files unless an earlier email surely has the same ones."""
 
+import logging
 import random
 from base64 import encodebytes
+from collections import Counter
 from datetime import UTC, datetime
 
 import pytest
 
+from gmail_attachment_cleaner import cleaner
 from gmail_attachment_cleaner.repeats import PIECE
 
-from .fakes import message
+from .fakes import FakeMailbox, message
 
 FIRST, REPLY, LAST = "10", "20", "30"
 SMALL = random.Random(1).randbytes(2_000)
@@ -125,8 +128,6 @@ def test_the_files_stay_if_the_earlier_email_no_longer_keeps_them(conversation, 
 def test_the_files_stay_if_the_earlier_email_is_deleted_while_this_one_is_cleaned(
     conversation, monkeypatch, step
 ):
-    from gmail_attachment_cleaner import cleaner
-
     monkeypatch.setattr(cleaner, "LATELY", 0)
     app = conversation(stored(SMALL), stored(SMALL))
     app.may_go.add(FIRST)
@@ -141,6 +142,40 @@ def test_the_files_stay_if_the_earlier_email_is_deleted_while_this_one_is_cleane
     app.mail.on_request = delete
     assert clean_repeated(app, REPLY).failed == 1
     assert left_alone(app, REPLY)
+
+
+def delete_during_the_wait(app, monkeypatch, happens):
+    """The person deletes the first email while the app waits for Google's limit to move the original."""
+    wait_for_room = app.gmail.wait_for_room
+
+    def waited(units):
+        if units < cleaner.TRASH_ORIGINAL or not app.copies(app.replaced):
+            return wait_for_room(units)
+        if FIRST in app.mail.outside_trash():
+            happens(app)
+        return True
+
+    app.may_go.add(FIRST)
+    monkeypatch.setattr(app.gmail, "wait_for_room", waited)
+
+
+@pytest.mark.parametrize("happens", [trashed, gone])
+def test_the_files_stay_if_the_earlier_email_is_deleted_during_a_wait(conversation, monkeypatch, happens):
+    app = conversation(stored(SMALL), stored(SMALL))
+    app.replaced = REPLY
+    delete_during_the_wait(app, monkeypatch, happens)
+    assert clean_repeated(app, REPLY).failed == 1
+    assert left_alone(app, REPLY)
+    assert FIRST not in app.mail.outside_trash()
+
+
+def test_another_earlier_email_will_do_if_one_is_deleted_during_a_wait(conversation, monkeypatch):
+    app = conversation(stored(SMALL), stored(SMALL), stored(SMALL))
+    app.replaced = LAST
+    delete_during_the_wait(app, monkeypatch, trashed)
+    assert clean_repeated(app, LAST).done == 1
+    assert FIRST not in app.mail.outside_trash()
+    assert REPLY in app.mail.outside_trash()
 
 
 def test_any_earlier_email_that_has_the_file_will_do(conversation):
@@ -162,6 +197,90 @@ def test_a_file_that_gmail_did_not_send_whole_proves_nothing(conversation):
     app.mail.cut_short = {"2"}
     assert clean_repeated(app, REPLY).failed == 1
     assert left_alone(app, REPLY)
+
+
+def test_a_file_that_gmail_did_not_send_whole_is_read_again_the_next_time(conversation):
+    app = conversation(stored(SMALL), stored(SMALL))
+    app.mail.cut_short = {"2"}
+    assert clean_repeated(app, REPLY).failed == 1
+    app.mail.cut_short = set()
+    assert clean_repeated(app, REPLY).done == 1
+
+
+@pytest.fixture
+def lookalikes(start_app):
+    """Starts the app with a conversation of emails whose pictures share a few names and one size, as when
+    each reply repeats the signatures before it. Only the last two emails have the same pictures."""
+    names = [f"image{group}.png" for group, n in enumerate((15, 7, 1, 1, 1, 1, 1)) for _ in range(n)]
+    rng = random.Random(3)
+
+    def start(others: int):
+        def pictures():
+            return {str(part): stored(rng.randbytes(12_000)) for part in range(2, len(names) + 2)}
+
+        same = pictures()
+        contents = {uid: pictures() for uid in range(1, others + 1)} | {others + 1: same, others + 2: same}
+        files = [(name, "image/png", 12_000) for name in names]
+        messages = [
+            message(uid, thread=1, date=datetime(2020, 1, uid, tzinfo=UTC), files=files) for uid in contents
+        ]
+        return start_app(messages, contents), messages[-1].id
+
+    return start
+
+
+def times_read(app) -> Counter:
+    """How often each piece of a file was downloaded."""
+    return Counter(
+        (uid, section)
+        for uids, sections in app.mail.part_requests
+        for uid in uids
+        for section in sections
+        if section.part.isdigit() and section.part != "1"
+    )
+
+
+@pytest.mark.parametrize("others", [0, 3])
+def test_no_file_is_read_twice_however_many_look_alike(lookalikes, monkeypatch, caplog, others):
+    outlines, asked = FakeMailbox.outlines, []
+    monkeypatch.setattr(
+        FakeMailbox, "outlines", lambda self, uids: (asked.append(uids), outlines(self, uids))[1]
+    )
+    caplog.set_level(logging.INFO)
+    app, last = lookalikes(others)
+    assert clean_repeated(app, last).done == 1
+    assert set(times_read(app).values()) == {1}
+    assert len(asked) <= 3  # one of them to build the copy
+    said = [r for r in caplog.records if r.name.endswith("repeats")]
+    assert len(said) == 1
+
+
+def test_files_already_read_are_not_read_again_after_a_lost_connection(lookalikes, monkeypatch):
+    app, last = lookalikes(0)
+    parts, asked = FakeMailbox.parts, []
+
+    def lost(self, uids, sections):
+        asked.append(uids)
+        if len(asked) in (20, 21):  # twice, because the reader tries once more by itself
+            raise OSError("The connection was lost")
+        return parts(self, uids, sections)
+
+    monkeypatch.setattr(FakeMailbox, "parts", lost)
+    assert clean_repeated(app, last).done == 1
+    assert set(times_read(app).values()) == {1}
+
+
+def test_gmail_is_not_asked_again_for_every_file_about_an_earlier_email_that_is_gone(start_app):
+    files = [("logo.png", "image/png", 2_000)] * 10
+    contents = {uid: {str(part): stored(SMALL) for part in range(2, 12)} for uid in (1, 2, 3)}
+    day = datetime(2020, 1, 1, tzinfo=UTC)
+    app = start_app(
+        [message(uid, thread=1, date=day.replace(day=uid), files=files) for uid in contents], contents
+    )
+    gone(app)
+    assert clean_repeated(app, LAST).done == 1
+    looks = [r for r in app.mail.sent if r.url.endswith(f"/messages/{FIRST}")]
+    assert len(looks) <= 2  # once for each time that the files are checked
 
 
 def test_the_person_can_still_remove_the_files_by_choosing_the_email_itself(conversation):
