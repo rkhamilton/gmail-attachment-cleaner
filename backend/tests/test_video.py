@@ -675,3 +675,12 @@ def test_a_video_that_takes_too_long_is_left_alone(smaller, monkeypatch):
     monkeypatch.setattr(video, "MOST_SECONDS", 0)
     monkeypatch.setattr(ffmpeg, "LOOK_EVERY", 0.001)
     assert left_alone(smaller, videos.video("1280x960")) == "slow"
+
+
+def test_time_that_the_computer_sleeps_does_not_count_as_too_long(smaller, monkeypatch):
+    """On Windows, this clock goes on while the computer sleeps."""
+    real, slept = time.monotonic, []
+    monkeypatch.setattr(time, "monotonic", lambda: real() + sum(slept))
+    monkeypatch.setattr(ffmpeg, "LOOK_EVERY", 0.001)
+    assert smaller(videos.video("1280x960"), check=lambda: slept.append(8 * 3600))
+    assert slept

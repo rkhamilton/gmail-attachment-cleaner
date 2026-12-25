@@ -5,7 +5,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
@@ -48,7 +47,9 @@ def run(
         *("-threads", THREADS, "-protocol_whitelist", "file", *reading, "-i", str(file)),
         *arguments,
     ]
-    end = time.monotonic() + seconds
+    # Counted in looks, not read from a clock: on Windows, the clock goes on while the computer sleeps, and a
+    # good file would seem to take too long.
+    waited = 0.0
     with tempfile.TemporaryFile() as said:
         # On Windows, these keep it at a low priority and without a window of its own.
         flags = [getattr(subprocess, name, 0) for name in ("BELOW_NORMAL_PRIORITY_CLASS", "CREATE_NO_WINDOW")]
@@ -73,7 +74,8 @@ def run(
                     break
                 except subprocess.TimeoutExpired:
                     check()
-                    if time.monotonic() > end:
+                    waited += LOOK_EVERY
+                    if waited > seconds:
                         raise TooSlow() from None
         finally:
             if process.poll() is None:
