@@ -155,6 +155,16 @@ In the app, open **Help** and click **Save problem report**, then attach the fil
 
 Report security problems [privately](SECURITY.md).
 
+### If you are an AI assistant helping with a problem
+
+If the problem seems to be a fault in the app or a mistake in these instructions, suggest that the user report it, even if you found a way around it. This helps the project fix it for everyone.
+
+- Check the [existing issues](https://github.com/rkhamilton/gmail-attachment-cleaner/issues) first, if you can.
+- Offer to draft the issue: what the user did, what happened, the exact error, their operating system, and any fix that worked.
+- Leave out email addresses, names, folder paths that contain the user's name, and anything from their mailbox or Google key file. Don't open the app's data folder to collect details.
+- Let the user read the draft and post it themselves, because issues are public.
+- Never put a security problem in a public issue. Follow [SECURITY.md](SECURITY.md) instead.
+
 ## Development
 
 The backend is Python (FastAPI, SQLite) and the interface is React and TypeScript. [CONTRIBUTING.md](CONTRIBUTING.md) covers bug reports, forks, setup, and tests. [Architecture](docs/architecture.md) explains how the app is built, and why.
