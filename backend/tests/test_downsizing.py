@@ -361,14 +361,6 @@ def test_a_run_shows_the_days_left_only_while_the_rest_do_not_fit_in_today(app, 
     assert (0, 2) in shown  # today's room is used up, though these two would fit in a day of their own
 
 
-def test_the_time_left_includes_waiting_for_each_hours_downloads(app, monkeypatch):
-    monkeypatch.setattr("gmail_attachment_cleaner.plan.DOWNLOADS_PER_HOUR", 5_000_000)
-    shown = []
-    app.runner.on_change = lambda: (p := app.runner.progress) and shown.append(p.seconds_left)
-    app.downsize(A, B)
-    assert shown[0] > 1800  # almost 10 MB, at 5 an hour. The work itself takes seconds
-
-
 def test_only_what_was_confirmed_carries_on(one_a_day, monkeypatch):
     app = one_a_day
     app.marks.mark([C], "remove")

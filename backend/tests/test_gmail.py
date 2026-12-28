@@ -146,16 +146,6 @@ def test_downloads_stop_at_the_days_limit(google, monkeypatch):
     google.open().raw("a", EMAIL)
 
 
-def test_downloads_wait_at_the_hours_limit(google, monkeypatch):
-    monkeypatch.setattr(module, "DOWNLOADS_PER_HOUR", 5_000_000)
-    google.answers = [raw_email(TRAVELS)]
-    google.open().raw("a", EMAIL)
-    with pytest.raises(LimitReached) as limit:
-        google.open().raw("a", EMAIL)
-    assert limit.value.limit == "hour"
-    assert START + timedelta(hours=1) <= limit.value.until <= START + timedelta(hours=1, minutes=2)
-
-
 def downloaded(gmail: Gmail) -> float:
     return sum(size for _, size in gmail.usage.downloads)
 
@@ -195,7 +185,6 @@ def test_limits_chosen_later_apply_to_what_was_used_before(google):
         limits=lambda: Transfers(percent=chosen[0]).limits(),
     )
     gmail.usage.record(0, 0, 1_600_000_000, google.now)
-    google.now += 2 * 3600  # so that only the day's limit counts
     gmail.check_allowance(300_000_000, 0)
     chosen[0] = 60
     with pytest.raises(LimitReached) as limit:

@@ -54,10 +54,8 @@ UNITS: dict[Method, int] = {
 }
 UNITS_PER_MINUTE = 5000  # of the 6,000 Google allows each person
 MINUTE = 61  # seconds, with one to spare
-# The most in a day is the person's choice: see Transfers in options.py. Google publishes nothing by the hour.
-DOWNLOADS_PER_HOUR = 500_000_000
+# The most in a day is the person's choice: see Transfers in options.py.
 DAY = 24 * 3600
-HOUR = 3600
 SLOT = 60  # seconds: what is downloaded in the same minute is counted together
 SMALL_ANSWER = 2000  # bytes, about, for a request that downloads no contents
 SET_ASIDE = ("in:snoozed", "is:muted")
@@ -103,7 +101,7 @@ def send_to_google(request: Request) -> Response:
     )
 
 
-type Limit = Literal["google", "hour", "day"]  # Google pushed back, or the app's own allowance is used up
+type Limit = Literal["google", "day"]  # Google pushed back, or the app's own allowance is used up
 
 
 class LimitReached(Exception):
@@ -169,14 +167,6 @@ class Usage:
             _wait(downloads, download, limits.downloads, day, now) if download else 0.0,
             _wait(uploads, upload, limits.uploads, DAY, now) if upload else 0.0,
         )
-
-    def wait_for_hour(self, download: int, now: float) -> float:
-        hour = HOUR + SLOT
-        return _wait(_since(self.downloads, now, hour), download, DOWNLOADS_PER_HOUR, hour, now)
-
-    def last_hour(self, now: float) -> float:
-        """Bytes downloaded in it."""
-        return sum(size for _, size in _since(self.downloads, now, HOUR + SLOT))
 
     def record(self, units: int, uploaded: int, expected: int, now: float) -> None:
         """Count a request about to be sent, whose answer is expected to be this many bytes."""
@@ -455,8 +445,6 @@ class Gmail:
         """Raise LimitReached unless this many bytes can go each way now, within the app's own limits."""
         if wait := self.usage.wait_for_day(download, upload, self.limits(), self.clock()):
             raise LimitReached(self._now() + timedelta(seconds=wait), "day")
-        if wait := self.usage.wait_for_hour(download, self.clock()) if download else 0:
-            raise LimitReached(self._now() + timedelta(seconds=wait), "hour")
 
     def allowance_at(self, download: int, upload: int) -> datetime:
         """When enough of the day's allowance is free for this much, or nearly all of it for more."""
@@ -471,9 +459,6 @@ class Gmail:
         if download > limits.downloads or upload > limits.uploads:
             return False
         return not self.usage.wait_for_day(download, upload, limits, self.clock())
-
-    def downloaded_in_last_hour(self) -> float:
-        return self.usage.last_hour(self.clock())
 
     def _make_room(self, units: int, uploading: int, downloading: int) -> None:
         """Wait until the request fits in Google's limits, and count it."""

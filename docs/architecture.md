@@ -34,7 +34,7 @@ These words have a specific meaning here:
 
 ### Limits on IMAP
 
-Google publishes [limits for Workspace accounts](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits): 2,500 MB of downloads and 500 MB of uploads a day. We found no published limits for personal accounts. When an account goes over its limit, Gmail says so in its replies, with `[THROTTLED]`, `[OVERQUOTA]`, or the words "bandwidth limits", and slows the account down for an hour to a day, or longer if requests continue. The app treats all three the same way.
+Google publishes [limits for Workspace accounts](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits): 2,500 MB of downloads and 500 MB of uploads a day. We found no published limits for personal accounts. When an account goes over its limit, Gmail says so in its replies, with `[THROTTLED]`, `[OVERQUOTA]`, or the words "bandwidth limits", and slows the account down for an hour to a day. Some users report that it lasts longer if requests continue. The app treats all three the same way.
 
 The user's mail apps count toward the same limit, so an account can be throttled even when this app downloads very little. Our test account was throttled once, when this app and two mail apps were all downloading email from it. We don't know which one caused it.
 
@@ -50,9 +50,9 @@ Google also has a daily limit on how much an app can download and upload through
 
 - **The app adds up the quota cost of its requests before sending them,** and stays under 5,000 of the 6,000 units a minute.
 - **The user chooses how much of Google's daily limits cleaning may use, from 10% to 100%.** The default is 60%: 1,500 MB of downloads and 300 MB of uploads in any 24 hours. At 100%, the app stops at 99%, because small requests, such as moving an email to Trash, go on after the limit is reached. If Google slows the account down, the app says so and suggests a lower limit, but never changes the user's choice. The choice doesn't affect thumbnails, which are read over IMAP and share their limit with the user's mail apps.
-- **The app downloads at most 500 MB in an hour,** whatever the user chose. A clean that reaches the hourly limit waits, and then continues.
 - **A clean that reaches the 24-hour limit ends, and the app starts a new clean later for the emails that are left.** Only one clean or undo can run at a time, so a clean that waited all day would prevent the user from undoing anything. If the app was closed when the new clean was due, the app asks the user before starting it.
 - **The app chooses when to start the new clean by estimating how much the remaining emails will download.** It waits until the 24-hour limit has room for all of them, or for nearly a full day's downloads if there are more. If the estimate is too low, the new clean soon reaches the limit again. The app always waits at least 15 minutes between these cleans, so a bad estimate can't make it start one after another without a break.
+- **If Google says that the app is over a limit of the Gmail API, the app stops all API requests,** with the same pauses as for IMAP, or until the time that Google gives if that is later. The next pause is 1 hour again if a day has passed without trouble since the last one ended. For IMAP, it is 1 hour again once a scan has finished.
 
 ### What the app downloads to clean an email
 
@@ -88,6 +88,7 @@ Google also has a daily limit on how much an app can download and upload through
 - **The app checks that every download is as long as Gmail says it should be.** A text that was cut short can look like a complete one, so the app would otherwise build a copy without the end of it. If the size is wrong, the app leaves the email as it was, and the user can try again.
 - **The app never changes the character set of the user's text,** unless the text is plain English letters, which are the same in both. Old programs often named the wrong character set, so converting the text could garble it. If the note contains a character that the text's character set doesn't have, the app writes a similar one, or a question mark.
 - **When the app downloads a whole email, it keeps the download on disk until that email is done.** After an interruption, it doesn't have to download the email again. It doesn't keep the copy that it builds, because it can build an identical one from the download at any time. It does keep any videos that it made smaller, because making them again can take minutes.
+- **The app checks the free disk space before it needs it.** If the user chose to save the files, a clean doesn't start unless there is room for the files of all its emails. The app also checks before it makes each video smaller. If there is too little space then, or a file can't be saved because the disk is full, the clean stops, and the emails that are left stay in Ready to clean.
 
 ### Photos and videos
 

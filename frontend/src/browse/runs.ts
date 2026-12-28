@@ -59,12 +59,9 @@ export function progressText(run: RunProgress, suggest = false): string {
     said.push(
       `Google asked the app to slow down. To protect your account, the app will resume automatically ${when(run.retry_at)}.${suggest ? " Consider choosing a lower daily transfer limit on Ready to clean." : ""}`,
     );
-  else if (
-    (run.phase === "daily_limit" || run.phase === "hour_limit") &&
-    run.retry_at
-  )
+  else if (run.phase === "daily_limit" && run.retry_at)
     said.push(
-      `The app has reached its ${run.phase === "daily_limit" ? "daily" : "hourly"} transfer limit, which protects your account. It will resume automatically ${when(run.retry_at)}.`,
+      `The app has reached its daily transfer limit, which protects your account. It will resume automatically ${when(run.retry_at)}.`,
     );
   else if (run.phase === "offline")
     said.push("Can't connect to Gmail. Retrying automatically.");

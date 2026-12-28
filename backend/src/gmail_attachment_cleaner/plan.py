@@ -9,7 +9,7 @@ from sqlalchemy import ColumnElement, Engine, and_, case, func, select
 from sqlalchemy.orm import Session
 
 from .database import Attachment, Decision, Message, among
-from .gmail import DOWNLOADS_PER_HOUR, HOUR, as_sent
+from .gmail import as_sent
 from .options import SMALLER_BY, DownsizeSettings, Limits, Options
 
 SECONDS_EACH = 1.8  # an email takes at least 1.5 at the pace Google allows
@@ -141,13 +141,9 @@ def _work(
     return Work(message_id, action, size, download, upload, round(frees), whole, settings, videos)
 
 
-def seconds(work: list[Work], working: float | None = None, last_hour: float = 0) -> int:
-    """About how long it takes, if it's done within a day: the work itself, or the waiting for each hour's
-    downloads if that is longer. `working` is the seconds of work, if known better than from the sizes, and
-    `last_hour` the bytes downloaded in it."""
-    over = max(0, last_hour + sum(w.download for w in work) - DOWNLOADS_PER_HOUR) if work else 0
-    working = sum(w.seconds for w in work) if working is None else working
-    return round(max(over / DOWNLOADS_PER_HOUR * HOUR, working))
+def seconds(work: list[Work]) -> int:
+    """About how long it takes, if it's done within a day."""
+    return round(sum(w.seconds for w in work))
 
 
 def days(work: list[Work], limits: Limits) -> int:

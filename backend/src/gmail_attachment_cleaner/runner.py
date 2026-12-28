@@ -42,7 +42,7 @@ log = logging.getLogger(__name__)
 MOST_IN_A_ROW = 3  # emails that fail for one of the FAULTS, before a run stops
 
 type RunKind = Literal["clean", "undo"]
-type RunPhase = Literal["working", "paused", "hour_limit", "daily_limit", "offline", "intercepted"]
+type RunPhase = Literal["working", "paused", "daily_limit", "offline", "intercepted"]
 type End = Literal[
     "finished",
     "stopped",
@@ -218,7 +218,7 @@ class Runner:
                 self.marks.end_run()
                 raise
             self._begin("clean", len(work))
-            self.progress = replace(self.progress, **self._time_left(work))
+            self.progress = replace(self.progress, **self._time_left(work, plan.seconds(work)))
         self._add_job(lambda: self._clean_all(run_id, options, work))
         self.on_change()
 
@@ -386,14 +386,13 @@ class Runner:
 
     # A run, or an undo
 
-    def _time_left(self, rest: list[Work], working: float | None = None) -> dict[str, int | None]:
-        """How long the rest of a run takes, for RunProgress. `working` is as in plan.seconds."""
+    def _time_left(self, rest: list[Work], seconds: float) -> dict[str, int | None]:
+        """How long the rest of a run takes, for RunProgress. `seconds` is without waiting for another day."""
         download, upload = sum(w.download for w in rest), sum(w.upload for w in rest)
         days = None
         if not self.gmail.fits_today(download, upload):
             days = max(2, plan.days(rest, self.gmail.limits()))
-        seconds = plan.seconds(rest, working, self.gmail.downloaded_in_last_hour())
-        return {"seconds_left": seconds, "days_left": days}
+        return {"seconds_left": round(seconds), "days_left": days}
 
     def _begin(self, kind: RunKind, total: int) -> None:
         self._stop.clear()
@@ -621,8 +620,7 @@ class Runner:
             except LimitReached as limit:
                 if limit.limit == "day" and self.cleanings.unfinished() is None:
                     raise _DayOver(limit.until) from None
-                phase = {"google": "paused", "hour": "hour_limit", "day": "daily_limit"}[limit.limit]
-                self._wait_until(limit.until, phase)
+                self._wait_until(limit.until, "daily_limit" if limit.limit == "day" else "paused")
                 tries = 0
             except Paused, Throttled:
                 self._wait_until(self.reader.paused_until or datetime.now(UTC), "paused")

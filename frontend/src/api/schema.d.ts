@@ -1381,13 +1381,7 @@ export interface components {
     /** @enum {string} */
     RunKind: "clean" | "undo";
     /** @enum {string} */
-    RunPhase:
-      | "working"
-      | "paused"
-      | "hour_limit"
-      | "daily_limit"
-      | "offline"
-      | "intercepted";
+    RunPhase: "working" | "paused" | "daily_limit" | "offline" | "intercepted";
     /** RunProgress */
     RunProgress: {
       kind: components["schemas"]["RunKind"];

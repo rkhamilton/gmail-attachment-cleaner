@@ -3128,14 +3128,7 @@
       },
       "RunPhase": {
         "type": "string",
-        "enum": [
-          "working",
-          "paused",
-          "hour_limit",
-          "daily_limit",
-          "offline",
-          "intercepted"
-        ]
+        "enum": ["working", "paused", "daily_limit", "offline", "intercepted"]
       },
       "RunProgress": {
         "properties": {
