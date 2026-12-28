@@ -148,6 +148,13 @@ class Records:
         except SQLAlchemyError as error:
             log.warning("Couldn't record that Google pushed back: %r", error)
 
+    def last_pushed_back(self, way: Way, since: datetime) -> datetime | None:
+        """When Google last asked the app to slow down, if it did after this."""
+        with Session(self.engine) as session:
+            return session.scalar(
+                select(func.max(PushBack.at)).where(PushBack.way == way, PushBack.at > since)
+            )
+
     @staticmethod
     def _used(session: Session, since: datetime) -> dict[str, list[int]]:
         rows = session.execute(

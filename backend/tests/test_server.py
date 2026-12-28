@@ -248,6 +248,20 @@ def test_choices_are_remembered_and_files_saved_where_they_say(signed_in, tmp_pa
     assert (refused.status_code, refused.json()["detail"]) == (507, "folder_gone")
 
 
+def test_the_daily_limit_can_be_chosen_up_to_all_that_google_publishes(signed_in):
+    def choose(percent):
+        body = {"percent": percent}
+        return signed_in.put("/api/limits", json=body, headers={"origin": ORIGIN}).status_code
+
+    def limits():
+        return signed_in.get("/api/state").json()["limits"]
+
+    assert limits() == {"percent": 60, "downloads": 1_500_000_000, "uploads": 300_000_000}
+    assert choose(95) == 204
+    assert [choose(101), choose(9)] == [422, 422]
+    assert limits() == {"percent": 95, "downloads": 2_375_000_000, "uploads": 475_000_000}
+
+
 def test_the_queue_is_run_shown_in_history_and_undone(signed_in):
     def post(path, **body):
         return signed_in.post(path, json=body, headers={"origin": ORIGIN})

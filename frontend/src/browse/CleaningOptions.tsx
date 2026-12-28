@@ -8,9 +8,11 @@ import {
   saveFirst,
 } from "../api/client";
 import { size } from "../format";
+import { DailyLimit } from "./DailyLimit";
 import { diskProblem } from "./runs";
 
-/** On Ready to clean: whether files are saved to the computer first, and what that takes. */
+/** On Ready to clean: whether files are saved to the computer first, what that takes, and how much of it may
+ * be done in a day. */
 export function CleaningOptions({
   state,
   queue,
@@ -38,6 +40,7 @@ export function CleaningOptions({
         folder={state.save_folder ?? ""}
         attempt={attempt}
       />
+      {downloads && <DailyLimit state={state} />}
       {downloads && (
         <p className="small">
           {size(queue.download)} to download.

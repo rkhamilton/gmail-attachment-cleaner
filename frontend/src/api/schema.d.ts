@@ -383,6 +383,26 @@ export interface paths {
     patch: operations["choose_options_api_options_patch"];
     trace?: never;
   };
+  "/api/limits": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Choose Limits
+     * @description How much of Google's daily limits cleaning may use, from now on.
+     */
+    put: operations["choose_limits_api_limits_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/options/folder": {
     parameters: {
       query?: never;
@@ -688,6 +708,9 @@ export interface components {
       /** Save Folder */
       save_folder?: string | null;
       last_downsize?: components["schemas"]["DownsizeSettings"] | null;
+      limits?: components["schemas"]["Limits"] | null;
+      /** Slowed At */
+      slowed_at?: string | null;
     };
     /** Body_add_key_api_key_post */
     Body_add_key_api_key_post: {
@@ -937,6 +960,17 @@ export interface components {
       /** Signed In */
       signed_in: boolean;
     };
+    /**
+     * Limits
+     * @description The most that cleaning downloads and uploads through the Gmail API in 24 hours, in bytes.
+     */
+    Limits: {
+      percent: components["schemas"]["Percent"];
+      /** Downloads */
+      downloads: number;
+      /** Uploads */
+      uploads: number;
+    };
     /** ListRequest */
     ListRequest: {
       /**
@@ -1001,6 +1035,10 @@ export interface components {
       /** Name */
       name: string;
       filters: components["schemas"]["Filters"];
+    };
+    /** NewLimits */
+    NewLimits: {
+      percent: components["schemas"]["Percent"];
     };
     /** NewMark */
     NewMark: {
@@ -1118,6 +1156,7 @@ export interface components {
       /** Saved In */
       saved_in: string | null;
     };
+    Percent: number;
     /**
      * Period
      * @description A stretch of the timeline: from the start of `start` to the end of `end`, each "2019" or "2019-03".
@@ -1377,6 +1416,8 @@ export interface components {
       making_video: boolean;
       /** Seconds Left */
       seconds_left?: number | null;
+      /** Days Left */
+      days_left?: number | null;
       /** Retry At */
       retry_at?: string | null;
     };
@@ -2289,6 +2330,37 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["NewOptions"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  choose_limits_api_limits_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NewLimits"];
       };
     };
     responses: {

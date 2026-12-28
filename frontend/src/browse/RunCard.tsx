@@ -26,6 +26,7 @@ const NARROW = 1180; // where the card starts small, to cover less
 /** In the corner of every page: a run's progress with Stop, then how it ended until that's dismissed. */
 export function RunCard({
   run,
+  suggest,
   next,
   ended,
   carryOn: rest,
@@ -35,6 +36,7 @@ export function RunCard({
   onShow,
 }: {
   run: RunProgress | null; // null too where the page itself shows it
+  suggest: boolean; // a lower daily limit, because Google slowed the app down
   next: number; // emails waiting for the next clean
   ended: RunEnded | null;
   carryOn: CarryOn | null; // what is left of a clean that did enough for a day, or was cut short
@@ -60,7 +62,7 @@ export function RunCard({
           <RunBar run={run} />
           {!small && (
             <>
-              <p>{progressText(run)}</p>
+              <p>{progressText(run, suggest)}</p>
               <p className="small">
                 You can close this tab, but keep the app running.
                 {run.kind === "clean" &&

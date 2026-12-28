@@ -51,6 +51,7 @@ import { Notice, type NoticeData } from "./Notice";
 import { Preview } from "./Preview";
 import { ReadySummary } from "./ReadyToClean";
 import { RunCard } from "./RunCard";
+import { slowed } from "./runs";
 import { type Page, Steps } from "./Steps";
 import { useShortcuts } from "./useShortcuts";
 
@@ -677,6 +678,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
       {/* Before the emails, so that Tab reaches them without going through every row. */}
       <RunCard
         run={page === "ready" && cleaning ? null : run}
+        suggest={!!run && slowed(run, state)}
         next={ready}
         ended={ended}
         carryOn={state.carry_on ?? null}
@@ -737,6 +739,7 @@ function Browsing({ state, saved }: { state: AppState; saved: Place }) {
           initial={
             downsizing.initial ?? state.last_downsize ?? DEFAULT_DOWNSIZE
           }
+          limits={state.limits}
           onDone={(downsize) => {
             const { ids, all, then } = downsizing;
             setDownsizing(null);

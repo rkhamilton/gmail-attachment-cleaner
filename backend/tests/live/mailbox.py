@@ -36,9 +36,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from gmail_attachment_cleaner.database import Message, open_database
-from gmail_attachment_cleaner.gmail import UPLOADS_PER_DAY
 from gmail_attachment_cleaner.google import Key, RealGoogle
 from gmail_attachment_cleaner.imap import ImapMailbox, Throttled, _Imap
+from gmail_attachment_cleaner.options import Transfers
 from gmail_attachment_cleaner.storage import Storage, default_data_dir, hold
 
 from ..pictures import exif_with_preview
@@ -572,7 +572,7 @@ def fill() -> None:
     maker = Maker(SEED, gmail.address)
     messages = plan(maker, gmail.address)
     size = upload_size(messages)
-    if size > UPLOADS_PER_DAY:
+    if size > Transfers().limits().uploads:
         stop(f"that would upload {size / 1e6:.0f} MB, more than the app allows itself in a day.")
     print(f"Adding {len(messages)} messages, about {size / 1e6:.0f} MB.")
     add(gmail, maker, messages, [])

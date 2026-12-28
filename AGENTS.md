@@ -14,7 +14,7 @@ Before designing or building a feature, read:
 - The app runs on localhost only. No data leaves the machine except calls to Google's APIs.
 - Never commit OAuth client files, tokens, or anything from a real mailbox (messages, attachments, the local index).
 - Never run code that changes a real Gmail account without the user's explicit approval.
-- **The app must never get a user's Google account throttled, limited, or blocked.** If it did, they could lose access to their own email. This is a critical failure, worse than any missing feature. Every design that talks to Google stays well within Google's documented limits, uses only documented features, and stops and tells the person when Google signals that it is slowing the account down.
+- **The app must never get a user's Google account blocked.** They could lose access to their own email. Avoid temporary slowdowns too: by default, stay well within Google's documented limits, and never exceed them. Use only documented features. If Google slows the account down, stop and tell the user.
 - Never probe Google's limits or try undocumented behavior by sending requests. Research first: read Google's current documentation (quotas, costs, limits) before writing any code that sends many requests, and use the documented numbers. Any test against a real Google endpoint stays well under those limits, sends no more requests than it needs, and is explained to the user and approved before it runs.
 - If Gmail throttles an account during development, stop and raise it with the user before going on.
 - The app must work on macOS and Windows.

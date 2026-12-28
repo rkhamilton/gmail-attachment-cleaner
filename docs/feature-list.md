@@ -124,7 +124,9 @@ Before running, show a confirmation with the number of messages, the space freed
 
 **Anything expected to take more than an hour gets a warning** with the estimate, before it starts: in the Downsize dialog, on Ready to clean, and when confirming a clean or an undo.
 
-Removing attachments without saving them never downloads them, so it is quick and light on Google's limits. Downsizing and saving do download them, up to 1.5 GB a day. A larger clean resumes automatically the next day while the app is open.
+Removing attachments without saving them never downloads them, so it is quick and light on Google's limits. Downsizing and saving do download them, up to a daily limit. A larger clean resumes automatically the next day while the app is open.
+
+**Daily transfer limit:** a slider and a number on Ready to clean, for how much of Google's published daily limits cleaning may use, from 10% to 100% (60% by default). It is remembered for each account, and warns above 80%.
 
 ### 10. Safety and history
 - **Damaged emails and files:** if the app can't be sure to read an email or a file correctly, it leaves the original as it was and says why. A photo or video like this stays unchanged when the others in its email are downsized. A file like this can't be opened or saved from its preview, and the app suggests opening it in Gmail.

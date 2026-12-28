@@ -34,9 +34,9 @@ class App:
         self.start()
 
     def start(self) -> None:
-        self.gmail = Gmail(self.mail.send, lambda: "token", self.folder)
-        self.reader = GmailReader(self.mail.open, PauseFile(self.folder / "pause.json"))
         self.marks = Marks(self.engine)
+        self.gmail = Gmail(self.mail.send, lambda: "token", self.folder, limits=self.marks.limits)
+        self.reader = GmailReader(self.mail.open, PauseFile(self.folder / "pause.json"))
         self.turns = Turns()
         self.scanner = Scanner(self.engine, self.reader, lambda: None, lambda: None, turns=self.turns)
         self.runner = Runner(

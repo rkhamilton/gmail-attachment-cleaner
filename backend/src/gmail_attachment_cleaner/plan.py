@@ -9,8 +9,8 @@ from sqlalchemy import ColumnElement, Engine, and_, case, func, select
 from sqlalchemy.orm import Session
 
 from .database import Attachment, Decision, Message, among
-from .gmail import DOWNLOADS_PER_DAY, DOWNLOADS_PER_HOUR, HOUR, UPLOADS_PER_DAY, as_sent
-from .options import SMALLER_BY, DownsizeSettings, Options
+from .gmail import DOWNLOADS_PER_HOUR, HOUR, as_sent
+from .options import SMALLER_BY, DownsizeSettings, Limits, Options
 
 SECONDS_EACH = 1.8  # an email takes at least 1.5 at the pace Google allows
 FAST = 5_000_000  # bytes a second: about what a home connection gets from Gmail
@@ -141,15 +141,16 @@ def _work(
     return Work(message_id, action, size, download, upload, round(frees), whole, settings, videos)
 
 
-def seconds(work: list[Work]) -> int:
-    """About how long it takes, if it's done within a day."""
-    over = max(0, sum(w.download for w in work) - DOWNLOADS_PER_HOUR)
-    return round(max(over / DOWNLOADS_PER_HOUR * HOUR, sum(w.seconds for w in work)))
+def seconds(work: list[Work], working: float | None = None, last_hour: float = 0) -> int:
+    """About how long it takes, if it's done within a day: the work itself, or the waiting for each hour's
+    downloads if that is longer. `working` is the seconds of work, if known better than from the sizes, and
+    `last_hour` the bytes downloaded in it."""
+    over = max(0, last_hour + sum(w.download for w in work) - DOWNLOADS_PER_HOUR) if work else 0
+    working = sum(w.seconds for w in work) if working is None else working
+    return round(max(over / DOWNLOADS_PER_HOUR * HOUR, working))
 
 
-def days(work: list[Work]) -> int:
+def days(work: list[Work], limits: Limits) -> int:
     """On how many days, at the most the app downloads and uploads in one."""
-    most = max(
-        sum(w.download for w in work) / DOWNLOADS_PER_DAY, sum(w.upload for w in work) / UPLOADS_PER_DAY
-    )
-    return max(1, math.ceil(most))
+    download, upload = sum(w.download for w in work), sum(w.upload for w in work)
+    return max(1, math.ceil(max(download / limits.downloads, upload / limits.uploads)))

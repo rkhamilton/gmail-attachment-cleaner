@@ -23,6 +23,7 @@ import requests
 
 from .email_parts import MARKER
 from .google import NetworkError, SignInExpired, authorization, network_error
+from .options import GOOGLES_DOWNLOADS, GOOGLES_UPLOADS, Limits, Transfers
 from .reader import PauseFile, next_pause
 from .records import Records
 from .storage import write_private
@@ -53,10 +54,7 @@ UNITS: dict[Method, int] = {
 }
 UNITS_PER_MINUTE = 5000  # of the 6,000 Google allows each person
 MINUTE = 61  # seconds, with one to spare
-# Google gives 500 MB a day for uploads and 2,500 MB for downloads over IMAP, and says the API's limits
-# equal them. It publishes nothing by the hour.
-UPLOADS_PER_DAY = 250_000_000
-DOWNLOADS_PER_DAY = 1_500_000_000
+# The most in a day is the person's choice: see Transfers in options.py. Google publishes nothing by the hour.
 DOWNLOADS_PER_HOUR = 500_000_000
 DAY = 24 * 3600
 HOUR = 3600
@@ -145,43 +143,46 @@ class Usage:
         try:
             saved = json.loads(path.read_text()) if path.exists() else {}
         except ValueError:
-            # Unknown, so assume the last minute is used up, and half of the day's uploads and downloads:
-            # with another whole day's worth, that still stays under what Google allows.
+            # Unknown, so assume that all Google allows in a minute and in a day is used up.
             log.warning("The record of what the app has used couldn't be read")
             saved = {
                 "units": [[now, UNITS_PER_MINUTE]],
-                "uploads": [[now, UPLOADS_PER_DAY // 2]],
-                "downloads": [[now, DOWNLOADS_PER_DAY // 2]],
+                "uploads": [[now, GOOGLES_UPLOADS]],
+                "downloads": [[now, GOOGLES_DOWNLOADS]],
             }
         self.units: list[list[float]] = saved.get("units", [])  # [when, units]
         self.uploads: list[list[float]] = saved.get("uploads", [])  # [when, bytes]
         self.downloads: list[list[float]] = saved.get("downloads", [])  # [start of the slot, bytes]
         self.total = 0  # units since the app started
 
-    def _recent(self, now: float) -> None:
-        self.units = _since(self.units, now, MINUTE)
-        self.uploads = _since(self.uploads, now, DAY)
-        self.downloads = _since(self.downloads, now, DAY + SLOT)
+    # Looking changes nothing here, because the interface's threads look while a run is recording.
 
     def wait_for_units(self, units: int, now: float) -> float:
         """Seconds until this many units fit in the minute before."""
-        self._recent(now)
-        return _wait(self.units, units, UNITS_PER_MINUTE, MINUTE, now)
+        return _wait(_since(self.units, now, MINUTE), units, UNITS_PER_MINUTE, MINUTE, now)
 
-    def wait_for_day(self, download: int, upload: int, now: float) -> float:
+    def wait_for_day(self, download: int, upload: int, limits: Limits, now: float) -> float:
         """Seconds until this many bytes fit in the 24 hours before."""
-        self._recent(now)
+        day = DAY + SLOT
+        downloads, uploads = _since(self.downloads, now, day), _since(self.uploads, now, DAY)
         return max(
-            _wait(self.downloads, download, DOWNLOADS_PER_DAY, DAY + SLOT, now) if download else 0.0,
-            _wait(self.uploads, upload, UPLOADS_PER_DAY, DAY, now) if upload else 0.0,
+            _wait(downloads, download, limits.downloads, day, now) if download else 0.0,
+            _wait(uploads, upload, limits.uploads, DAY, now) if upload else 0.0,
         )
 
     def wait_for_hour(self, download: int, now: float) -> float:
         hour = HOUR + SLOT
         return _wait(_since(self.downloads, now, hour), download, DOWNLOADS_PER_HOUR, hour, now)
 
+    def last_hour(self, now: float) -> float:
+        """Bytes downloaded in it."""
+        return sum(size for _, size in _since(self.downloads, now, HOUR + SLOT))
+
     def record(self, units: int, uploaded: int, expected: int, now: float) -> None:
         """Count a request about to be sent, whose answer is expected to be this many bytes."""
+        self.units = _since(self.units, now, MINUTE)
+        self.uploads = _since(self.uploads, now, DAY)
+        self.downloads = _since(self.downloads, now, DAY + SLOT)
         self.total += units
         self.units.append([now, units])
         if uploaded:
@@ -213,7 +214,8 @@ def _since(used: list[list[float]], now: float, period: float) -> list[list[floa
 
 
 def _wait(used: list[list[float]], more: float, limit: float, period: float, now: float) -> float:
-    over = sum(n for _, n in used) + more - limit
+    # An email larger than a low limit goes once nothing else counts, or it could never go.
+    over = sum(n for _, n in used) + min(more, limit) - limit
     for when, n in used:
         if over <= 0:
             break
@@ -234,7 +236,9 @@ class Gmail:
         sleep: Callable[[float], None] = time.sleep,
         records: Records | None = None,
         address: str | None = None,
+        limits: Callable[[], Limits] = lambda: Transfers().limits(),
     ):
+        self.limits = limits  # those the person has chosen by now
         self.address = address  # whose mailbox this must be, checked before anything else is asked
         self._checked = address is None
         self.send = send
@@ -449,16 +453,27 @@ class Gmail:
 
     def check_allowance(self, download: int, upload: int) -> None:
         """Raise LimitReached unless this many bytes can go each way now, within the app's own limits."""
-        if wait := self.usage.wait_for_day(download, upload, self.clock()):
+        if wait := self.usage.wait_for_day(download, upload, self.limits(), self.clock()):
             raise LimitReached(self._now() + timedelta(seconds=wait), "day")
         if wait := self.usage.wait_for_hour(download, self.clock()) if download else 0:
             raise LimitReached(self._now() + timedelta(seconds=wait), "hour")
 
     def allowance_at(self, download: int, upload: int) -> datetime:
         """When enough of the day's allowance is free for this much, or nearly all of it for more."""
-        most_down, most_up = DOWNLOADS_PER_DAY * 9 // 10, UPLOADS_PER_DAY * 9 // 10
-        wait = self.usage.wait_for_day(min(download, most_down), min(upload, most_up), self.clock())
+        limits = self.limits()
+        most_down, most_up = limits.downloads * 9 // 10, limits.uploads * 9 // 10
+        wait = self.usage.wait_for_day(min(download, most_down), min(upload, most_up), limits, self.clock())
         return self._now() + timedelta(seconds=wait)
+
+    def fits_today(self, download: int, upload: int) -> bool:
+        """Whether this much can go each way without waiting for the day's allowance."""
+        limits = self.limits()
+        if download > limits.downloads or upload > limits.uploads:
+            return False
+        return not self.usage.wait_for_day(download, upload, limits, self.clock())
+
+    def downloaded_in_last_hour(self) -> float:
+        return self.usage.last_hour(self.clock())
 
     def _make_room(self, units: int, uploading: int, downloading: int) -> None:
         """Wait until the request fits in Google's limits, and count it."""

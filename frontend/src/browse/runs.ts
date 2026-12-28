@@ -1,8 +1,10 @@
 /** What a run or an undo is doing, and how it ended, in words. */
 
 import {
+  type AppState,
   type CarryOn,
   INTERCEPTED,
+  type Limits,
   type PastRun,
   type Queue,
   RequestFailed,
@@ -25,20 +27,37 @@ export function isLong({ seconds, days }: Time): boolean {
   return days > 1 || seconds > 3600;
 }
 
+/** What a percentage of Google's daily limits allows, worked out as in the backend's options.py. */
+export function limitsAt(percent: number): Limits {
+  const share = Math.min(percent, 99) / 100;
+  return { percent, downloads: 2.5e9 * share, uploads: 5e8 * share };
+}
+
+/** "downloads up to 1.5 GB and uploads up to 300 MB" */
+export function upTo({ downloads, uploads }: Limits): string {
+  return `downloads up to ${size(downloads)} and uploads up to ${size(uploads)}`;
+}
+
 /** How many emails a run is through with, whatever became of them. */
 export function through(run: RunProgress): number {
   return run.done + run.skipped + run.failed;
 }
 
-/** "86 of 206. 2 skipped. About 3 minutes left." */
-export function progressText(run: RunProgress): string {
+/** Whether a run waits because Google slowed down what the daily transfer limit is about. */
+export function slowed(run: RunProgress, state: AppState): boolean {
+  // `paused_until` is about reading, which has its own limits.
+  return run.phase === "paused" && !!state.slowed_at && !state.paused_until;
+}
+
+/** "86 of 206. 2 skipped. About 3 minutes left." `suggest` a lower limit, if Google slowed the app down. */
+export function progressText(run: RunProgress, suggest = false): string {
   const said = [`${count(through(run))} of ${count(run.total)}.`];
   if (run.skipped) said.push(`${count(run.skipped)} skipped.`);
   if (run.failed) said.push(`${count(run.failed)} failed.`);
   if (run.stopping) said.push("Finishing the current email, then stopping.");
   else if (run.phase === "paused" && run.retry_at)
     said.push(
-      `Google asked the app to slow down. To protect your account, the app will resume automatically ${when(run.retry_at)}.`,
+      `Google asked the app to slow down. To protect your account, the app will resume automatically ${when(run.retry_at)}.${suggest ? " Consider choosing a lower daily transfer limit on Ready to clean." : ""}`,
     );
   else if (
     (run.phase === "daily_limit" || run.phase === "hour_limit") &&
@@ -54,7 +73,11 @@ export function progressText(run: RunProgress): string {
   else {
     if (run.making_video)
       said.push("Downsizing a video. This can take a few minutes.");
-    if (run.seconds_left != null) said.push(timeLeft(run.seconds_left));
+    if (run.days_left)
+      said.push(
+        `About ${count(run.days_left)} days left, because of Google's daily transfer limit.`,
+      );
+    else if (run.seconds_left != null) said.push(timeLeft(run.seconds_left));
   }
   return said.join(" ");
 }

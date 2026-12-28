@@ -4,6 +4,7 @@ import sqlite3
 import threading
 import time
 from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -308,6 +309,19 @@ def test_each_account_saves_files_in_its_own_folder_unless_another_was_chosen(tw
     assert Path(two.core.state().save_folder).parts[-2:] == ("Gmail Attachments", ADDRESS)
     two.core.switch(OTHER)
     assert two.core.state().save_folder == str(tmp_path)
+
+
+def test_google_slowing_the_app_down_is_said_until_the_person_chooses_a_limit(two):
+    account = two.core.account()
+    account.choose_limits(95)
+    assert two.core.state().slowed_at is None
+    account.records.pushed_back("imap", "[THROTTLED]", datetime.now(UTC))  # not what the limit is about
+    assert two.core.state().slowed_at is None
+    account.records.pushed_back("api", "429", datetime.now(UTC))
+    assert two.core.state().slowed_at is not None
+    assert two.core.state().limits.percent == 95  # the choice stays theirs
+    account.choose_limits(80)
+    assert two.core.state().slowed_at is None
 
 
 # Never the wrong account, and never the same one twice

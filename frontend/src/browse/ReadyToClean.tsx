@@ -16,6 +16,7 @@ import {
 import { Icon } from "../components/Icon";
 import { day, size } from "../format";
 import { CleaningOptions, Folder } from "./CleaningOptions";
+import { DailyLimit } from "./DailyLimit";
 import { LongWarning } from "./LongWarning";
 import { emails, queued } from "./marks";
 import { AskToCarryOn, RunBar, StopButton } from "./RunCard";
@@ -56,6 +57,9 @@ export function ReadySummary({
             <StopButton run={run} />
           </div>
           <RunBar run={run} />
+          {run.phase === "paused" && !state.paused_until && (
+            <DailyLimit state={state} />
+          )}
           <p className="small">
             You can close this tab, but keep the app running.
             {n === 0 &&
@@ -111,7 +115,7 @@ export function ReadySummary({
           Clean {emails(n)}
         </button>
       </div>
-      <LongWarning what="Cleaning" time={queue} />
+      <LongWarning what="Cleaning" time={queue} limits={state.limits} />
       <CleaningOptions state={state} queue={queue} />
       <Confirm
         state={state}
@@ -173,7 +177,7 @@ function Confirm({
       <Modal className="react-aria-Modal wide">
         <Dialog role="alertdialog">
           <Heading slot="title">{question(queue)}</Heading>
-          <LongWarning what="Cleaning" time={queue} />
+          <LongWarning what="Cleaning" time={queue} limits={state.limits} />
           <WhereItGoes />
           <ul className="points">
             <li>

@@ -1,6 +1,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -1602,6 +1603,17 @@ describe("cleaning", () => {
   const reviewed = (some: Partial<Queue>) => ({
     review: { reviewed: 2, unreviewed: 1, queue: queue(some) },
   });
+  const limited = (percent: number) => ({
+    limits: {
+      percent,
+      downloads: percent * 25_000_000,
+      uploads: percent * 5_000_000,
+    },
+  });
+  const slider = () => screen.getByRole("slider", { name: /^Percent of/ });
+  const number = () => screen.getByRole("spinbutton", { name: /^Percent of/ });
+  const chosen = () =>
+    server.asked.filter((a) => a.path === "/api/limits").map((a) => a.body);
   const changes = () =>
     server.asked
       .filter((a) => a.path === "/api/options")
@@ -1632,19 +1644,91 @@ describe("cleaning", () => {
   it("says when it takes days, and why", async () => {
     await openReady({
       ...saving,
+      ...limited(60),
       ...reviewed({ remove: 2, download: 4_300_000_000, days: 3 }),
     });
     expect(screen.getByText(/4.3 GB to download/)).toBeVisible();
     expect(
       screen.getByText("Cleaning will take about 3 days.").parentElement,
     ).toHaveTextContent(
-      "downloads up to 1.5 GB and uploads up to 250 MB a day",
+      "downloads up to 1.5 GB and uploads up to 300 MB a day",
     );
     expect(screen.getByRole("link", { name: "Google Takeout" })).toBeVisible();
     await user.click(button("Clean 2 emails"));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
       "Cleaning will take about 3 days.",
     );
+  });
+
+  it("has a daily limit where files are downloaded, saved once the slider is let go", async () => {
+    await openReady({
+      ...notSaving,
+      ...limited(60),
+      ...reviewed({ remove: 2 }),
+    });
+    expect(screen.queryByRole("slider")).toBeNull();
+    send({ ...notSaving, ...limited(60), ...reviewed({ downsize: 2 }) });
+    expect(slider()).toHaveValue("60");
+    fireEvent.input(slider(), { target: { value: "95" } }); // being dragged
+    expect(number()).toHaveValue(95);
+    expect(
+      screen.getByText(/downloads up to 2.4 GB and uploads up to 475 MB/),
+    ).toBeVisible();
+    expect(screen.getByText(/^This leaves little room/)).toBeVisible();
+    expect(chosen()).toEqual([]);
+    slider().dispatchEvent(new Event("change", { bubbles: true }));
+    expect(chosen()).toEqual([{ percent: 95 }]);
+  });
+
+  it("takes the daily limit as a number, and keeps it in range", async () => {
+    await openReady({
+      ...saving,
+      ...limited(60),
+      ...reviewed({ remove: 2 }),
+    });
+    for (const typed of ["93", "250"]) {
+      await user.clear(number());
+      await user.type(number(), typed);
+      await user.tab();
+    }
+    expect(chosen()).toEqual([{ percent: 93 }, { percent: 100 }]);
+    send({ ...saving, ...limited(100), ...reviewed({ remove: 2 }) });
+    await user.clear(number());
+    await user.tab();
+    expect(number()).toHaveValue(100); // nothing typed changes nothing
+    expect(chosen()).toHaveLength(2);
+  });
+
+  it("suggests a lower daily limit if Google slowed the app down, and changes nothing", async () => {
+    await openReady({ ...saving, ...limited(95) });
+    const paused = {
+      ...limited(95),
+      slowed_at: nowAnd(0),
+      run: { ...running, phase: "paused" as const, retry_at: nowAnd(1) },
+    };
+    send(paused);
+    expect(
+      screen.getByText(/slow down on .* Consider choosing a lower limit/),
+    ).toBeVisible();
+    expect(slider()).toHaveValue("95");
+    expect(chosen()).toEqual([]);
+    await goTo(/Choose emails/);
+    expect(
+      screen.getByText(/Consider choosing a lower daily transfer limit/),
+    ).toBeVisible();
+    // Reading was slowed down instead, which this limit isn't about.
+    send({ ...paused, paused_until: nowAnd(1) });
+    expect(screen.queryByText(/Consider choosing/)).toBeNull();
+  });
+
+  it("shows the days left if the rest don't fit in today's limit", async () => {
+    await open(server.state());
+    send({ run: { ...running, days_left: 8 } });
+    expect(
+      screen.getByText(
+        "38 of 212. About 8 days left, because of Google's daily transfer limit.",
+      ),
+    ).toBeVisible();
   });
 
   it("says how much more storage is used until Trash is emptied, if it downsizes", async () => {

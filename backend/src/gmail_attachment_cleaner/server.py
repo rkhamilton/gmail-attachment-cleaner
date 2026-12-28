@@ -48,7 +48,7 @@ from .google import Intercepted, KeyProblem, KeyProblemCode, NetworkError, SignI
 from .history import PastEmails, PastRun, emails, runs
 from .imap import AllMailHidden, Throttled
 from .marks import CantUndo, Choice, Estimate, Marked, Reason
-from .options import DownsizeSettings
+from .options import DownsizeSettings, Percent
 from .previews import Preview, Window
 from .problem_report import problem_report
 from .reader import OpenFailed, Paused, ReaderClosed
@@ -177,6 +177,10 @@ class ToDownsize(BaseModel):
 
 class NewOptions(BaseModel):
     save: bool
+
+
+class NewLimits(BaseModel):
+    percent: Percent
 
 
 class SavedFile(BaseModel):
@@ -420,6 +424,11 @@ def create_app(core: Core, config: ServerConfig, broadcaster: Broadcaster) -> Fa
     def choose_options(account: Open, options: NewOptions) -> None:
         """Whether files are saved to the computer first, from the next run on."""
         account.choose_options(save=options.save)
+
+    @app.put("/api/limits", status_code=204)
+    def choose_limits(account: Open, chosen: NewLimits) -> None:
+        """How much of Google's daily limits cleaning may use, from now on."""
+        account.choose_limits(chosen.percent)
 
     @app.post("/api/options/folder", status_code=204)
     def choose_folder(account: Open) -> None:

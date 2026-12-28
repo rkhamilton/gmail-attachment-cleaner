@@ -1,8 +1,9 @@
-"""The choices for cleaning: how small an email's photos and videos become, and whether files are saved to the
-computer first."""
+"""The choices for cleaning: how small an email's photos and videos become, whether files are saved to the
+computer first, and how much is downloaded and uploaded in a day."""
 
+from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import Engine
@@ -62,6 +63,39 @@ class Options(BaseModel, frozen=True):
         return Path(self.folder) if self.folder else Path.home() / "Gmail Attachments" / self.account
 
 
+# Bytes a day. Google publishes them for IMAP, and says that the API's limits equal them.
+GOOGLES_DOWNLOADS = 2_500_000_000
+GOOGLES_UPLOADS = 500_000_000
+# The last hundredth is left for small requests, which go on after a limit is reached. The interface works the
+# amounts out in the same way, in runs.ts.
+MOST_PERCENT = 99
+
+type Percent = Annotated[int, Field(ge=10, le=100)]
+
+
+class Limits(BaseModel, frozen=True):
+    """The most that cleaning downloads and uploads through the Gmail API in 24 hours, in bytes."""
+
+    percent: Percent  # of Google's limits, as the person chose it
+    downloads: int
+    uploads: int
+
+
+class Transfers(BaseModel, frozen=True):
+    """How much of Google's daily limits the person lets the app use. Applies at once, to any run."""
+
+    percent: Percent = 60
+    chosen_at: datetime | None = None  # None until they change it
+
+    def limits(self) -> Limits:
+        used = min(self.percent, MOST_PERCENT)
+        return Limits(
+            percent=self.percent,
+            downloads=GOOGLES_DOWNLOADS * used // 100,
+            uploads=GOOGLES_UPLOADS * used // 100,
+        )
+
+
 class Saved[Choices: BaseModel]:
     """One account's latest choices of a kind, remembered. At first, the kind's defaults."""
 
@@ -90,6 +124,10 @@ class Saved[Choices: BaseModel]:
 
 def saved_options(engine: Engine) -> Saved[Options]:
     return Saved(engine, "cleaning", Options)
+
+
+def saved_transfers(engine: Engine) -> Saved[Transfers]:
+    return Saved(engine, "transfers", Transfers)
 
 
 def last_downsize(engine: Engine) -> Saved[DownsizeSettings]:

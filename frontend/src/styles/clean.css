@@ -81,6 +81,18 @@
   gap: 8px 16px;
 }
 
+.daily-limit input[type="range"] {
+  flex: 0 1 320px;
+  min-width: 160px;
+  margin: 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+
+.daily-limit input[type="number"] {
+  width: 76px;
+}
+
 .option-actions {
   display: flex;
   flex-wrap: wrap;

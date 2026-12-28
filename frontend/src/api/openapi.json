@@ -782,6 +782,38 @@
         }
       }
     },
+    "/api/limits": {
+      "put": {
+        "summary": "Choose Limits",
+        "description": "How much of Google's daily limits cleaning may use, from now on.",
+        "operationId": "choose_limits_api_limits_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewLimits"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/options/folder": {
       "post": {
         "summary": "Choose Folder",
@@ -1600,6 +1632,28 @@
                 "type": "null"
               }
             ]
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Limits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slowed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slowed At"
           }
         },
         "type": "object",
@@ -2117,6 +2171,25 @@
         "required": ["address", "signed_in"],
         "title": "KnownAccount"
       },
+      "Limits": {
+        "properties": {
+          "percent": {
+            "$ref": "#/components/schemas/Percent"
+          },
+          "downloads": {
+            "type": "integer",
+            "title": "Downloads"
+          },
+          "uploads": {
+            "type": "integer",
+            "title": "Uploads"
+          }
+        },
+        "type": "object",
+        "required": ["percent", "downloads", "uploads"],
+        "title": "Limits",
+        "description": "The most that cleaning downloads and uploads through the Gmail API in 24 hours, in bytes."
+      },
       "ListRequest": {
         "properties": {
           "view": {
@@ -2244,6 +2317,16 @@
         "type": "object",
         "required": ["id", "name", "filters"],
         "title": "NamedView"
+      },
+      "NewLimits": {
+        "properties": {
+          "percent": {
+            "$ref": "#/components/schemas/Percent"
+          }
+        },
+        "type": "object",
+        "required": ["percent"],
+        "title": "NewLimits"
       },
       "NewMark": {
         "properties": {
@@ -2568,6 +2651,11 @@
           "saved_in"
         ],
         "title": "PastRun"
+      },
+      "Percent": {
+        "type": "integer",
+        "maximum": 100.0,
+        "minimum": 10.0
       },
       "Period": {
         "properties": {
@@ -3095,6 +3183,17 @@
               }
             ],
             "title": "Seconds Left"
+          },
+          "days_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Left"
           },
           "retry_at": {
             "anyOf": [

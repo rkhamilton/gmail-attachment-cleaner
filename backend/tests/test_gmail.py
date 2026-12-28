@@ -13,6 +13,9 @@ from gmail_attachment_cleaner import gmail as module
 from gmail_attachment_cleaner import google as sign_in
 from gmail_attachment_cleaner.gmail import Gmail, LimitReached, Refused, Response
 from gmail_attachment_cleaner.google import NetworkError, SignInExpired
+from gmail_attachment_cleaner.options import Transfers
+
+from .conftest import limit_a_day
 
 START = datetime(2026, 12, 21, 12, tzinfo=UTC)
 FOUND = {"id": "a", "threadId": "t", "internalDate": "0", "labelIds": ["INBOX"]}
@@ -105,7 +108,7 @@ def test_failed_requests_count_too(google):
 
 
 def test_uploads_stop_at_the_days_limit(google, monkeypatch):
-    monkeypatch.setattr(module, "UPLOADS_PER_DAY", 3000)
+    limit_a_day(monkeypatch, uploads=3000)
     gmail = google.open()
     gmail.insert(b"x" * 1500, [], "t")
     with pytest.raises(LimitReached) as limit:
@@ -128,7 +131,7 @@ EMAIL, TRAVELS = 3_000_000, 4_002_000
 
 
 def test_downloads_stop_at_the_days_limit(google, monkeypatch):
-    monkeypatch.setattr(module, "DOWNLOADS_PER_DAY", 10_000_000)
+    limit_a_day(monkeypatch, downloads=10_000_000)
     for _ in range(2):
         google.answers = [raw_email(TRAVELS)]
         google.open().raw("a", EMAIL)  # started again each time
@@ -168,7 +171,7 @@ def test_what_came_is_counted_and_a_download_with_no_answer_in_full(google):
 
 
 def test_when_there_is_room_for_the_rest(google, monkeypatch):
-    monkeypatch.setattr(module, "DOWNLOADS_PER_DAY", 10_000_000)
+    limit_a_day(monkeypatch, downloads=10_000_000)
     gmail = google.open()
     for hours in (0, 5):
         google.now = START.timestamp() + hours * 3600
@@ -180,6 +183,38 @@ def test_when_there_is_room_for_the_rest(google, monkeypatch):
     assert START + timedelta(days=1) <= gmail.allowance_at(4_000_000, 0) <= START + timedelta(days=1) + minute
     late = START + timedelta(days=1, hours=5)
     assert late <= gmail.allowance_at(90_000_000, 0) <= late + minute
+
+
+def test_limits_chosen_later_apply_to_what_was_used_before(google):
+    chosen = [95]
+    gmail = Gmail(
+        google.send,
+        google.token,
+        google.folder,
+        clock=lambda: google.now,
+        limits=lambda: Transfers(percent=chosen[0]).limits(),
+    )
+    gmail.usage.record(0, 0, 1_600_000_000, google.now)
+    google.now += 2 * 3600  # so that only the day's limit counts
+    gmail.check_allowance(300_000_000, 0)
+    chosen[0] = 60
+    with pytest.raises(LimitReached) as limit:
+        gmail.check_allowance(1_000_000, 0)
+    assert limit.value.limit == "day"
+
+
+def test_the_highest_choice_stays_under_what_google_publishes():
+    limits = Transfers(percent=100).limits()
+    assert (limits.downloads, limits.uploads) == (2_475_000_000, 495_000_000)
+
+
+def test_an_email_larger_than_a_low_limit_goes_only_once_nothing_else_counts(google, monkeypatch):
+    limit_a_day(monkeypatch, uploads=3000)
+    google.open().insert(b"x" * 5000, [], "t")
+    with pytest.raises(LimitReached) as limit:
+        google.open().insert(b"x" * 5000, [], "t")
+    google.now = limit.value.until.timestamp() + 1
+    google.open().insert(b"x" * 5000, [], "t")
 
 
 @pytest.mark.parametrize(
@@ -295,11 +330,11 @@ def test_trash_is_listed_page_by_page(google):
 def test_a_damaged_record_of_use_is_taken_as_a_busy_minute(google, damage):
     (google.folder / "gmail-api-usage.json").write_text(damage)
     gmail = google.open()
-    # Half of the day's 1.5 GB counts as used, and in the last hour.
-    for download, reached in ((800_000_000, "day"), (400_000_000, "hour")):
+    for download, upload in ((1000, 0), (0, 1000)):  # and as a whole day's use
         with pytest.raises(LimitReached) as limit:
-            gmail.check_allowance(download, 0)
-        assert limit.value.limit == reached
+            gmail.check_allowance(download, upload)
+        assert limit.value.limit == "day"
+        assert limit.value.until >= START + timedelta(days=1)
     gmail.info("a")
     assert google.now - START.timestamp() >= 60
 

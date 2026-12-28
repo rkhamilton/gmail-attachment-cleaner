@@ -9,6 +9,7 @@ import {
 import {
   type DownsizeSettings,
   type Estimate,
+  type Limits,
   estimateDownsize,
 } from "../api/client";
 import { size } from "../format";
@@ -23,11 +24,13 @@ const QUALITIES = [60, 70, 80, 90];
 export function DownsizeDialog({
   ids,
   initial,
+  limits,
   onDone,
   onClose,
 }: {
   ids: string[];
   initial: DownsizeSettings;
+  limits?: Limits | null;
   onDone: (settings: DownsizeSettings) => void;
   onClose: () => void;
 }) {
@@ -114,6 +117,7 @@ export function DownsizeDialog({
                 <LongWarning
                   what={`Cleaning ${n === 1 ? "this email" : "these emails"}`}
                   time={known}
+                  limits={limits}
                 />
               )}
               <p className="small">

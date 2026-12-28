@@ -13,7 +13,7 @@ import secrets
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -37,7 +37,7 @@ from .google import (
 from .history import Savings, savings
 from .imap import Mailbox
 from .marks import Marks, Review
-from .options import DownsizeSettings, Options
+from .options import DownsizeSettings, Limits, Options, Transfers
 from .previews import Preview, Previews
 from .reader import GmailReader, PauseFile, ReaderClosed
 from .records import Records
@@ -87,6 +87,9 @@ class AppState:
     options: Options | None = None
     save_folder: str | None = None  # where files are saved, in full
     last_downsize: DownsizeSettings | None = None  # what Downsize offers next time
+    limits: Limits | None = None  # the most that cleaning transfers in a day, as the person has chosen
+    # When Google last asked for less than that, if it was in the last week and they haven't changed it since.
+    slowed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -131,7 +134,7 @@ class Account:
         self.session = secrets.token_hex(8)
         self.notify = notify
         self.engine = open_database(storage.database_file(address))
-        records = Records(self.engine)
+        self.records = records = Records(self.engine)
         self.reader = GmailReader(
             open_mailbox, PauseFile(folder / "gmail-pause.json"), on_change=notify, records=records
         )
@@ -162,6 +165,7 @@ class Account:
             sleep=self._sleep,
             records=records,
             address=address,
+            limits=self.marks.limits,
         )
         self.runner = Runner(
             self.engine,
@@ -211,6 +215,22 @@ class Account:
             if app_closing.wait(0.05):
                 break
         self.engine.dispose()
+
+    def choose_limits(self, percent: int) -> None:
+        """Change how much of Google's daily limits cleaning may use, from the next email on."""
+        with self._choosing:
+            if self._closing.is_set():
+                return
+            self.marks.transfers.set(Transfers(percent=percent, chosen_at=datetime.now(UTC)))
+            self.runner.limits_changed()
+        self.notify()
+
+    def slowed_at(self) -> datetime | None:
+        """See AppState. The person decides what to do about it: the app never changes their choice."""
+        since = datetime.now(UTC) - timedelta(days=7)
+        if chosen_at := self.marks.transfers.get().chosen_at:
+            since = max(since, chosen_at)
+        return self.records.last_pushed_back("api", since)
 
     # Where and whether files are saved
 
@@ -411,6 +431,8 @@ class Core:
             options=options,
             save_folder=str(options.save_folder()),
             last_downsize=account.marks.last_downsize.get(),
+            limits=account.marks.limits(),
+            slowed_at=account.slowed_at(),
         )
 
     # Changing accounts

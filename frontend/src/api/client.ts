@@ -31,6 +31,7 @@ export type PastEmail = Schemas["PastEmail"];
 export type Marked = Schemas["Marked"];
 export type Queue = Schemas["Queue"];
 export type Options = NonNullable<AppState["options"]>;
+export type Limits = Schemas["Limits"];
 export type DownsizeSettings = Required<Schemas["DownsizeSettings"]>;
 export type Estimate = Schemas["Estimate"];
 export type CarryOn = Schemas["CarryOn"];
@@ -252,6 +253,9 @@ export const dontCarryOn = () => send<void>("DELETE", "/api/runs/carry-on");
 /** Whether files are saved to the computer before they're removed. */
 export const saveFirst = (save: boolean) =>
   send<void>("PATCH", "/api/options", { save });
+/** How much of Google's daily limits cleaning may use. */
+export const chooseLimits = (percent: number) =>
+  send<void>("PUT", "/api/limits", { percent });
 /** Open the computer's own window for choosing a folder, and wait until the person has. */
 export const chooseFolder = () => send<void>("POST", "/api/options/folder");
 export const openFolder = () => send<void>("POST", "/api/options/folder/open");

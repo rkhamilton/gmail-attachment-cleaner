@@ -22,7 +22,7 @@ These words have a specific meaning here:
 
 ## Reading Gmail
 
-**The app must never cause Google to throttle, limit, or block an account.** The user could lose access to their email. This rule comes before speed and features.
+**The app must never cause Google to block an account.** The user could lose access to their email. This rule comes before speed and features. The app also tries to avoid being throttled, which is temporary.
 
 ### Why the app uses both IMAP and the Gmail API
 
@@ -49,7 +49,8 @@ The user's mail apps count toward the same limit, so an account can be throttled
 Google also has a daily limit on how much an app can download and upload through the API. It says that this limit is [equal to the one for IMAP, but counted separately](https://developers.google.com/workspace/gmail/api/guides/handle-errors).
 
 - **The app adds up the quota cost of its requests before sending them,** and stays under 5,000 of the 6,000 units a minute.
-- **The app downloads at most 1,500 MB and uploads at most 250 MB in any 24 hours.** It also downloads at most 500 MB in an hour. A clean that reaches the hourly limit waits, and then continues.
+- **The user chooses how much of Google's daily limits cleaning may use, from 10% to 100%.** The default is 60%: 1,500 MB of downloads and 300 MB of uploads in any 24 hours. At 100%, the app stops at 99%, because small requests, such as moving an email to Trash, go on after the limit is reached. If Google slows the account down, the app says so and suggests a lower limit, but never changes the user's choice. The choice doesn't affect thumbnails, which are read over IMAP and share their limit with the user's mail apps.
+- **The app downloads at most 500 MB in an hour,** whatever the user chose. A clean that reaches the hourly limit waits, and then continues.
 - **A clean that reaches the 24-hour limit ends, and the app starts a new clean later for the emails that are left.** Only one clean or undo can run at a time, so a clean that waited all day would prevent the user from undoing anything. If the app was closed when the new clean was due, the app asks the user before starting it.
 - **The app chooses when to start the new clean by estimating how much the remaining emails will download.** It waits until the 24-hour limit has room for all of them, or for nearly a full day's downloads if there are more. If the estimate is too low, the new clean soon reaches the limit again. The app always waits at least 15 minutes between these cleans, so a bad estimate can't make it start one after another without a break.
 

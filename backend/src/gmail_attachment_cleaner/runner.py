@@ -22,7 +22,7 @@ from typing import Literal
 from sqlalchemy import Engine, func, select, update
 from sqlalchemy.orm import Session
 
-from . import saving
+from . import plan, saving
 from .cleaner import CLOSING, UNREACHABLE, Cleaner, NotListed, Stopped
 from .cleanings import KEPT_IN_TRASH, UNDOING, Cleanings, changed_since, options_of
 from .copies import Copies, Failure
@@ -74,6 +74,7 @@ class RunProgress:
     stopping: bool = False
     making_video: bool = False  # smaller, which can take minutes for one email
     seconds_left: int | None = None
+    days_left: int | None = None  # if the rest don't fit in what the app may still transfer today
     retry_at: datetime | None = None
 
 
@@ -216,7 +217,8 @@ class Runner:
             except BaseException:
                 self.marks.end_run()
                 raise
-            self._begin("clean", len(work), sum(w.seconds for w in work))
+            self._begin("clean", len(work))
+            self.progress = replace(self.progress, **self._time_left(work))
         self._add_job(lambda: self._clean_all(run_id, options, work))
         self.on_change()
 
@@ -242,6 +244,19 @@ class Runner:
             self._settle_rest(session)
             session.commit()
         self.on_change()
+
+    def limits_changed(self) -> None:
+        """Carry on sooner or later than planned, to suit the daily limits that the person just chose."""
+        with self._condition:
+            rest = self._rest
+            if rest is None or rest.ask:
+                return
+            at = self._room_at(rest.options, rest.confirmed_at)
+            with Session(self.engine) as session:
+                session.execute(update(Run).where(Run.carry_on_at.is_not(None)).values(carry_on_at=at))
+                session.commit()
+            self._rest = replace(rest, at=at)
+            self._condition.notify_all()
 
     def _settle_rest(self, session: Session) -> None:
         self._rest = None
@@ -371,12 +386,21 @@ class Runner:
 
     # A run, or an undo
 
-    def _begin(self, kind: RunKind, total: int, seconds: float | None = None) -> None:
+    def _time_left(self, rest: list[Work], working: float | None = None) -> dict[str, int | None]:
+        """How long the rest of a run takes, for RunProgress. `working` is as in plan.seconds."""
+        download, upload = sum(w.download for w in rest), sum(w.upload for w in rest)
+        days = None
+        if not self.gmail.fits_today(download, upload):
+            days = max(2, plan.days(rest, self.gmail.limits()))
+        seconds = plan.seconds(rest, working, self.gmail.downloaded_in_last_hour())
+        return {"seconds_left": seconds, "days_left": days}
+
+    def _begin(self, kind: RunKind, total: int) -> None:
         self._stop.clear()
         self._waited = 0.0
         self.cleaner.new_run()
         self.ended = None
-        self.progress = RunProgress(kind, 0, 0, total, seconds_left=round(seconds or total * QUICKEST))
+        self.progress = RunProgress(kind, 0, 0, total, seconds_left=round(total * QUICKEST))
 
     def _finish(self, ended: RunEnded | None) -> None:
         with self._condition:
@@ -432,7 +456,7 @@ class Runner:
             upcoming = [w.id for w in work[n : n + READ_AHEAD] if not w.whole]
             self.cleaner.clean(run_id, options, work[n], upcoming)
 
-        ended = self._go_through([w.seconds for w in work], clean)
+        ended = self._go_through([w.seconds for w in work], clean, work)
         if ended == "daily_limit":
             self._carry_on_later(run_id, options)
         result = self._close_run(run_id, ended)
@@ -448,16 +472,19 @@ class Runner:
 
     def _carry_on_later(self, run_id: int, options: Options) -> None:
         """Write down when the app may do the rest, or as much of it as fits in a day."""
-        with Session(self.engine) as session:
+        with self._condition, Session(self.engine) as session:
             run = session.get_one(Run, run_id)
-            left = self.marks.queued(options, run.confirmed_at)
-            expected = self.gmail.allowance_at(sum(w.download for w in left), sum(w.upload for w in left))
-            # What stopped the run may be larger than expected. And whatever the reason, runs must never
-            # start each other over and over.
-            at = max(expected, self._fits_at, datetime.now(UTC) + BETWEEN_RUNS)
+            # What stopped the run may be larger than expected.
+            at = max(self._room_at(options, run.confirmed_at), self._fits_at)
             run.carry_on_at = at
             self._rest = _Rest(options, run.confirmed_at, at, ask=False)
             session.commit()
+
+    def _room_at(self, options: Options, confirmed_at: datetime) -> datetime:
+        """When there is room for the rest, but never so soon that runs start each other over and over."""
+        left = self.marks.queued(options, confirmed_at)
+        expected = self.gmail.allowance_at(sum(w.download for w in left), sum(w.upload for w in left))
+        return max(expected, datetime.now(UTC) + BETWEEN_RUNS)
 
     def _close_run(self, run_id: int, ended: End) -> RunEnded:
         """Write down how a run ended."""
@@ -517,16 +544,18 @@ class Runner:
         )
         self.on_undone()
 
-    def _go_through(self, expected: list[float], start: Callable[[int], None]) -> End:
+    def _go_through(
+        self, expected: list[float], start: Callable[[int], None], work: list[Work] | None = None
+    ) -> End:
         """Do each in turn, until the end, Stop, or something that ends a run. Returns how it ended.
 
-        `expected` is about how many seconds each takes.
+        `expected` is about how many seconds each takes, and `work` what a clean does.
         """
         try:
             # Something left over from before must be finished first.
             with contextlib.suppress(Failure):
                 self._settled(lambda: None)
-            return self._each(expected, start)
+            return self._each(expected, start, work)
         except Stopped:
             return "stopped"
         except _DayOver as over:
@@ -540,7 +569,7 @@ class Runner:
             log.exception("A run stopped on an unexpected problem")
             return "problem"
 
-    def _each(self, expected: list[float], start: Callable[[int], None]) -> End:
+    def _each(self, expected: list[float], start: Callable[[int], None], work: list[Work] | None) -> End:
         self._waited = 0.0
         in_a_row, began = 0, time.monotonic()
         done = failed = skipped = 0
@@ -565,8 +594,9 @@ class Runner:
             self.copies.clear()
             left = len(expected) - n - 1
             slower = max(1.0, (time.monotonic() - began - self._waited) / by_then[n])
-            seconds_left = round((by_then[-1] - by_then[n]) * slower)
-            self._show(done=done, failed=failed, skipped=skipped, seconds_left=seconds_left)
+            seconds = (by_then[-1] - by_then[n]) * slower
+            time_left = self._time_left(work[n + 1 :], seconds) if work else {"seconds_left": round(seconds)}
+            self._show(done=done, failed=failed, skipped=skipped, **time_left)
             if in_a_row == MOST_IN_A_ROW and left:
                 return "problem"
         return "finished"

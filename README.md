@@ -121,10 +121,10 @@ The app stores its data in one folder. This folder stores the OAuth client file 
 
 ## Google's limits
 
-Google limits how much email an app can transfer in a day, and slows down or briefly locks an account that goes over. It publishes [limits for Workspace accounts](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits), but we haven't found anything published for personal accounts. The app limits itself to stay well below the published limits, and pauses if Google asks it to.
+Google limits how much email an app can transfer in a day, and slows down or briefly locks an account that goes over. It publishes [limits for Workspace accounts](https://knowledge.workspace.google.com/admin/gmail/gmail-bandwidth-limits), but we haven't found anything published for personal accounts. By default, the app stays well below the published limits, and it pauses if Google asks it to.
 
 - **Removing files** without saving them first doesn't download them, so it uses very little data.
-- **Downsizing, or saving files first,** downloads all affected attachments. The app downloads up to 1.5 GB and uploads up to 250 MB a day. A larger job will pause and then resume the next day as long as the app is open.
+- **Downsizing, or saving files first,** downloads all affected attachments. By default, the app downloads up to 1.5 GB and uploads up to 300 MB a day, which is 60% of the published limits. You can change this on the **Ready to clean** page. A larger job will pause and then resume the next day as long as the app is open.
 
 Mail apps on your phone and computer count toward the same Google limits. During development, Google slowed down a test account for part of a day while two mail apps were also downloading its email. If you have just added your account to a new mail app, let it finish downloading before you use this one.
 

@@ -15,7 +15,15 @@ from sqlalchemy.orm import Session
 
 from . import plan
 from .database import DRAFT, Attachment, Cleaned, Decision, Message, MessageLabel, among
-from .options import DownsizeSettings, Options, last_downsize, saved_options
+from .options import (
+    DownsizeSettings,
+    Limits,
+    Options,
+    Transfers,
+    last_downsize,
+    saved_options,
+    saved_transfers,
+)
 from .safety import SIGNATURE_NAMES, SIGNATURES, is_signature
 
 type Mark = Literal["keep", "remove", "downsize"]
@@ -153,7 +161,12 @@ def frees(status: Status, attachments: list[Attachment], settings: DownsizeSetti
     return None
 
 
-def review(engine: Engine, running: Iterable[str] = (), options: Options | None = None) -> Review:
+def review(
+    engine: Engine,
+    running: Iterable[str] = (),
+    options: Options | None = None,
+    limits: Limits | None = None,
+) -> Review:
     """Emails a run has already taken on aren't in the queue: they aren't work for the next one."""
     with Session(engine) as session:
         messages = session.scalar(select(func.count(func.distinct(Attachment.message_id))))
@@ -190,7 +203,7 @@ def review(engine: Engine, running: Iterable[str] = (), options: Options | None 
             adds=sum(max(0, w.size - w.frees) for w in work if w.action == "downsize" and w.frees > 0),
             download=sum(w.download for w in work if w.whole),
             seconds=plan.seconds(work),
-            days=plan.days(work),
+            days=plan.days(work, limits or Transfers().limits()),
         ),
     )
 
@@ -208,6 +221,11 @@ class Marks:
         self.running: set[str] = set()  # emails a run is working through, which can't be marked
         self.options = saved_options(engine)
         self.last_downsize = last_downsize(engine)
+        self.transfers = saved_transfers(engine)
+
+    def limits(self) -> Limits:
+        """The most that cleaning downloads and uploads in a day, as the person has chosen."""
+        return self.transfers.get().limits()
 
     def queued(self, options: Options | None = None, confirmed_at: datetime | None = None) -> list[plan.Work]:
         """The emails to clean, in order. See plan.queued."""
@@ -225,7 +243,7 @@ class Marks:
         self.running = set()
 
     def review(self) -> Review:
-        return review(self.engine, self.running, self.options.get())
+        return review(self.engine, self.running, self.options.get(), self.limits())
 
     def _sort(self, session: Session, ids: list[str], status: Choice) -> _Sorted:
         asked = set(session.scalars(select(Message.id).where(among(Message.id, ids))))
@@ -275,7 +293,7 @@ class Marks:
             frees=round(freed or 0),
             photo_size=settings.photo_size(),
             seconds=plan.seconds(work),
-            days=plan.days(work),
+            days=plan.days(work, self.limits()),
         )
 
     def mark(

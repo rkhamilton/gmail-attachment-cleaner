@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from gmail_attachment_cleaner.browse import FacetsRequest, Filters, Index, ListRequest
 from gmail_attachment_cleaner.database import Cleaned, Message, Run
 from gmail_attachment_cleaner.marks import CantUndo, Marks, review
-from gmail_attachment_cleaner.options import DownsizeSettings, Options
+from gmail_attachment_cleaner.options import DownsizeSettings, Options, Transfers
 from gmail_attachment_cleaner.scan import add_messages
 
 from .fakes import ADDRESS, message
@@ -281,10 +281,12 @@ def test_an_estimate_covers_the_emails_that_can_be_downsized_and_marks_none(mark
 def test_an_estimate_gives_the_time_that_ready_to_clean_then_shows(marks, engine):
     add_messages(engine, [message(9, size=1990 * MB, files=[photo()])])
     estimate = marks.estimate(["90"], FOUR)
-    assert estimate.days == 8  # 1,989 MB to upload, at 250 MB a day
+    assert estimate.days == 7  # 1,989 MB to upload, at 300 MB a day
     marks.mark(["90"], "downsize", FOUR)
     queue = review(engine).queue
     assert (estimate.seconds, estimate.days) == (queue.seconds, queue.days)
+    marks.transfers.set(Transfers(percent=95))
+    assert marks.estimate(["90"], FOUR).days == marks.review().queue.days == 5  # at 475 MB a day
 
 
 def test_the_last_copy_of_a_file_is_never_among_the_repeated(engine, index):

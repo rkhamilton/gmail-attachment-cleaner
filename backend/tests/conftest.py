@@ -8,7 +8,7 @@ from socketserver import BaseRequestHandler, TCPServer
 import pytest
 import trustme
 
-from gmail_attachment_cleaner import cleaner, gmail, runner, scan
+from gmail_attachment_cleaner import cleaner, gmail, options, runner, scan
 from gmail_attachment_cleaner.database import open_database
 
 
@@ -81,6 +81,14 @@ def impostor():
     for server in servers:
         server.shutdown()
         server.server_close()
+
+
+def limit_a_day(monkeypatch, downloads=None, uploads=None):
+    """Change what the app allows itself in a day, about, at the usual 60% of Google's limits."""
+    if downloads:
+        monkeypatch.setattr(options, "GOOGLES_DOWNLOADS", downloads * 100 // 60)
+    if uploads:
+        monkeypatch.setattr(options, "GOOGLES_UPLOADS", uploads * 100 // 60)
 
 
 def wait_for(condition, timeout=5.0):

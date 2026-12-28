@@ -15,20 +15,20 @@ from PIL import Image
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from gmail_attachment_cleaner import copies, gmail, history, runner, saving
+from gmail_attachment_cleaner import copies, history, runner, saving
 from gmail_attachment_cleaner.cleanings import IN_PROGRESS
 from gmail_attachment_cleaner.copies import Failure
 from gmail_attachment_cleaner.database import Cleaned, FileFacts, Run
 from gmail_attachment_cleaner.gmail import LimitReached
 from gmail_attachment_cleaner.google import NetworkError
-from gmail_attachment_cleaner.options import DownsizeSettings, Options
+from gmail_attachment_cleaner.options import DownsizeSettings, Options, Transfers
 from gmail_attachment_cleaner.reader import ReaderClosed
 from gmail_attachment_cleaner.rebuild import without_attachments
 from gmail_attachment_cleaner.runner import CantRun
 from gmail_attachment_cleaner.saving import DiskProblem
 from gmail_attachment_cleaner.scan import add_messages
 
-from .conftest import wait_for
+from .conftest import limit_a_day, wait_for
 from .fakes import message
 from .pictures import jpeg
 
@@ -262,14 +262,14 @@ def test_an_interruption_never_downloads_an_email_twice(app, step):
 @pytest.fixture
 def one_a_day(app, monkeypatch):
     """Room for one email a day."""
-    monkeypatch.setattr(gmail, "DOWNLOADS_PER_DAY", 6_500_000)
+    limit_a_day(monkeypatch, downloads=6_500_000)
     ended = app.downsize(A, B)
     assert (ended.ended, ended.done, ended.left) == ("daily_limit", 1, 1)
     return app
 
 
 def a_day_later(app, monkeypatch):
-    monkeypatch.setattr(gmail, "DOWNLOADS_PER_DAY", 80_000_000)
+    limit_a_day(monkeypatch, downloads=80_000_000)
 
 
 def pass_the_time(app):
@@ -324,6 +324,49 @@ def test_the_rest_carry_on_by_themselves(app, monkeypatch):
     assert [run.ended for run in history.runs(app.engine)] == ["finished", "daily_limit"]
     assert app.runner.carry_on is None
     app.check_one_of_each()
+
+
+def test_choosing_other_limits_moves_the_time_to_carry_on(one_a_day):
+    app = one_a_day
+    planned = app.runner.carry_on.at
+    app.marks.transfers.set(Transfers(percent=100))
+    app.runner.limits_changed()
+    sooner = app.runner.carry_on
+    # There is room now, but runs still never follow each other at once.
+    assert sooner.at - datetime.now(UTC) == pytest.approx(timedelta(minutes=15), abs=timedelta(minutes=1))
+    app.restart()
+    assert app.runner.carry_on == sooner and app.gmail.limits().percent == 100
+    app.marks.transfers.set(Transfers())
+    app.runner.limits_changed()
+    assert app.runner.carry_on.at == pytest.approx(planned, abs=timedelta(minutes=1))
+
+
+def test_choosing_other_limits_never_answers_whether_to_carry_on(one_a_day):
+    pass_the_time(one_a_day)
+    one_a_day.restart()
+    asked = one_a_day.runner.carry_on
+    one_a_day.marks.transfers.set(Transfers(percent=100))
+    one_a_day.runner.limits_changed()
+    assert asked.ask and one_a_day.runner.carry_on == asked
+
+
+def test_a_run_shows_the_days_left_only_while_the_rest_do_not_fit_in_today(app, monkeypatch):
+    limit_a_day(monkeypatch, downloads=13_000_000)  # room for two of these
+    shown = []
+    app.runner.on_change = lambda: (p := app.runner.progress) and shown.append((p.done, p.days_left))
+    app.downsize(A, B)
+    assert {days for _, days in shown} == {None}
+    shown.clear()
+    app.downsize(C, D)
+    assert (0, 2) in shown  # today's room is used up, though these two would fit in a day of their own
+
+
+def test_the_time_left_includes_waiting_for_each_hours_downloads(app, monkeypatch):
+    monkeypatch.setattr("gmail_attachment_cleaner.plan.DOWNLOADS_PER_HOUR", 5_000_000)
+    shown = []
+    app.runner.on_change = lambda: (p := app.runner.progress) and shown.append(p.seconds_left)
+    app.downsize(A, B)
+    assert shown[0] > 1800  # almost 10 MB, at 5 an hour. The work itself takes seconds
 
 
 def test_only_what_was_confirmed_carries_on(one_a_day, monkeypatch):
@@ -418,7 +461,7 @@ def test_a_forwarded_email_is_saved_whole_with_the_files_inside_it(start_app, fo
 
 def test_the_rest_are_saved_too_when_they_carry_on_the_next_day(saving_app, folder, monkeypatch):
     app = saving_app
-    monkeypatch.setattr(gmail, "DOWNLOADS_PER_DAY", 6_500_000)
+    limit_a_day(monkeypatch, downloads=6_500_000)
     app.clean(A, B)
     [left] = app.queue()
     app.restart()
